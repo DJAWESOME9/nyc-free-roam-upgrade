@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fifth Avenue • NYC Free Roam</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1721;color:#eaf1f9;font:16px/1.5 system-ui}main{max-width:960px;margin:auto;padding:4vh 3vw}h1{margin:0 0 16px;line-height:1.18;font-size:clamp(24px,5vw,38px)}small{font-weight:700;color:#f9bc4d;letter-spacing:.14em}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}button{cursor:pointer;background:#233647;color:inherit;font:inherit;padding:6px 12px;border:0;border-radius:9px}button[aria-pressed=true]{background:#ffc157;color:#132237}figure{margin:0;position:relative;aspect-ratio:8/5;border-radius:12px;overflow:hidden;--split:45%}img{width:100%;height:100%;position:absolute;inset:0}#old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}#rule{position:absolute;left:var(--split);height:100%;width:3px;background:white;box-shadow:0 0 6px #0009}#rule:after{position:absolute;content:'↔';left:1px;top:50%;background:#fff;color:#0e1721;transform:translate(-50%,-50%);width:36px;text-align:center;line-height:36px;border-radius:50%;font-weight:800}input{width:100%;margin:0;position:absolute;inset:0;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}figure:focus-within{outline:3px solid #ffc157}footer{display:flex;justify-content:space-between;margin-top:7px;color:#b5c7d8;font-size:14px}p{color:#d2dce5}small,footer b{font-size:12px;text-transform:uppercase}footer b{color:white}a{color:#8ceacf}
+</style>
+<main><small>NYC FREE ROAM / MANHATTAN</small><h1>Fifth Avenue &amp; West 38th</h1>
+<nav><button aria-pressed="true">Street</button><button>Avenue</button><button>Skyline</button><button>Evening</button></nav>
+<figure><img id="fresh" src="FifthStreetAfter.jpg" alt="Upgraded Manhattan"><img id="old" src="FifthStreetBefore.jpg" alt="Earlier Manhattan"><div id="rule"></div><input id="slider" type="range" min="0" max="100" value="45" aria-label="Percentage of earlier image shown"></figure>
+<footer><b>Before</b> Drag to compare <b>After</b></footer>
+<p id="note"></p><a href="http://127.0.0.1:8726/?manhattan=1">Play the local build ↗</a></main>
+<script>
+const get=s=>document.querySelector(s),slider=get('#slider'),buttons=document.querySelectorAll('button');
+const notes=['Arched entrances, projecting windows and signs replace the repeated shop strip.','See the changes to both corners and the setbacks along the avenue.','Look above the brick corner building and compare the shapes and glass colors of the towers.','The upgraded corner at 7:12 PM. There is no evening reference image.'];
+slider.oninput=()=>get('figure').style.setProperty('--split',slider.value+'%');
+buttons.forEach((b,i)=>b.onclick=()=>{
+ buttons.forEach(a=>a.setAttribute('aria-pressed',String(a===b)));
+ const name='Fifth'+b.textContent;
+ get('#fresh').src=name+'After.jpg';
+ if(i!==3)get('#old').src=name+'Before.jpg';
+ for(const el of document.querySelectorAll('#old,#rule,input,footer'))el.hidden=i===3;
+ get('footer').style.display=i===3?'none':'flex';get('#note').textContent=notes[i];
+});
+buttons[0].click();
+</script></html>

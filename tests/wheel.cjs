@@ -1,0 +1,50 @@
+module.exports=async(page,assert,tick)=>{
+ const read=()=>page.evaluate(()=>{const {p,t,world}=test;return {t,view:p.view,paused:p.paused,open:world.wheel.active,choice:+$('weaponWheel').dataset.selection,gear:world.data.gear,speed:p.speed,ammo:world.data.mag[2]}});
+ await page.keyboard.down('q');
+ assert.deepEqual(await page.locator('#weaponWheel .sector:visible small').allTextContents(),['Holster']);
+ await page.keyboard.up('q');
+ await page.evaluate(()=>{
+  const {data}=test.world;
+  data.assets.push('Pistol','Revolver','Dual pistols','SMG','Rifle','Burst carbine','LMG','Sniper','Shotgun');
+  Object.assign(data.mag,{2:12,3:6});
+  Object.assign(data.reserve,{2:36,3:18});
+ });
+ await page.mouse.move(400,250);await page.keyboard.down('w');await tick(.12);
+ await page.keyboard.down('q');const initial=await read();
+ await page.mouse.move(400,175);await tick(.55,'wheel');
+ const car=await read();console.log(initial,car);
+ assert(car.open&&!car.paused&&car.t>initial.t&&car.speed>initial.speed);
+ assert.equal(car.view,initial.view);assert.equal(car.choice,2);
+ await page.keyboard.up('w');await page.keyboard.up('q');await tick(.6);
+ assert.equal((await read()).gear,2);
+ await page.keyboard.down('q');await page.mouse.wheel(0,100);
+ await page.waitForFunction(()=>$('weaponWheel').dataset.selection==='3');
+ await page.mouse.click(400,175);await tick(.4);
+ assert.equal((await read()).ammo,car.ammo);
+ await page.keyboard.up('q');await tick(.8);assert.equal((await read()).gear,3);
+ await page.keyboard.down('q');await page.mouse.move(400,260);await page.keyboard.up('q');await tick(.8);
+ assert.equal((await read()).gear,0);
+ await page.keyboard.down('q');await page.mouse.move(400,175);await page.keyboard.up('q');await tick(.6);
+ await page.mouse.click(400,175);await tick(.15);await page.keyboard.press('r');await tick(.2);
+ await page.keyboard.down('q');await tick(1.3);
+ assert.equal(await page.locator('#weaponWheel .hub b').innerText(),'12 / 35');
+ await page.keyboard.up('q');
+ await page.evaluate(()=>test.world.setPlayMode(true));await tick(.1);
+ const wallet=()=>page.evaluate(()=>{const d=test.world.data;return [d.gear,d.cash,d.bank,d.assets.length]});
+ const before=await wallet();
+ await page.keyboard.down('q');await page.mouse.move(400,100);
+ assert.deepEqual(await page.locator('#weaponWheel .sector:visible small').allTextContents(),['Holster']);
+ await page.keyboard.up('q');await tick(.7);assert.deepEqual(await wallet(),before);
+ await page.evaluate(()=>test.world.data.assets.push('Pistol','Bat','Grenade'));
+ await page.keyboard.down('q');
+ const angles=await page.locator('#weaponWheel .sector:visible').evaluateAll(
+  slots=>slots.map(slot=>parseFloat(slot.style.getPropertyValue('--angle')))
+ );
+ assert.deepEqual(angles,[0,Math.PI]);
+ await page.mouse.move(400,25);
+ assert.equal((await read()).choice,2);
+ await page.keyboard.up('q');await tick(.7);
+ assert.equal((await read()).gear,2);
+ console.log('Reload display and compact gun-only wheel passed');
+ console.log('Live driving, mouse selection, firing suppression, scroll and holster passed');
+};

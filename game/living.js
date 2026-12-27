@@ -1,0 +1,1761 @@
+'use strict';
+const aircraftCatalog=[
+ {name:'Helicopter',price:35000},...planeTypes
+];
+const modeKey='nyc.playMode';
+function savedLifeMode(){
+ try{return localStorage.getItem(modeKey)==='life'}catch{return false}
+}
+function freeLife(ctx){
+ const {p,city,scene,camera,renderer,life,fx,sound,repairs,models,pursuit,ui,doors,rail,clock}=ctx;
+ // Keep the original wallet in Life Mode. Free unlocks use their own inventory.
+ const lifeKey='nyc.lifeMode.1',freeKey='nyc.freeMode.1';
+ function read(key){
+  try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}
+ }
+ function profile(lifeMode){
+  const data={supplies:{},cash:4500,bank:8000,assets:[],outfit:0,style:0,hair:0,gear:0,mag:{},reserve:{},rep:0,shifts:0,
+  fines:0,insurance:false,sandbox:false,history:[],rent:0,age:0,fit:0,duty:0,loans:0,stock:0,colors:{},decor:{},businessLevels:{},conditions:{},car:0,messages:[],dispatch:0,local:0,drivers:0};
+  // Read the pre-mode save only for migration. Keep the original intact.
+  const saved=read(lifeMode?lifeKey:freeKey);
+  const previous=saved?null:read('nyc.cityLife.1');
+  Object.assign(data,saved||(lifeMode||previous?.sandbox?previous:null));
+  if(lifeMode&&previous?.sandbox){
+   // In an old unlimited wallet only a recorded payment proves purchase.
+   data.assets=data.assets.filter(id=>{
+    const craft=aircraftCatalog.find(a=>a.name===id);
+    return !craft||data.history.some(([name,amount])=>name===id&&amount===-craft.price);
+   });
+  }
+  data.sandbox=!lifeMode;
+  return data;
+ }
+ const profiles=[profile(false),profile(true)];
+ let data=profiles[+p.lifeMode];
+ const money=n=>'$'+Math.round(n).toLocaleString('en-US');
+ const fee=n=>data.sandbox?'Free':money(n);
+ const total=()=>data.cash+data.bank;
+ const has=id=>data.assets.includes(id);
+ let room=null,inside=null,trip=null,menu='',floor=0,target=null,job=null,toast='',jail=0,search=0,dragX=0,dragY=0;
+ const make=(id,tag='button')=>{const a=document.createElement(tag);a.id=id;a.hidden=true;document.body.append(a);return a};
+ const phone=make('cityPhone'),gear=make('gearKey'),fire=make('onFoot'),reload=make('reload'),arrest=make('surrender'),ammo=make('ammoHUD','div'),cross=make('crosshair','div'),route=make('routeHUD','div'),bar=make('roomBar','div'),shell=make('phoneShell','div');
+ shell.innerHTML='<section id="phoneBody" role="dialog" aria-modal="true" aria-label="City phone"></section>';
+ const page=shell.firstChild;
+ const dock=make("lifeDock","div");dock.hidden=false;dock.append(phone,gear);
+ phone.title='Phone and wallet · N';phone.hidden=false;gear.textContent='Gear';fire.textContent='Fire · '+controls.name('KeyG');reload.textContent='Reload · '+controls.name('KeyR');arrest.textContent='Surrender';
+ const distance=a=>Math.hypot(a.x-p.x,a.z-p.z);
+ function nearest(list){return list.reduce((a,b)=>!a||distance(b)<distance(a)?b:a,null)}
+ function save(){
+  phone.textContent=data.sandbox?'Free Mode':'Life · '+money(total());
+  phone.title=(data.sandbox?'Free Mode':'Life Mode')+' · Phone and wallet (N)';
+  try{localStorage.setItem(data.sandbox?freeKey:lifeKey,JSON.stringify(data));localStorage.setItem(modeKey,p.lifeMode?'life':'free')}catch{phone.textContent+=' · unsaved'}
+ }
+ function setPlayMode(lifeMode){
+  if(tow){say('Wait for the tow truck to unload');return false}
+  if(lifeMode===p.lifeMode)return true;
+  if(heists.active){say('Finish the getaway first');return false}
+  if(p.plane?.stolen){say('Leave the stolen plane before changing modes');return false}
+  if(!p.health||p.crashed||jail||trip||p.ride){
+   say('Finish your ride or recovery before switching modes.');return false;
+  }
+  if(inside)leave();
+  rememberCar();save();endJob();held=queued=false;loading=burst=nextShot=0;
+  p.lifeMode=lifeMode;data=profiles[+lifeMode];
+  pursuit.enable(lifeMode||!!data.chase);
+  equip();save();ctx.applyMode(true);
+  return true;
+ }
+ function toggleChase(){
+  if(heists.active)return say('Finish the getaway first');
+  if(p.lifeMode)return;
+  data.chase=!p.police;pursuit.enable(data.chase);save();
+ }
+ function routeAirport(a){
+  if(job)return say('End your shift to change GPS');
+  if(inside)leave();
+  const x=clamp(p.x,a.x-1150,a.x+1150),z=clamp(p.z,a.z-301,a.z+301);
+  mark({...a,x,z,name:a.code+' · Aircraft pickup',airportRoute:true});
+ }
+ let garageTab='Cars';
+ function garageMenu(){
+  if(p.mode===1&&needsRepair()){
+   if(p.lifeMode)row('Repair shop',serviceHint(),'Service',repair);
+   else row('Instant repair','Keep driving','Free',repair);
+  }
+  if(heists.active)return note('Finish the getaway to order a car.');
+  if(job)return note('Clock out to use your personal garage.');
+  const tabs=document.createElement('div');tabs.className='garageTabs';page.append(tabs);
+  for(const name of ['Cars','Upgrades','Paint']){
+   const tab=btn(tabs,name,()=>{garageTab=name;open('Garage')});
+   tab.setAttribute('aria-pressed',String(garageTab===name));
+  }
+  const current=p.carStyle||0;
+  if(garageTab==='Cars'){
+   note('Choose a car for street delivery. Acceleration and grip are rated against the Comet GT at 100.');
+   const previews=garagePreviews(renderer);
+   garageCars.forEach(({name,type,power,grip,price},i)=>{
+    const owned=!price||has(name);
+    const item=row(name,type,owned?'Drive':fee(price),()=>{
+     if(inside||p.wanted||job)return say('Leave the building or finish your current activity');
+     if(p.mode===2)return say('Land and exit the aircraft before ordering a car');
+     if(price&&!buy(name,price))return;
+     close();ctx.car(i);
+    });
+    item.classList.add('garageCar');item.dataset.car=i;
+    item.classList.toggle('selected',i===current);
+    const stats=document.createElement('small');
+    stats.textContent='Accel '+Math.round(power*100)+' · Grip '+Math.round(grip*100);
+    item.firstChild.append(stats);
+    item.prepend(previews[i]);
+   });
+   note('Factory colors shown. All cars reach 200 mph or 250 with boost.');
+   return;
+  }
+  if(garageTab==='Upgrades'){
+   note('Each performance upgrade applies to every car in your garage.');
+   for(const [label,cost,desc] of [
+    ['Turbo',2500,'25% more acceleration power. Top speed stays the same.'],
+    ['Sport tires',1500,'18% more tire grip for braking and cornering.'],
+    ['Reinforced chassis',4200,'About 37% less impact damage to the car.']
+   ])row(label,desc,has(label)?'Installed':fee(cost),()=>{if(!has(label)&&buy(label,cost)){equip();refresh(label+' installed')}});
+   if(p.lifeMode)row('Auto insurance','Half-price repairs and hospital bills',data.insurance?'Insured':'$1,800',()=>{if(!data.insurance&&buy('Insurance',1800)){data.insurance=true;save();refresh()}});
+   return;
+  }
+  note('Repaint '+garageCars[current].name+' · Saved with the car');
+  for(const [label,tint] of [['Factory',0],['Harbor blue',0x1259ca],['Burgundy',0x881939],['Pearl white',0xe4e7ef],['Carbon',0x232830],['Sunflower',0xffbe0d],['British racing green',0x084335],['Copper',0xb4582c],['Glacier silver',0xa8c3d5]]){
+   const paint=row(label,'Body paint',(data.colors[current]||0)===tint?'Applied':fee(320),()=>{
+    if((data.colors[current]||0)===tint||!pay(320,'Paint shop'))return;
+    data.colors[current]=tint;models[1].userData.paint(tint);save();refresh('Paint applied');
+   });
+   paint.style.borderLeft='9px solid #'+(tint||garageCars[current].color).toString(16).padStart(6,'0');
+  }
+ }
+ function aircraftMenu(){
+  if(heists.active)return note('Finish the getaway before calling an aircraft.');
+  if(realNY)return note('Switch to the regional map for airports and aircraft sales.');
+  const here=ctx.currentAirport(),closest=nearest(airports);
+  if(p.lifeMode){
+   note(here?here.code+' · Ready for pickup. Call an owned aircraft to start on the runway.':'Buy once, then collect at any airport. Replacements after a crash are free.');
+   if(!here)row('Nearest airport · '+closest.code,closest.name+' · '+(distance(closest)/1000).toFixed(1)+' km','Set GPS',()=>routeAirport(closest));
+  }else note('All aircraft are free. Fly a helicopter here or take off from the nearest runway.');
+  note('Helicopter paint is free at all five helicopter shops. Land on the pad and press K. Flight performance is fixed.');
+  for(const [i,{name,price,fighter,speeds}] of aircraftCatalog.entries()){
+   const own=!p.lifeMode||has(name);
+   const desc=!own?'Permanent ownership · All four airports':!p.lifeMode?(i?'Depart from '+closest.code:'Fly from here'):here?'Owned · Free pickup at '+here.code:'Owned · Collect at any airport';
+   const stats=fighter?'Fighter · '+speeds[0]+' mph · '+speeds[1]+' boosted · '+(fighter.turn>1.2?'Tight turns':'Top speed')+' · Guns & missiles · ':'';
+   row(name,stats+desc,!own?'Buy '+money(price):p.lifeMode&&!here?'Set GPS':'Call free',()=>{
+    if(!own){
+     if(!buy(name,price))return;
+     refresh(name+' purchased · '+(here?'Choose Call free to fly.':'Pick it up at any airport.'));return;
+    }
+    if(job)return say('End your shift before changing aircraft');
+    if(p.lifeMode&&!here)return routeAirport(closest);
+    if(inside)leave();else close();
+    target=null;
+    if(!p.lifeMode&&!i)ctx.mode(2);
+    else ctx.takeoff({...(here||closest),jetSize:i-1});
+   });
+  }
+  if(!job){
+   note('Restricted stands · Approach on foot and press E inside the gold ring to steal a plane. Stolen planes are temporary. '+(p.police?'Stay outside the blue police cones or get four stars.':'Police are off.'));
+   for(const a of [here||closest,...airports.filter(a=>a!==(here||closest))]){
+    const stands=apronStands(a);
+    row(a.code+' · Restricted stands',stands.map(b=>planeTypes[b.jetSize].name).join(' · '),'Set GPS',()=>{
+     if(inside)leave();
+     const c=apronCenter(a);
+     mark({x:c.x,z:c.z,y:.03,name:a.code+' · Restricted stands',apron:true});
+    });
+   }
+  }
+  if(p.lifeMode&&!here){
+   note('Other airports');
+   for(const a of airports)if(a!==closest)row(a.code+' · '+a.name,(distance(a)/1000).toFixed(1)+' km','Set GPS',()=>routeAirport(a));
+  }
+ }
+ function post(amount,label){
+  data.history.unshift([label,amount]);if(data.history.length>15)data.history.length=15;save();
+ }
+ function say(msg){if(menu){toast=msg;const o=page.querySelector('output');if(o)o.textContent=msg}else ctx.notify(msg)}
+ function pay(cost,label,force=false){
+  if(data.sandbox)return true;
+  cost=Math.max(0,Math.round(cost));
+  if(total()<cost&&!force){say('Not enough money · Try Jobs or Banking');return false}
+  const due=Math.min(total(),cost),cash=Math.min(data.cash,due);
+  data.cash-=cash;data.bank-=due-cash;post(-due,label);return true;
+ }
+ function message(who,body,app){
+  data.messages.unshift({who,body,app,time:formatCityTime(clock.minutes)});data.messages.splice(10);save();
+ }
+ function earn(amount,label){if(data.sandbox)return say(label);data.cash+=amount;post(amount,label);say(label+' · +'+money(amount))}
+ function buy(label,cost){
+  if(has(label))return true;
+  if(!pay(cost,label))return false;
+  data.assets.push(label);save();return true;
+ }
+ function bill(label,cost){
+  const due=data.sandbox?0:Math.min(total(),Math.round(cost));pay(due,label,true);return fee(due);
+ }
+ // A work vehicle has its own short-lived record. Personal vehicles use the Life save.
+ function rememberCar(car=p){
+  if(!p.lifeMode||car===p&&p.mode!==1||p.changingSeat)return;
+  const old=job?.bay?job.condition:data.conditions[p.carStyle||0];
+  const damage=car.disabled?1:clamp(car.damage||0,0,1),flatTires=!!car.flatTires;
+  const tireMask=flatTires?car.tireMask||15:0;
+  if((old?.damage||0)===damage&&!!old?.flatTires===flatTires&&(old?.tireMask||0)===tireMask)return;
+  const record={damage,flatTires,tireMask,dents:models[1].userData.dentsLog.slice()};
+  if(job?.bay)job.condition=record;
+  else{data.conditions[p.carStyle||0]=record;save()}
+ }
+ function restoreCar(){
+  const record=job?.bay?job.condition:data.conditions[p.carStyle||0];
+  const model=models[1].userData;
+  model.repair();
+  p.damage=record?.damage||0;p.disabled=p.damage>=1;p.flatTires=!!record?.flatTires;p.tireMask=p.flatTires?record.tireMask||15:0;
+  for(const hit of record?.dents||[])model.damageHit(...hit);
+ }
+ const needsRepair=()=>p.damage>0||p.flatTires||p.disabled;
+ const shops=doors.filter(a=>a.kind==='Garage'&&/Motors|Motor Works|Auto|Towing/.test(a.name))
+  .map(a=>{const bay=shiftBay(a,city);return bay&&{...bay,name:a.name+' · Repairs',service:true}}).filter(Boolean);
+ function atShop(){
+  return shops.find(a=>distance(a)<=12&&Math.abs(p.y-a.y)<3&&p.grounded);
+ }
+ function stopped(){return Math.hypot(p.vx||0,p.vz||0)<.5&&Math.abs(p.speed)<.5}
+ function serviceHint(){
+  if(atShop())return stopped()?'Review repair estimate':'Stop for repairs';
+  return p.disabled?'Call Harbor Towing':'Find repair shop';
+ }
+ let tow=null,towSaveIn=0;
+ const towKey=realNY?'manhattanTow':'regionalTow';
+ function checkpointTow(){
+  if(!tow||!data[towKey])return;
+  data[towKey].progress=tow.snapshot();
+  save();towSaveIn=.75;
+ }
+ addEventListener('pagehide',checkpointTow);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpointTow()});
+ function startTow(quote,progress){
+  tow=towService(scene,city,p,quote,progress,life);
+  p.towing=true;p.towTruck=tow.truck.position;target=quote.shop;
+  towSaveIn=.75;
+ }
+ function resumeTow(){
+  const ticket=data[towKey];
+  if(!p.lifeMode||!ticket||tow)return;
+  const shop=shops.find(a=>a.name===ticket.shop);
+  if(!shop||!Array.isArray(ticket.points)||ticket.points.length<2||
+     !ticket.points.every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))return;
+  if(!ticket.work&&ticket.car!==(p.carStyle||0))return;
+  if(ticket.work){
+   // Recreate the employer's vehicle separately from the personal garage.
+   const w=ticket.work,site=workplaces.get(w.name)?.find(a=>a.name===w.site);
+   const bay=site&&shiftBay(site,city);
+   if(!bay)return;
+   job={...w,site,bay};
+   Object.assign(p,{mode:0,x:bay.x,y:bay.y,z:bay.z,grounded:true});
+   equip();job.control=startShift(ctx,job,endJob,operate);
+   job.control.enterCar();
+  }
+  if(!p.disabled||p.mode!==1){delete data[towKey];save();return}
+  if(ticket.delivered){
+   Object.assign(p,{x:shop.x,y:shop.y,z:shop.z,yaw:shop.yaw,view:shop.yaw,grounded:true});
+   open('Repair shop');return;
+  }
+  startTow({shop,winch:ticket.winch,points:ticket.points.map(v=>new T.Vector3(...v))},ticket.progress);
+ }
+ function finishTow(delivered){
+  tow.dispose();tow=null;p.towing=false;p.towTruck=null;
+  if(delivered)data[towKey].delivered=true;
+  else delete data[towKey];
+  target=null;clearGPS();save();
+ }
+ function towStep(dt){
+  if(!tow)return;
+  if(!p.health||p.crashed){finishTow(false);return}
+  const phase=tow.phase;
+  if(!tow.update(dt,ctx.down('Space'))){
+   towSaveIn-=dt;
+   if(towSaveIn<=0||phase!==tow.phase)checkpointTow();
+   return;
+  }
+  finishTow(true);ctx.clear();p.orbit=p.pitch=0;p.view=p.yaw;
+  open('Repair shop');
+ }
+ function shopMenu(){
+  if(!p.lifeMode||p.mode!==1||!needsRepair())return note('Bring a damaged car for service.');
+  const here=atShop(),closest=nearest(shops);
+  if(!closest)return note('No service bay available.');
+  note((p.workName||garageCars[p.carStyle||0].name)+' · '+Math.round(100*p.damage)+'% damage'+(p.flatTires?' · Flat tires':'')+(p.disabled?' · Disabled':''));
+  if(here){
+   if(!stopped())return note('Stop the car at '+here.name+' before requesting service.');
+   row(here.name,'Repair bodywork, engine and tires',fee(repairCost()),completeRepair);
+   return;
+  }
+  note('Drive to a marked service bay and stop. Open the condition meter or press '+controls.name('KeyR')+' with your weapon holstered to approve repairs.');
+  for(const a of [...shops].sort((a,b)=>distance(a)-distance(b))){
+   row(a.name,gpsDistance(distance(a)),job?'On shift':'Set GPS',()=>mark(a));
+  }
+ }
+ const roadside=roadsidePhone(p,clock,()=>towQuote(city,p,shops),quote=>{
+    if(tow||!p.disabled||p.mode!==1||!p.lifeMode||!p.health||p.crashed||atShop())return 'Pickup unavailable';
+    if(p.wanted||heists.active)return 'Finish the getaway first';
+    if(total()<quote.fare)return 'Insufficient funds';
+    rememberCar();
+    // Store the ticket and debit together in the same profile write.
+    data[towKey]={shop:quote.shop.name,winch:quote.winch,car:p.carStyle||0,points:quote.points.map(v=>v.toArray()),
+     progress:{startYaw:p.yaw},work:job?.bay?{name:job.name,site:job.site.name,type:job.type,
+      pay:job.pay,base:job.base,gear:job.gear,condition:job.condition}:null};
+    pay(quote.fare,'Tow truck');
+    clearGPS();ctx.clear();startTow(quote);
+    say('Harbor Towing · Truck dispatched');
+ });
+ function repairCost(){
+  return Math.round(((p.flatTires?90:0)+p.damage*650)*(data.insurance?.5:1)*(1-Math.min(.25,data.drivers*.01)));
+ }
+ function repair(){
+  if(tow)return;
+  if(p.mode!==1||p.crashed||!p.health)return;
+  if(p.lifeMode){
+   if(!needsRepair())return say('Car in good condition');
+   rememberCar();
+   if(p.disabled&&!atShop()){
+    if(menu)close();
+    ctx.clear();wheel.close();held=queued=false;burst=0;
+    roadside.call(city.district(p.x,p.z));return;
+   }
+   open('Repair shop');return;
+  }
+  completeRepair();
+ }
+ function completeRepair(){
+  if(p.mode!==1||p.crashed||!p.health||!needsRepair())return;
+  if(p.lifeMode&&(!atShop()||!stopped()))return say('Stop at a repair shop first');
+  const cost=repairCost();
+  if(cost&&!pay(cost,'Repair'))return;
+  if(p.lifeMode)delete data[towKey];
+  p.flatTires=false;p.tireMask=0;p.damage=0;p.disabled=false;models[1].userData.repair();rememberCar();
+  if(target?.service)clearGPS();
+  if(menu)close();
+  if(cost)say('Repaired · '+fee(cost));
+ }
+ function close(){
+  shell.hidden=true;menu='';toast='';p.paused=false;sound.volume(p);ctx.clear();$('game').focus();
+ }
+ function btn(parent,label,fn){
+  const a=document.createElement('button');a.textContent=label;a.onclick=fn;parent.appendChild(a);return a;
+ }
+ function row(name,desc,action,fn){
+  const a=btn(page,'',fn);a.className='rowBtn';
+  const text=document.createElement('span');text.textContent=name;
+  const sub=document.createElement('small');sub.textContent=desc;text.append(sub);a.append(text);
+  const end=document.createElement('em');end.textContent=action;a.append(end);return a;
+ }
+ function note(value){const a=document.createElement('p');a.textContent=value;page.appendChild(a)}
+ function refresh(msg=''){const pos=page.scrollTop;open(menu);page.scrollTop=pos;if(msg)say(msg)}
+ const directions=navigatorFor(city,p);
+ let vehicleMarker=null;
+ function findCar(car){
+  if(vehicleMarker&&!vehicleMarker.aircraft){
+   vehicleMarker=null;navigate(0,0);say('Car directions off');return;
+  }
+  vehicleMarker={name:'Parked '+garageCars[p.carStyle||0].name,x:car.x,y:car.y,z:car.z};
+  navigate(0,0);
+  if(vehicleMarker)say('GPS · '+vehicleMarker.name);
+ }
+ function findAircraft(a){
+  vehicleMarker={name:'Parked '+a.name,x:a.x,y:a.y,z:a.z,aircraft:true,roof:a.roof,radius:a.radius};
+  navigate(0,0);
+  if(vehicleMarker)say('GPS · '+vehicleMarker.name);
+  else if(p.mode===1)say('Exit the car to board the aircraft');
+ }
+ function clearGPS(){
+  if(job)return;
+  vehicleMarker=null;target=p.destination=p.navigation=null;p.jobGPS=false;
+  route.hidden=true;pin.visible=false;
+ }
+ function mark(a){
+  if(job)return say('End your shift to change GPS');
+  vehicleMarker=null;target=a;if(menu)close();
+  navigate(0,0);
+  if(!p.lifeMode)say('GPS · '+a.name);
+ }
+ function transport(a){
+  if(heists.active)return say('Finish the getaway first');
+  if(p.lifeMode)return mark(a);
+  if(p.wanted){say('Lose the police before travelling');return}
+  if(job){say('End your shift before travelling');return}
+  if(p.mode===2)return say('Land and exit the aircraft before travelling');
+  close();ctx.arrive(a);target=null;
+ }
+ const apps=[['Guide','?'],['Jobs','▣'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ function income(a,level=data.businessLevels[a.name]||0){
+  return Math.round(a.price*.012*(1+level*.25));
+ }
+ function businessUpgrade(a){
+  if(!p.lifeMode||a.kind==='Home'||!a.price||!has(a.name))return;
+  const level=data.businessLevels[a.name]||0;
+  if(level>=3)return note('Fully upgraded · '+money(income(a))+' per minute');
+  const price=Math.round(a.price*(level+1)*.06);
+  row('Upgrade '+a.name,money(income(a))+' → '+money(income(a,level+1))+' per minute · Tier '+(level+1)+'/3',fee(price),()=>{
+   if(!pay(price,a.name+' upgrade'))return;
+   data.businessLevels[a.name]=level+1;save();refresh('Income increased');
+  }).dataset.business=a.name;
+ }
+ function open(name='Phone'){
+  if(tow||p.callingTow)return;
+  if(!p.health||p.crashed||trip||jail||p.ride||p.paused&&!menu)return;
+  if(name==='Garage'&&menu!=='Garage')garageTab='Cars';
+  ctx.clear();held=queued=false;menu=name;p.paused=name!=='Repair shop';
+  if(!p.paused)burst=0;
+  sound.volume(p);shell.hidden=false;page.replaceChildren();page.scrollTop=0;
+  const header=document.createElement('header');page.append(header);
+  btn(header,name==='Phone'?'‹':'Home',()=>name==='Phone'?close():open());
+  const title=document.createElement('h2');title.textContent=name;header.append(title);btn(header,'×',close);
+  const account=document.createElement('div');account.className='account';
+  account.innerHTML=data.sandbox?'<div><small>Free Mode</small>Unlimited</div><div><small>Police</small>'+(p.police?'On':'Off')+'</div><div><small>Rep</small>'+data.rep+'</div>':'<div><small>Cash</small>'+money(data.cash)+'</div><div><small>Bank</small>'+money(data.bank)+'</div><div><small>Rep</small>'+data.rep+'</div>';page.append(account);
+  page.append(document.createElement('output'));
+  if(name==='Phone'){
+   row(p.lifeMode?'Life Mode':'Free Mode',p.lifeMode?'Wallet active · Police on':'All purchases are free','Switch',()=>open('Settings'));
+   if(data.messages.length){const m=data.messages[0];row(m.who,m.body,'Inbox',()=>open('Messages'))}
+   if(inside)row(inside.name,'Rooms, floors and activities','Directory',()=>open('Directory'));
+   if(job)row(job.name,job.stop.name,'On shift',()=>open('Jobs'));
+   const grid=document.createElement('div');grid.className='apps';page.append(grid);
+   for(const [n,icon] of apps){const a=btn(grid,'',()=>open(n));a.innerHTML='<b>'+icon+'</b>'+n}
+   note(formatCityTime(clock.minutes)+'  •  '+city.district(p.x,p.z)+'  •  Saved locally');
+  }else if(name==='Guide'){
+   note('N opens the phone. Choose Jobs to get directions. Walk to the marker and press E to clock in, then collect your work vehicle. End a shift in Jobs. Jobs have gold action buttons. Tap them or press J, K or U when prompted. Use W and S to drive trains and J for the doors. L opens Places. Press E near a door and walk through. Face the lobby exit and press E to open it. Inside, press '+controls.name('KeyL')+' or choose Directory. Drag to look around and press '+controls.name('KeyE')+' for services.');
+   note('Hold '+controls.name('KeyQ')+', point and release to switch weapons. Buy guns and ammo here in Gear. Holster and press R for repair shops in Life Mode or instant repairs in Free Mode. T or the bracket keys switch carried guns. Z holsters or draws. '+controls.name('KeyG')+' fires and R reloads. Press C for first-person aiming. Hold Shift to run.');
+   note('Change modes in Pause or Phone › Settings. Each mode saves its own purchases and equipment.');
+   if(p.lifeMode){
+    note('Life Mode starts with $12,500. Cash is spent first. Hospital care costs 8% of your balance, from $100 to $5,000, limited to what you have. Insurance halves the charge.');
+    note('Use Aircraft to buy a helicopter or plane. Reach any airport and press 3 to call it for free, even after a crash. Police are always active. Stay out of sight to escape.');
+   }else note('Everything is free. Use 1, 2 and 3 to walk, drive or fly. Choose an airport in Places to fly a plane. Police chases are optional.');
+   note(p.lifeMode?'Select a place on the map (L or Tab) to plot a route. Follow the green line. Dots show the final approach or a direct bearing. Use Rail to find a station.':'In the regional world use Rail for trains. You can set directions to a station or travel straight to its entrance.');
+  }else if(name==='Banking'){
+   if(data.sandbox)return note('Your Free Mode wallet is unlimited. Your bank account and loans are saved separately in Life Mode.');
+   for(const n of [500,2500])for(const deposit of [true,false]){
+    const from=deposit?'cash':'bank',to=deposit?'bank':'cash';
+    row(deposit?'Deposit':'Withdraw',money(n),from+' → '+to,()=>{
+     if(data[from]<n)return say('Insufficient '+from);
+     data[from]-=n;data[to]+=n;post(0,(deposit?'Deposit ':'Withdrawal ')+money(n));refresh();
+    });
+   }
+   row('Personal loan',data.loans?'Repay principal plus 10%':'One outstanding loan at a time',data.loans?money(data.loans):'+$5,000',()=>{
+    if(data.loans){if(!pay(data.loans,'Loan repayment'))return;data.loans=0}
+    else{data.loans=5500;earn(5000,'Personal loan')}save();refresh();
+   });
+   note('Recent transactions');
+   for(const [label,n] of data.history.filter(Boolean))note(label+'   '+(n<0?'−':'+')+money(Math.abs(n)));
+  }else if(name==='Jobs')jobs();
+  else if(name==='Heists')heists.directory();
+  else if(name==='Robbery')heists.plan();
+  else if(name==='Inside')services();
+  else if(name==='Directory')browseBuilding();
+  else if(name==='Tickets')tickets();
+  else if(name==='Gear')gearMenu();
+  else if(name==='Health')healthMenu();
+  else if(name==='Settings'){
+   page.append(modeSelector(p,life=>{if(!setPlayMode(life))return false;open('Settings')}));
+   if(p.lifeMode)note('Stay out of sight for 4 seconds at one star, 6 at two stars and 8 at three stars.');
+   else row('Police chase','Offenses raise your wanted level.',p.police?'On':'Off',()=>{toggleChase();refresh()});
+   row('Save progress','Balance, equipment, businesses, upgrades and homes','Save',()=>{save();say('Saved on this device')});
+  }else if(name==='Rail'||name==='GPS'){
+   if(inside)return note('Exit the building to travel.');
+   const list=name==='Rail'?(realNY?[]:stations):doors;
+   if(!list.length)return note('Switch to the regional map to ride trains.');
+   if(name==='Rail'){
+    note(p.lifeMode?'Take the E to Jamaica Station and transfer to AirTrain JFK. Select a station to set GPS.':'JFK connection · Take the E to Jamaica Station, then transfer to AirTrain JFK. You can also start at either station below.');
+    for(const stop of ['Jamaica Station','JFK Terminal 4']){
+     const a=stations.find(s=>s.name===stop);row(stop,a.area,p.lifeMode?'Set GPS':'Travel',()=>transport(a));
+    }
+   }
+   if((vehicleMarker||target)&&!job)row('Clear GPS',(vehicleMarker||target).name,'Clear',()=>{clearGPS();close()});
+   for(const a of list.slice().sort((x,y)=>distance(x)-distance(y))){
+    if(name==='Rail'&&p.lifeMode&&['Jamaica Station','JFK Terminal 4'].includes(a.name))continue;
+    row(a.name,a.area+' · '+Math.round(distance(a))+' m','GPS',()=>mark(a));
+    if(name==='Rail'&&!p.lifeMode)row('Go to '+a.name,'Arrive outside the station on foot','Travel',()=>transport(a));
+   }
+  }else if(name==='Property'){
+   const properties=doors.filter(o=>o.price).sort((a,b)=>Number(has(b.name))-Number(has(a.name))||a.price-b.price);
+   if(p.lifeMode){
+    const rate=properties.reduce((sum,a)=>sum+(a.kind!=='Home'&&has(a.name)?income(a):0),0);
+    row('Collect business income',money(rate)+' per minute while playing',money(data.rent),()=>{
+     if(!data.rent)return say('No income to collect yet');
+     const n=data.rent;data.rent=0;earn(n,'Business income');refresh('Collected '+money(n));
+    });
+   }
+   for(const a of properties){
+    const own=has(a.name);
+    row(a.name,own&&p.lifeMode?'Owned · Set GPS':own?(a.kind==='Home'?'Safehouse · Travel home':'Owned · Earns rent'):'Buy '+a.kind.toLowerCase(),own?'Owned':fee(a.price),()=>{
+     if(own){if(!inside)transport(a);else say('Exit to travel');return}
+     if(buy(a.name,a.price)){save();refresh('Property purchased')}
+    }).dataset.property=a.name;
+    businessUpgrade(a);
+   }
+  }else if(name==='Repair shop'){
+   shopMenu();
+  }else if(name==='Garage'){
+   garageMenu();
+  }else if(name==='Aircraft'){
+   aircraftMenu();
+  }else if(name==='Wardrobe'){
+   if(p.wanted)note('Change out of sight to make recognition harder. At four or five stars, police can recognize you through minor changes.');
+   for(const [i,name] of ['Sunset','Atlantic','Forest','Midnight','Ivory'].entries())row(name,'Hoodie and cap',data.outfit===i?'Wearing':!i||has(name)?'Wear':fee(140),()=>{if(!i||buy(name,140)){data.outfit=i;equip();save();refresh()}});
+   row('Barber','Change hair color and cap style',fee(45),()=>{if(pay(45,'Barber')){data.hair=(data.hair+1)%3;equip();save();refresh()}});
+   row('Gold watch','Accessory',has('Watch')?'Owned':fee(650),()=>{if(buy('Watch',650)){equip();refresh()}});
+  }else if(name==='Invest'){
+   if(data.sandbox)return note('Investments use the Life Mode wallet. Everything in Free Mode is already free.');
+   const price=stockPrice();
+   note('Hudson Rail stock · '+money(price)+' per share · '+data.stock+' shares. Price changes every minute.');
+   row('Buy a share','Paid from your wallet',money(price),()=>{if(!data.sandbox&&pay(price,'Share purchase')){data.stock++;save();refresh()}});
+   row('Sell a share','Current market price',money(price),()=>{if(data.stock&&!data.sandbox){data.stock--;earn(price,'Share sale');refresh()}});
+  }else if(name==='Contacts'||name==='Services'){
+   note('Community '+data.local+'  ·  Drivers '+data.drivers+'  ·  Dispatch '+data.dispatch);
+   note('Community standing earns meal discounts. Drivers reward you with cheaper repairs. Dispatch gives bonuses for completed shifts.');
+   row('Paramedics','Restore health without travelling',fee(180),()=>{if(p.health<100&&pay(180,'Medical call')){replenish(100);close();say('Health restored')}});
+   if(p.lifeMode&&p.mode===1&&p.disabled&&!atShop())row('Harbor Towing','Roadside assistance','Call',repair);
+   row('Mechanic','Delivery and performance upgrades','Call',()=>open('Garage'));
+   row('Dispatcher','Available shifts and promotion status','Call',()=>open('Jobs'));
+   row('Property manager','View real estate and rent','Call',()=>open('Property'));
+   if(p.wanted)row('Turn yourself in','Serve a short sentence and pay a fine','Surrender',surrender);
+  }else if(name==='Messages'){
+   if(!data.messages.length)note('No new messages. Dispatch will send shift offers here.');
+   for(const {who,body,app,time} of data.messages)row(who+' · '+time,body,app,()=>open(app));
+  }else if(name==='News'){
+   note('Metro bulletin · '+formatCityTime(clock.minutes));
+   note(p.wanted?'Police search underway in '+city.district(p.x,p.z)+' · '+p.wanted+' stars.':'No active warrants.');
+   note('Transit desk · 10 subway routes, Metro-North, NJ Transit and AirTrain JFK.');
+   if(p.lifeMode)note('Local business · Hudson Rail at '+money(stockPrice())+' per share.');
+   if(p.lifeMode)for(const [label,n] of data.history.slice(0,4))note(label+' · '+money(Math.abs(n)));
+  }
+ }
+ function stockPrice(){return Math.round(90+23*Math.sin(Math.floor(data.age/60)*1.81))}
+ shell.onclick=e=>{if(e.target===shell)close()};
+ phone.onclick=()=>open();gear.onclick=()=>open('Gear');arrest.onclick=()=>surrender();
+ // Dispatch contracts are independent activities. No story progress is needed.
+ const careers=shiftCatalog,workplaces=shiftLocations(doors,city);
+ function atWork(site){
+  if(!site||p.mode!==0||p.ride||trip||p.roofWalk||!p.health||p.crashed)return false;
+  if(inside)return inside===site;
+  const height=site.y??city.ground(site.x,site.z,upland(site.x,site.z));
+  return p.grounded&&distance(site)<(site.lines&&!site.b?12:8)&&Math.abs(p.y-height)<3.5&&(!site.b||site.b.h>height+2);
+ }
+ function clockIn(name,site){
+  if(heists.active)return say('Finish the getaway first');
+  if(job||!workplaces.get(name)?.includes(site)||!atWork(site))return say('Walk to the marked staff entrance');
+  if(p.wanted)return say('Lose the police first');
+  const [,type,base]=careers.find(a=>a[0]===name);
+  const bay=type<=1?shiftBay(site,city):null;
+  if(type<=1&&!bay)return say('No open curb here · Try another branch');
+  let launch;
+  if(type===2||type===3){
+   const plane=type===2?0:p.lifeMode?aircraftCatalog.findIndex((a,i)=>i>0&&!a.fighter&&has(a.name)):1;
+   if(p.lifeMode&&(plane<0||!has(aircraftCatalog[plane].name)))return say('Buy a '+(type===2?'helicopter':'passenger plane')+' in Aircraft first');
+   const base=realNY?null:airfield(site.x,site.z);
+   launch=()=>{
+    if(!atWork(site))return false;
+    if(realNY){ctx.mode(2,true);return true}
+    return ctx.takeoff({...base,jetSize:plane-1},true);
+   };
+  }
+  if(inside)leave();else close();
+  clearGPS();
+  const pay=wage(base);
+  job={name,type,pay,base:pay,site,bay,launch,gear:data.gear};
+  if(data.gear)selectGear(0);else equip();
+  p.close=false;
+  job.control=startShift(ctx,job,endJob,operate);
+  navigate(0,0);
+  say('On duty · '+site.name+' · Uniform issued');
+ }
+ function wage(base){
+  return Math.round(base*(1+Math.min(.3,data.dispatch*.01)+Math.min(.8,Math.floor(data.shifts/3)*.1)+Math.max(0,data.rep)*.005));
+ }
+ function jobs(){
+  if(job)row(job.name,job.step+' · '+job.stop.name,'End shift',()=>{endJob();refresh()});
+  else note('Rank '+(1+Math.floor(data.shifts/3))+' · '+data.shifts+' shifts completed. Follow GPS, walk to the staff entrance and clock in for your uniform and vehicle.');
+  if(data.photos?.length){
+   const album=document.createElement('div');album.className='workPhotos';
+   for(const url of data.photos){
+    const image=new Image();image.src=url;image.alt='Street assignment';album.append(image);
+   }
+   page.append(album);
+  }
+  if(job)return;
+  for(const [name,type,base,description] of careers){
+   if(realNY&&type>=(p.lifeMode?2:3))continue;
+   const list=workplaces.get(name);
+   const site=list.find(atWork)||nearest(list);
+   if(!site)continue;
+   const local=atWork(site);
+   const info=(data.careerWins?.[name]||0)+' completed · '+site.name+' · '+gpsDistance(distance(site))+' · '+employers[name][1]+(p.lifeMode?' · '+money(wage(base)):'');
+   const required=p.lifeMode&&(type===2&&!has('Helicopter')||type===3&&!aircraftCatalog.slice(1).some(a=>!a.fighter&&has(a.name)));
+   row(name,info+' — '+(required?'Buy a '+(type===2?'helicopter':'passenger plane')+' in Aircraft first':description),local?'Clock in':'Set GPS',()=>{
+    if(local)return clockIn(name,site);
+    if(inside)leave();
+    mark({name:site.name+' · '+name,x:site.x,z:site.z,y:site.y,shiftName:name,site});
+   });
+  }
+ }
+ function capture(){
+  if(!job?.shutter)return;
+  job.shutter=false;
+  const canvas=document.createElement('canvas'),source=renderer.domElement;
+  canvas.width=360;canvas.height=Math.round(360*source.height/source.width);
+  canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+  data.photos=[canvas.toDataURL('image/jpeg',.8),...(data.photos||[])].slice(0,2);save();
+ }
+ const pin=new T.Group();scene.add(pin);
+ const pole=new T.Mesh(new T.CylinderGeometry(.32,.32,22,8),new T.MeshBasicMaterial({color:0x58efdd,transparent:true,opacity:.38}));pole.position.y=11;pin.add(pole);
+ const ring=new T.Mesh(new T.TorusGeometry(4,.085,8,72),new T.MeshBasicMaterial({color:0x50cfff,transparent:true,opacity:.48,depthWrite:false}));ring.rotation.x=PI/2;ring.position.y=.08;pin.add(ring);pin.visible=false;
+ function endJob(success=false){
+  if(success&&job){
+   data.dispatch++;
+   if(job.type===1)data.drivers+=2;
+   if(['Courier','Paramedic','Fire service','Rescue pilot','Police patrol'].includes(job.name))data.local+=3;
+   const bonus=job.pay-job.base;
+   data.careerWins??={};
+    const wins=data.careerWins[job.name]=(data.careerWins[job.name]||0)+1;
+    if(wins%5===0){
+     const award=500*Math.min(5,wins/5);
+     if(p.lifeMode)earn(award,job.name+' service award');
+     message('Dispatch',wins+' '+job.name+' shifts completed'+(p.lifeMode?' · '+money(award)+' service award':''),'Jobs');
+    }
+    data.shifts++;data.rep=Math.min(100,data.rep+2);
+   earn(job.pay,job.name+' complete');
+   const receipt=money(job.base)+(bonus?' + '+money(bonus)+' bonus':'');
+   message('Dispatch',job.name+' complete'+(p.lifeMode?' · '+receipt:''),'Jobs');save()
+  }
+  const previous=job;
+  if(previous?.bay&&data[towKey]?.work?.name===previous.name){delete data[towKey];save()}
+  job?.control?.dispose();job=null;clearGPS();
+  if(previous?.bay&&p.lifeMode&&p.mode===1)restoreCar();
+  if(previous){if(previous.gear)selectGear(previous.gear);else equip()}
+ }
+ function navigate(dt,t){
+  const parked=job?.driving&&p.mode===0?models[1].position:null;
+  // Keep the same destination while parked so walking directions can reuse the route.
+  if(parked)job.parking??={name:p.workName,x:parked.x,y:parked.y,z:parked.z};
+  else if(job)job.parking=null;
+  if(vehicleMarker){
+   const m=vehicleMarker,v=m.aircraft?p.parkedAircraft:p.parkedVehicle;
+   const reached=m.aircraft&&Math.abs(m.y-p.y)<1.4&&Math.hypot(m.x-p.x,m.z-p.z)<m.radius;
+   if(p.ride||job||!v||v.x!==m.x||v.z!==m.z||reached)vehicleMarker=null;
+  }
+  const a=tow?.shop||job?.parking||job?.stop||vehicleMarker||target;
+  p.destination=a;route.hidden=!a;pin.visible=!!a;
+  p.jobGPS=!!job;
+  const nav=p.navigation=(p.lifeMode||job||vehicleMarker||a?.shiftName)&&a&&!trip&&!p.ride?directions(a):null;
+  if(!a)return;
+  const d=distance(a),aim=nav?.aim||a,yaw=Math.atan2(aim.x-p.x,p.z-aim.z)-p.view;
+  const arrow='↑↗→↘↓↙←↖'[(Math.round(yaw*4/PI)%8+8)%8];
+  const backwards=nav&&!nav.direct&&Math.cos(yaw+p.view-p.yaw)<-.72;
+  const hint=nav?.direct&&p.mode!==2&&a.name==='Statue of Liberty'?'By air '+arrow:backwards?'↶ Turn around':nav?.turn&&nav.turnAt<450?(nav.turn==='Right'?'↱ ':'↰ ')+nav.turn+' in '+gpsDistance(nav.turnAt)+(nav.streetName?' · '+nav.streetName:''):
+   arrow+' '+(nav?.direct?(p.mode===2?'Flight':'Bearing'):'Continue');
+  route.classList.toggle('guided',!!nav);
+  route.textContent=(nav?hint+' · ':arrow+' ')+a.name+' · '+(nav?gpsDistance(nav.remaining):Math.round(d)+' m');
+  if(job&&!tow){job.guide=hint;route.hidden=true;pin.visible=!p.photoMode||d>24}
+  const surface=a.y??(nav?.arrival&&Math.hypot(nav.arrival.x-a.x,nav.arrival.z-a.z)<16?nav.arrival.y:upland(a.x,a.z));
+  pole.visible=a!==vehicleMarker;
+  pin.position.set(a.x,(vehicleMarker&&a===vehicleMarker?a.y:city.ground(a.x,a.z,surface))+.12,a.z);
+  if(a===vehicleMarker&&a.roof&&a.y-p.y>1.4)route.textContent+=' · Roof '+Math.round(a.y-p.y)+' m up';
+  if(tow||vehicleMarker)return;
+  if(!job){
+   if(a.service){if(atShop())route.textContent=serviceHint()+' · '+a.name;return}
+   if(a.shiftName){
+    if(atWork(a.site)){route.hidden=true;pin.visible=false}
+    else if(d<32)route.textContent='Walk to '+a.site.name+' · '+gpsDistance(d);
+    return;
+   }
+   if(a.apron){
+    if(d<26){clearGPS();say('Look for the orange lines · Approach a plane on foot')}
+    return;
+   }
+   if(a.airportRoute&&ctx.currentAirport()?.code===a.code){clearGPS();say('Airport reached · Press 3 or tap Aircraft for pickup')}
+   else if(!a.airportRoute&&!trip&&!p.ride){
+    const near=d<(nav?[9,22,55][p.mode]:6);
+    const curb=nav?.arrival&&p.mode===1&&d<35&&distance(nav.arrival)<14;
+    if((near||curb)&&(!nav||p.mode===2||Math.abs(p.y-surface)<7)){
+     clearGPS();if(nav)say('Arrived · '+a.name);
+    }
+   }
+   return;
+  }
+  job.control.update(dt,t);
+ }
+ function barText(label,actions){
+  bar.replaceChildren();bar.hidden=false;
+  const span=document.createElement('span');span.textContent=label;bar.append(span);
+  for(const [name,fn] of actions)btn(bar,name,fn);
+ }
+ const portals=streetEntrances(scene,city,doors,renderer,a=>roomScene(a,0,data.decor[a.name]??data.style));
+ function hideCity(on,walking=false){
+  document.body.classList.toggle('inRoom',on);
+  if(!walking)ctx.clear();
+  else for(const code of ctx.keys)if(!['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))ctx.keys.delete(code);
+  dragX=dragY=0;wheel.close();
+  if(on){
+   viewRig.visible=windowRig.visible=false;held=queued=false;burst=0;
+   ctx.rideButton.hidden=gear.hidden=ammo.hidden=fire.hidden=reload.hidden=cross.hidden=route.hidden=arrest.hidden=true;
+   $('rise').hidden=true;$('groundActions').hidden=true;
+  }else{
+   bar.hidden=true;$('groundActions').hidden=p.mode===2;$('rise').hidden=p.mode!==2;camera.up.set(0,1,0);
+  }
+ }
+ const heists=heistSystem({p,doors,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
+  bar,clearGPS,leave,open,say,surrender,message,camera,
+  caught(level){
+   // The clerk and arriving officers have already witnessed this incident.
+   p.wanted=Math.max(p.wanted||0,level);surrender();
+  },
+  draw(){
+   const i=[data.gear,data.lastGun,...firearms].find(id=>firearms.includes(id)&&owns(id));
+   if(!i){open('Gear');return null}
+   if(menu)close();
+   selectGear(i);
+   for(const {item,firstPerson,side} of weapons)if(firstPerson){
+    const x=Math.min(.177,camera.aspect*.136)*side;
+    item.position.set(x,-.208,-.396);item.rotation.set(.072,x*.86,0);
+   }
+   return {rig:viewRig,name:gearList[i][0],draw:0};
+  },
+  mark(a){if(inside)leave();mark(a)},
+  get room(){return room},get inside(){return inside},get data(){return data},get job(){return job},
+  restoreBar(){selectGear(0);bar.hidden=false}
+ });
+ function enter(a,n=0,arrival=null){
+  if(menu)close();
+  if(room)room.dispose();
+  inside=a;floor=n;search=0;room=arrival?.room??roomScene(a,n,data.decor[a.name]??data.style);
+  if(arrival)room.arrive(arrival.side);
+  hideCity(true,!!arrival);
+  barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open('Inside')],['Exit',leave]]);
+  bar.children[1].append(Object.assign(document.createElement('kbd'),{textContent:controls.name('KeyL')}));
+  if(room.store&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw gun',()=>heists.draw());
+ }
+ function leave(walkOut=false){
+  if(menu)close();
+  const walking=walkOut===true&&inside?.u!=null;
+  if(inside?.u!=null){
+   const a=inside,yaw=a.yaw+Math.PI;
+   Object.assign(p,{x:a.x,y:a.y,z:a.z,yaw,view:yaw,orbit:0,pitch:0,vx:0,vz:0,vy:0,speed:0,sideSpeed:0,grounded:true});
+  }
+  portals.reset();
+  room?.dispose();room=inside=null;hideCity(false,walking);search=0;
+ }
+ function topFloor(a){
+  return a.kind!=='Mall'&&a.b&&a.b.h-a.y>12?Math.max(1,Math.floor((a.b.h-a.y)/4)-1):0;
+ }
+ function floorPicker(top){
+  const lift=document.createElement('div');lift.className='liftPanel';
+  const pick=document.createElement('select');pick.setAttribute('aria-label','Destination floor');
+  for(let level=0;level<=top;level++){
+   const item=new Option(level?'Floor '+level+(level===top?' · Top':''):'Ground floor',String(level));
+   item.selected=level===floor;pick.add(item);
+  }
+  lift.append(pick);btn(lift,'Go to floor',()=>{
+   if(+pick.value===floor)return say('Already on this floor');
+   enter(inside,+pick.value);open('Directory');
+  });
+  page.append(lift);
+ }
+ function browseBuilding(){
+  if(!room)return;
+  const mall=inside.kind==='Mall',current=room.here(),top=topFloor(inside);
+  note(inside.name+' · '+(mall?'Level '+(room.level+1):floor?'Floor '+floor:'Ground floor')+' · '+current.name);
+  if(top)floorPicker(top);
+  if(inside.name==='American Dream')note('The ski slope, waterpark and coasters are viewing areas. Board the Dream Wheel outside the main entrance.');
+  const search=document.createElement('input');
+  search.type='search';search.placeholder=mall?'Find a shop, attraction or floor':'Find a room or activity';
+  search.setAttribute('aria-label','Search building directory');search.className='metroSearch';
+  page.append(search);
+  const sections=[];
+  for(let i=0;i<=Math.max(...room.directory.map(a=>a.level));i++){
+   const group=document.createElement('section');page.append(group);
+   if(mall){
+    const heading=document.createElement('h3');
+    heading.textContent='Level '+(i+1)+(room.level===i?' · You are here':'');group.append(heading);
+   }
+   const rows=[];
+   for(const a of room.directory.filter(a=>a.level===i)){
+    const action=mall?(a.action==='View'?'Observation window':a.action):indoorActivityLabels[a.action];
+    const button=row(a.name,action||'',a===current?'Here':'Go',()=>{
+     if(room.go(a)){
+      dragX=dragY=0;
+      if(mall?a.action&&a.action!=='View':action&&a.action!=='Skyline')open('Inside');
+      else close();
+     }else say('This room is unavailable');
+    });
+    rows.push([button,(a.name+' '+(action||'')+(mall?' level '+(i+1)+' floor '+(i+1):'')).toLowerCase()]);
+    group.append(button);
+   }
+   sections.push({group,rows});
+  }
+  const empty=document.createElement('p');empty.textContent='No matches.';empty.hidden=true;page.append(empty);
+  search.oninput=()=>{
+   const words=search.value.toLowerCase().trim().split(/\s+/);let any=false;
+   for(const {group,rows} of sections){
+    let hits=0;
+    for(const [button,text] of rows){button.hidden=!words.every(word=>text.includes(word));if(!button.hidden)hits++}
+    group.hidden=hits===0;any=any||hits>0;
+   }
+   empty.hidden=any;
+  };
+  search.onkeydown=e=>{
+   if(e.key==='Tab')return;
+   e.stopPropagation();
+   if(e.key==='Enter'){e.preventDefault();page.querySelector('section .rowBtn:not([hidden])')?.click()}
+   else if(e.key==='Escape')close();
+  };
+ }
+ const supplies=[
+  {name:'Energy bar',cost:8,gain:15,size:'Small'},
+  {name:'Bandage pack',cost:35,gain:30,size:'Medium'},
+  {name:'First aid kit',cost:95,gain:60,size:'Large'}
+ ];
+ const healthStores=['Grocery','Mall','Hospital','Airport'];
+ function healthMeter(){
+  const box=document.createElement('div');box.className='supplyMeter';
+  box.innerHTML='<b>Health</b><span class="vitalTrack"><i></i></span>';
+  page.append(box);paintHealth(box,p.health);
+ }
+ function replenish(amount){
+  p.health=Math.min(100,p.health+amount);
+  paintHealth($('health'),p.health);
+ }
+ // A single press spends the smallest item that covers the missing
+ // health, falling back to the largest supply left in the bag.
+ function quickHeal(){
+  if(p.health>=100)return healingNote('Health is full');
+  const available=supplies.filter(item=>data.supplies[item.name]>0);
+  if(!available.length)return healingNote('Out of supplies · Phone › Health for stores');
+  useSupply(available.find(item=>item.gain>=100-p.health)||available.at(-1));
+ }
+ const healToast=make('healToast','output');
+ healToast.setAttribute('role','status');
+ let hideHeal;
+ function healingNote(msg){
+  healToast.textContent=msg;healToast.hidden=false;
+  clearTimeout(hideHeal);hideHeal=setTimeout(()=>healToast.hidden=true,1900);
+ }
+ function useSupply(item){
+  if(!data.supplies[item.name])return say('Pick up supplies at a grocery store or mall');
+  if(p.health>=100)return say('Health is full · Saved for later');
+  data.supplies[item.name]--;replenish(item.gain);save();
+  if(menu)refresh(item.name+' used');
+  else healingNote(item.name+' used · '+data.supplies[item.name]+' left');
+ }
+ function healthMenu(){
+  healthMeter();
+  note('Recovery starts eight seconds after the last hit. Press H during play to use one supply instantly, or choose an item below.');
+  for(const item of supplies){
+   const count=data.supplies[item.name]||0;
+   row(item.name,item.size+' boost · '+count+' in bag',count?'Use':'Empty',()=>useSupply(item));
+  }
+  if(inside&&healthStores.includes(inside.kind)){
+   const point=room.here();
+   const local=point.action==='Supplies'||inside.kind==='Mall'&&(!point.action||point.action==='Market');
+   row('Find supplies',inside.name,local?'Shop':'Directory',()=>open(local?'Inside':'Directory'));
+  }
+  else if(!job){
+   note('Nearby stores · Enter on foot and choose Services');
+   const shops=doors.filter(a=>healthStores.includes(a.kind)).sort((a,b)=>distance(a)-distance(b));
+   for(const a of shops.slice(0,4))row(a.name,a.kind+' · '+gpsDistance(distance(a)),p.lifeMode?'Set GPS':'Travel',()=>{
+    if(inside)leave();
+    if(p.lifeMode)mark(a);else transport(a);
+   });
+  }
+ }
+ function supplyShop(){
+  healthMeter();
+  note('Take supplies with you · Press H for quick healing or choose an item in Phone › Health.');
+  for(const item of supplies){
+   const count=data.supplies[item.name]||0;
+   row(item.name,item.size+' boost · '+count+' in bag','Buy · '+fee(item.cost),()=>{
+    if(!pay(item.cost,item.name))return;
+    data.supplies[item.name]=(data.supplies[item.name]||0)+1;
+    save();refresh(item.name+' added to your bag');
+   });
+   if(count)row('Use '+item.name,'Restore health now','Use',()=>useSupply(item));
+  }
+ }
+ function restore(label,cost,amount){
+  cost=Math.round(cost*(1-Math.min(.3,data.local*.02)));
+  row(label,amount===100?'Full recovery':'Restore health now',fee(cost),()=>{
+   if(p.health>=100)return say('Health is already full');
+   if(pay(cost,label)){replenish(amount);refresh('Health restored')}
+  });
+ }
+ function storeMenu(){
+  const a=room.here();
+  note(inside.name+' · Level '+(room.level+1)+' · '+a.name);
+  if(a.action==='View')note('View through the glass. This attraction has no ride entrance.');
+  const items={
+   Clothing:['City hoodie',68],Sneakers:['Running shoes',95],Jewelry:['Silver bracelet',125],
+   Tech:['Headphones',90],Beauty:['Fragrance',48],Toys:['Model taxi',23],Books:['City guide',14],
+   Market:['Gift basket',29],Home:['Desk lamp',35]
+  };
+  if(a.action==='Food'){
+   restore('Order lunch',19,30);
+  }else if(items[a.action]){
+   const [product,cost]=items[a.action],key=a.name+' · '+product;
+   row(product,'Add to your shopping bag',has(key)?'Owned':fee(cost),()=>{
+    if(buy(key,cost))refresh(product+' in your bag');
+   });
+   if(['Jewelry','Clothing','Sneakers','Beauty'].includes(a.action))row('Wardrobe','Change your outfit or accessories','Browse',()=>open('Wardrobe'));
+  }
+  if(!a.action||a.action==='Market')supplyShop();
+  row('Mall directory','Shops, dining and floor access','Browse',()=>open('Directory'));
+  const bag=room.directory.filter(a=>items[a.action]&&has(a.name+' · '+items[a.action][0]));
+  if(bag.length)note('In your bag · '+bag.map(a=>items[a.action][0]).join(', '));
+ }
+ function roomServices(a,point){
+  const activity=point.action;
+  if(activity==='Coffee')restore('Order coffee',6,6);
+  if(activity==='Dinner')restore('Order a meal',a.kind==='Home'?0:28,26);
+  if(activity==='Rest')row('Take a seat','Advance the clock 30 game minutes','Sit',()=>{
+   ctx.setTime((clock.minutes+30)%1440,clock.automatic);close();
+  });
+  if(activity==='Supplies')supplyShop();
+  if(activity==='Treatment')restore('Treatment',120,100);
+  if(activity==='Training')row('Personal training','Improve sprint speed · Fitness '+data.fit+'/5',data.fit>=5?'Maxed':fee(140),()=>{
+   if(data.fit<5&&pay(140,'Training')){data.fit++;equip();save();refresh('Fitness '+data.fit+'/5')}
+  });
+  if(activity==='Screening')row('Harbor Lights','Advance the clock two hours','Ticket · '+fee(18),()=>{
+   if(pay(18,'Cinema')){ctx.setTime((clock.minutes+120)%1440,clock.automatic);close()}
+  });
+  if(activity==='Cocktail')row('Cocktail','Alcohol affects driving and flying',fee(18),()=>{
+   if(pay(18,'Cocktail')){ctx.drink();close()}
+  });
+  if(activity==='Rail'){
+   const station=nearest(stations);
+   if(station)row('Train departures',station.name,'Tickets',()=>tickets(station));
+   else note('Train services are available on the regional map.');
+  }
+  if(activity==='Aircraft')row('Terminal departures','Choose a helicopter or plane','Aircraft',()=>open('Aircraft'));
+  if(['Banking','Wardrobe','Garage'].includes(activity))row(activity,indoorActivityLabels[activity],'Open',()=>open(activity));
+  if(activity==='Museum guide'){
+   const exhibits={
+    'Painting gallery':['Harbor at dusk','The painter used warm color for dock lights and blue-gray for the shoreline. Look for the broken reflections along the bottom.'],
+    Sculpture:['Three forms in bronze','Each piece twists around a vertical axis. Walk around the plinths to see how the silhouettes change.'],
+    'Modern art':['City in fragments','The repeating rectangles take their shapes from windows, traffic lights and scaffolding.']
+   };
+   const [title,description]=exhibits[point.name];
+   note(title+' · '+description);
+  }
+ }
+ function services(){
+  const a=inside,k=a.kind,point=room.here();
+  if(k!=='Mall'){
+   note(a.name+' · '+point.name);
+   row('Building directory','Rooms, floors and activities','Browse',()=>open('Directory'));
+   roomServices(a,point);
+  }
+  heists.offer(a);
+  if(a.price&&k!=='Home'){
+   if(!has(a.name))row('Buy '+a.name,'Earn '+money(income(a))+' per minute in Life Mode',fee(a.price),()=>{if(buy(a.name,a.price))refresh('Property purchased')});
+   else businessUpgrade(a);
+  }
+  if(!job)for(const n of a.shifts||[]){
+   if(realNY&&careers.find(c=>c[0]===n)[1]>=(p.lifeMode?2:3))continue;
+   row(n,employers[n][1]+' · Staff entrance','Clock in',()=>clockIn(n,a));
+  }
+  if(k==='Mall')storeMenu();
+  if(k==='Hotel'||k==='Home'){
+   if(k==='Home'&&a.price&&!has(a.name))row('Buy this home',p.lifeMode?'Unlock sleeping and redecorating at home':'Unlock sleeping, redecorating and quick travel',fee(a.price),()=>{if(buy(a.name,a.price)){if(!has(a.name))data.assets.push(a.name);save();refresh()}});
+   else{
+    row('Sleep eight hours','Restore health and advance the clock',k==='Hotel'?fee(145):'Free',()=>{
+     if(k==='Hotel'&&!pay(145,'Hotel room'))return;
+     replenish(100);ctx.setTime((clock.minutes+480)%1440,clock.automatic);enter(a,k==='Hotel'?Math.min(8,Math.max(1,Math.floor((a.b.h-a.y)/4)-1)):0);
+    });
+    const styles=['Evergreen','Terracotta','Indigo'],current=(data.decor[a.name]??data.style)%3;
+    row('Change décor',styles[current]+' → '+styles[(current+1)%3]+' · This address only',fee(220),()=>{
+     if(pay(220,'Décor')){data.decor[a.name]=(current+1)%3;save();enter(a,floor)}
+    });
+   }
+  }
+  if(k==='Airport'&&a.name==='JFK Terminal 4'){
+   const station=stations.find(s=>s.name==='JFK Terminal 4');
+   if(station)row('AirTrain JFK','Jamaica Station · Transfer to E','Tickets',()=>tickets(station));
+  }
+  if(a.b&&a.b.h-a.y>12){
+   if(k!=='Mall'){
+    const top=topFloor(a);
+    if(top>3)floorPicker(top);
+    const floors=new Set([0,Math.max(0,floor-1),Math.min(top,floor+1),top]);
+    for(const level of floors)if(level!==floor)row('Elevator',level===top?'Top floor':level?'Passenger lift':'Lobby',level?'Floor '+level:'Ground',()=>enter(a,level));
+   }
+   row('Rooftop','Walk outside · E to parachute','Go up',()=>{
+    leave();const b=a.b;Object.assign(p,{x:b.x,z:b.z,y:city.obstacle(b.x,b.z,1),mode:0});ctx.restart(true)
+   });
+  }
+  const apps={Police:['Jobs'],Firehouse:['Jobs'],Arms:['Gear'],Home:['Wardrobe','News']};
+  for(const app of apps[k]||[])row(app,'','Open',()=>open(app));
+  row('Leave building','Back to the street','Exit',leave);
+ }
+ let station=null;
+ function tickets(s=station){
+  station=s;
+  if(menu!=='Tickets'){open('Tickets');return}
+  note(s.name+' · Direct services. Choose a destination to board. Train time is compressed.');
+  for(const {l,index} of s.lines.slice().sort((a,b)=>Number(b.l.name==='AirTrain JFK')-Number(a.l.name==='AirTrain JFK'))){
+   note(l.name);
+   l.stops.forEach((a,i)=>{
+    if(index===i)return;
+    const transfers=stations.find(st=>st.x===a.x&&st.z===a.z).lines.filter(o=>o.l!==l).map(o=>o.l.name.split(' · ')[0]);
+    row(a.name,Math.abs(i-index)+' stops'+(transfers.length?' · Transfer to '+transfers.join(', '):''),fee(l.fare),()=>{
+     if(p.wanted)return say('Lose the police before boarding');
+     if(job)return say(job.type===4?'Use Take controls at your assigned station':'Finish your shift before boarding');
+     if(!pay(l.fare,l.name))return;
+     if(inside)leave();else close();
+     trip=rail.board(l,index,i);hideCity(true);
+     const options=[['Change view',()=>trip.view=(trip.view+1)%3]];
+     if(!p.lifeMode)options.push(['Arrive now',()=>alight(true)]);
+     barText(l.name,options);
+    });
+   });
+  }
+ }
+ function operate(l,index,end){
+  trip=rail.board(l,index,end);trip.cab={distance:0,speed:0,power:0,doors:0,ready:false,penalty:0};
+  trip.view=2;hideCity(true);bar.classList.add('operator');
+  const cab=trip.cab;
+  barText(l.name,[['Power',()=>cab.power=1],['Coast',()=>cab.power=0],['Brake',()=>cab.power=-1],['Doors · J',trainDoors],['View',()=>trip.view=(trip.view+1)%3],['Quit',quitTrain]]);
+ }
+ function trainDoors(){
+  const cab=trip.cab;
+  if(cab.ready&&!cab.doors){cab.doors=2.5;cab.power=0}
+ }
+ function quitTrain(){
+  bar.classList.remove('operator');endJob();alight();
+ }
+ function driveTrain(dt,dir){
+  const {cab:c,index,train,l}=trip,leg=train.legs[Math.min(index,index+trip.dir)];
+  const goal=l.stops[index+trip.dir];
+  c.ready=false;
+  if(c.doors>0){
+   c.doors=Math.max(0,c.doors-dt);
+   if(!c.doors){
+    trip.index+=trip.dir;c.distance=c.power=c.speed=0;c.emergency=false;
+    if(trip.index===trip.end){
+     job.pay+=Math.max(0,180-c.penalty);
+     bar.classList.remove('operator');alight();return;
+    }
+   }
+  }else{
+   const power=dir||c.power;
+   c.speed=clamp(c.speed+dt*(power>0?4:power<0?-6:-.3),0,32);
+   c.distance+=dt*c.speed;
+   if(c.distance>=leg.length){
+    if(c.speed>4){c.penalty+=90;c.emergency=true}
+    c.distance=leg.length;c.speed=0;c.power=0;
+   }
+   c.ready=leg.length-c.distance<17&&c.speed<.1;
+  }
+  const left=Math.max(0,leg.length-c.distance);
+  const hint=c.doors?'Boarding · '+Math.ceil(c.doors)+'s':c.ready?'Open doors':c.speed>0&&left<=c.speed*c.speed/12+30?'Brake now':!c.speed?'Apply power':'Brake in '+Math.round(left-c.speed*c.speed/12)+' m';
+  bar.firstChild.textContent=goal.name+' · '+Math.round(c.speed*2.237)+' mph · '+Math.round(left)+' m · '+(c.emergency?'Auto brake · ':'')+hint;
+  if(c.doors)c.emergency=false;
+  bar.children[4].disabled=!c.ready;
+  for(let i=1;i<=3;i++)bar.children[i].classList.toggle('engaged',(dir||c.power)===2-i);
+ }
+ function alight(skip=false){
+  const a=trip.l.stops[skip?trip.end:trip.index];
+  if(job?.type===4&&trip.index===trip.end&&!skip)endJob(true);
+  rail.exit();trip=null;hideCity(false);ctx.arrive(stations.find(s=>s.x===a.x&&s.z===a.z));
+  if(!job&&a.name==='JFK Terminal 4'&&(!target||distance(target)<8)){
+   target=doors.find(d=>d.name===a.name);
+   if(target)say('Follow the marker to Terminal 4 · E to enter');
+  }
+ }
+ function special(dt,t,dir,turn){
+  if(trip){
+   rail.ambient(t,p);
+   if(trip.cab){driveTrain(dt,dir);if(!trip)return true}
+   const r=rail.ride(dt,camera,renderer);p.x=r.x;p.z=r.z;
+   if(trip.cab)return true;
+   bar.firstChild.textContent=trip.l.name+' · '+r.next+' '+Math.round(100*r.progress)+'%';
+   if(r.done)alight();return true;
+  }
+  if(!inside)return false;
+  projectiles(dt,t);
+  if(heists.indoors){
+   room.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),heists.weapon,models[0],p.crouch);
+   dragX=dragY=0;heists.updateRoom(dt);return true;
+  }
+  if(jail>0){jail=Math.max(0,jail-dt);bar.firstChild.textContent='In custody · '+Math.ceil(jail)+'s';if(!jail){leave();say('Released from custody')} }
+  if(p.wanted){
+   search+=dt;bar.firstChild.textContent='Police searching · '+Math.ceil(12-search)+'s';
+   if(search>=12){surrender();return true}
+  }
+  const crossed=room?.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),null,models[0],p.crouch);
+  if(crossed&&!jail){leave(true);return true}
+  if(room&&!jail&&!p.wanted){
+   const level=inside.kind==='Mall'?'L'+(room.level+1)+' · ':floor?'Floor '+floor+' · ':'';
+   const label=room.nearExit()&&Math.cos(room.location.yaw)<-.32?
+    (room.exiting?'Walk outside':controls.name('KeyE')+' · Open exit'):(innerWidth>760?inside.name+' · ':'')+level+room.here().name;
+   if(bar.firstChild.textContent!==label)bar.firstChild.textContent=label;
+  }
+  dragX=dragY=0;return true;
+ }
+ function nearby(){
+  if(p.mode!==0||p.roofWalk||!p.grounded||heists.active)return;
+  if(target?.shiftName&&atWork(target.site)){
+   const {shiftName,site}=target;
+   return ['Clock in · '+shiftName,()=>clockIn(shiftName,site)];
+  }
+  if(job?.control?.nearCar())return ['Enter '+p.workName,job.control.enterCar];
+  if(job?.stage===0&&job.type!==4){
+   if(job.launch&&atWork(job.site))return ['Board '+p.workName,()=>job.control.choose()];
+   return;
+  }
+  if(!realNY){
+   if(job?.type===4&&atWork(job.site))return ['Take controls',()=>job.control.choose()];
+   const a=nearest(stations);
+   if(a&&Math.hypot(p.x-a.x-10,p.z-a.z-8)<10||a&&distance(a)<13)return ['Trains · '+a.name,()=>tickets(a)];
+  }
+  return portals.action(p);
+ }
+ // Keep the original item numbers stable so older saves retain their ammo.
+ const gearList=[
+  ['Unarmed',0,0,0,0],['Bat',90,0,.56,2.4],['Pistol',480,12,.29,70],['Revolver',790,6,.51,90],
+  ['SMG',1450,30,.09,65],['Rifle',2500,30,.15,145],['Shotgun',1650,6,.7,33],['Sniper',3800,5,1,255],['Grenade',220,1,1,28],
+  ['Dual pistols',1250,24,.135,68],['Burst carbine',2850,27,.09,125],['LMG',3950,80,.105,115]
+ ];
+ const firearms=[2,3,9,4,5,10,6,7,11];
+ const officerDamage=[0,25,24,42,16,28,48,70,70,19,21,26];
+ const descriptions=['Holster','Melee','Sidearm','Six shots','Rapid fire','Automatic','Close range','Zoom with C','Throwable','Alternating','Three-round burst','Heavy automatic'];
+ const owns=i=>!i||has(gearList[i][0]);
+ const carried=()=>firearms.filter(owns);
+ for(const profile of profiles){
+  if(profile.sandbox&&!profile.individualGunOwnership){
+   // Older Free Mode saves granted every gun, so only equipped and last-used guns identify a loadout.
+   const used=[profile.gear,profile.lastGun];
+   const automatic=firearms.filter(i=>!used.includes(i)).map(i=>gearList[i][0]);
+   profile.assets=profile.assets.filter(name=>!automatic.includes(name));
+   profile.individualGunOwnership=true;
+  }
+  for(const i of [...firearms,1,8]){
+   const [name,,cap]=gearList[i];
+   if(profile.sandbox&&!firearms.includes(i)&&!profile.assets.includes(name))profile.assets.push(name);
+   if(profile.assets.includes(name)){profile.mag[i]??=cap;profile.reserve[i]??=cap*3}
+  }
+  if(!gearList[profile.gear]||profile.gear&&!profile.assets.includes(gearList[profile.gear][0]))profile.gear=0;
+ }
+ let outfitKey='',held=false,queued=false,nextShot=0,loading=0,burst=0,leftShot=false;
+ let motion=null;
+ const smooth=T.MathUtils.smoothstep;
+ function animateGear(i){
+  if(motion||i===data.gear||!owns(i))return;
+  loading=burst=0;held=queued=false;
+  if(data.gear)motion={kind:'lower',left:.26,duration:.26,next:i};
+  else drawGear(i);
+ }
+ function drawGear(i){
+  selectGear(i);
+  if(i)motion={kind:'draw',left:.34,duration:.34};
+ }
+ function stepGear(dt,available){
+  if(!available){burst=loading=0;motion=null;queued=held=false}
+  if(motion){
+   motion.left-=dt;
+   if(motion.left<=0){
+    const done=motion;motion=null;
+    if(done.kind==='lower')drawGear(done.next);
+   }
+  }
+  const state=models[0].userData;
+  state.lower=motion?smooth(motion.kind==='lower'?1-motion.left/motion.duration:motion.left/motion.duration,0,1):0;
+  const f=loading?1-loading/reloadDuration():0;
+  state.loadPose=smooth(f,0,.23)*(1-smooth(f,.75,1));
+  state.reach=smooth(f,.12,.29)*(1-smooth(f,.71,.91));
+ }
+ const mounts=[],weapons=[],viewRig=new T.Group();
+ const sleeveShape=new T.CylinderGeometry(.048,.079,1,12);
+ const sleeveFinish=new T.MeshLambertMaterial({color:0x283b53});
+ const axisY=new T.Vector3(0,1,0),wrist=new T.Vector3(),directionToWrist=new T.Vector3();
+ function sleeve(){
+  const mesh=new T.Mesh(sleeveShape,sleeveFinish);viewRig.add(mesh);mounts.push(mesh);
+  return mesh;
+ }
+ function positionSleeve(mesh,item,hand,side){
+  mesh.visible=hand.visible;
+  if(!mesh.visible)return;
+  wrist.copy(hand.position).applyQuaternion(item.quaternion).add(item.position);
+  directionToWrist.set(.35*side,-.55,-.13);
+  mesh.position.lerpVectors(directionToWrist,wrist,.5);
+  directionToWrist.subVectors(wrist,directionToWrist);
+  mesh.scale.y=directionToWrist.length();
+  mesh.quaternion.setFromUnitVectors(axisY,directionToWrist.normalize());
+ }
+ scene.add(viewRig);viewRig.visible=false;
+ const sparks=new T.MeshBasicMaterial({color:0xffc35a});
+ const flareGeometry=new T.OctahedronGeometry(.056);
+ const gloveGeometry=new T.SphereGeometry(1,10,8),gloveMaterial=new T.MeshLambertMaterial({color:0x273647});
+ function weaponAt(socket,i,side,firstPerson){
+  const item=carriedModel(i);socket.add(item);mounts.push(item);
+  const flash=new T.Mesh(flareGeometry,sparks);flash.visible=false;
+  flash.scale.set(1,1,2);flash.position.set(0,.069,-item.userData.muzzle-.07);item.add(flash);
+  let glove;
+  if(firstPerson){
+   glove=new T.Mesh(gloveGeometry,gloveMaterial);glove.scale.set(.058,.067,.092);
+   glove.position.set(.028*side,-.058,.065);glove.rotation.x=.39;item.add(glove);
+  }
+  const feed=item.getObjectByName('Feed');
+  let support;
+  if(firstPerson&&feed&&i!==9){
+   support=new T.Mesh(gloveGeometry,gloveMaterial);support.scale.set(.054,.067,.088);item.add(support);
+  }
+  weapons.push({item,flash,side,firstPerson,feed,support,glove,arm:glove&&sleeve(),other:support&&sleeve(),fired:-Infinity});
+ }
+ function poseWeapons(foot,t){
+  viewRig.visible=!!(foot&&p.close&&data.gear&&(!p.scope||loading||motion));
+  if(!foot)return;
+  if(data.gear){
+   const direction=sight.ray(camera);
+   const yaw=Math.atan2(direction.x,-direction.z)-p.yaw;
+   models[0].userData.aimPitch=-Math.asin(clamp(direction.y,-1,1));
+   models[0].userData.aimYaw=clamp(Math.atan2(Math.sin(yaw),Math.cos(yaw)),-1.15,1.15);
+  }else models[0].userData.aimYaw=0;
+  if(viewRig.visible){
+   viewRig.position.copy(camera.position);viewRig.quaternion.copy(camera.quaternion);
+   viewRig.translateY(.007*Math.sin(t*10)*Math.min(Math.abs(p.speed)/4,1));
+  }
+  for(const w of weapons){
+   const {item,side,firstPerson}=w,age=t-w.fired;
+   if(data.gear===8)item.visible=t<throwAt+.26||!!data.mag[8];
+   const i=data.gear,recoil=sight.travel(i,age);
+   const {lower,loadPose,reach}=models[0].userData;
+   const phase=loading?1-loading/reloadDuration():0;
+   const cycle=i===9?clamp(phase*2-(side<0?1:0),0,1):phase;
+   const out=smooth(cycle,.2,.45)*(1-smooth(cycle,.51,.72));
+   const seat=smooth(cycle,.72,.79)*(1-smooth(cycle,.79,.89));
+   w.flash.visible=age<.052&&!motion&&!loading;
+   item.rotation.set(.11*recoil+.2*loadPose-.08*seat-.88*lower+(firstPerson?.077:0),
+     side*(.58*loadPose+.14*lower),side*(-.66*loadPose-.27*lower),'YXZ');
+   if(w.feed){
+    const mag=i!==3&&i!==6;
+    w.feed.position.set(i===3?-.073*out:0,mag?-.18*out:0,i===6?.115*seat:mag?.034*out:0);
+    if(w.support){
+     w.support.visible=reach>0;
+     w.support.position.set(-.04-.22*(1-reach),-.11-.17*out-.19*(1-reach),i===3?-.03:i===6?-.29+.12*seat:i===2?.02:-.09);
+    }
+   }
+   if(firstPerson){
+    const x=Math.min(.245,camera.aspect*.225)*side;
+    item.position.set(x*(1-.5*loadPose)+side*.08*lower,-.242+.19*loadPose-.31*lower,-.52+.029*recoil-.12*loadPose);
+    if(i===8){const lift=models[0].userData.throwPose||0;item.position.y+=lift*.37;item.position.z+=lift*.17}
+    item.rotation.y+=x*.44;
+    positionSleeve(w.arm,item,w.glove,side);
+    if(w.other)positionSleeve(w.other,item,w.support,-1);
+   }
+  }
+ }
+ // The side window facing the reticle supplies a single firing point.
+ const windowRig=new T.Group(),windowArm=new T.Mesh(sleeveShape,sleeveFinish);
+ const windowHand=new T.Mesh(gloveGeometry,gloveMaterial),windowFlash=new T.Mesh(flareGeometry,sparks);
+ const windowStart=new T.Vector3(),elbow=new T.Vector3(),windowRay=new T.Vector3(),barrelAxis=new T.Vector3(0,0,-1);
+ let windowGun=null,windowShot=-Infinity,windowSide=-1;
+ const tracer=new T.Mesh(new T.BoxGeometry(.016,.016,1),new T.MeshBasicMaterial({color:0xffd389,transparent:true,opacity:.8,depthWrite:false}));
+ tracer.visible=false;windowRig.add(tracer);
+ windowRig.name='Window weapon';windowRig.visible=false;
+ windowRig.add(windowArm,windowHand);scene.add(windowRig);
+ windowHand.scale.set(.064,.076,.085);
+ windowFlash.scale.set(1.6,1.6,3);
+ function poseWindow(active,t){
+  windowRig.visible=!!(active&&windowGun);
+  if(!windowRig.visible)return;
+  const car=models[1],lateral=Math.sin(p.orbit);
+  if(Math.abs(lateral)>.075)windowSide=Math.sign(lateral);
+  p.windowSide=windowSide;
+  const lower=Math.max(models[0].userData.lower,models[0].userData.loadPose);
+  const kick=sight.travel(data.gear,t-windowShot);
+  const height=p.workRig==='bus'?1.92:p.workRig?1.49:1.075;
+  car.localToWorld(elbow.set(windowSide*.78,height-.11,-.16));
+  car.localToWorld(windowStart.set(windowSide*(1.26-.38*lower),height+.04-.08*lower,-.29));
+  windowHand.position.copy(windowStart);
+  windowArm.position.lerpVectors(elbow,windowStart,.5);
+  elbow.sub(windowStart);windowArm.scale.y=elbow.length();
+  windowArm.quaternion.setFromUnitVectors(axisY,elbow.normalize());
+  windowGun.position.copy(windowStart);windowGun.position.y+=.053;
+  sight.ray(camera,windowRay);
+  windowGun.quaternion.setFromUnitVectors(barrelAxis,windowRay);
+  windowGun.rotateX(.113*kick+.65*lower);
+  windowFlash.visible=t-windowShot<.075;
+  tracer.visible=t-windowShot<.052;
+ }
+ function equip(){
+  if(windowGun)windowGun.removeFromParent();
+  windowGun=null;windowShot=-Infinity;windowRig.visible=false;
+  if(firearms.includes(data.gear)){
+   windowGun=carriedModel(data.gear);windowRig.add(windowGun);
+   windowGun.add(windowFlash);windowFlash.position.set(0,.069,-windowGun.userData.muzzle-.08);
+  }
+  p.turbo=has('Turbo');p.fit=data.fit;p.sport=has('Sport tires');p.armor=has('Reinforced chassis');
+  // Detach shared meshes before disposing an old character's geometry.
+  for(const item of mounts)item.removeFromParent();
+  mounts.length=weapons.length=0;viewRig.visible=false;
+  p.appearance={outfit:job?.name||data.outfit,hair:data.hair,watch:has('Watch')};
+  const key=[data.outfit,data.hair,has('Watch'),job?.name].join('/');
+  if(key!==outfitKey){
+   outfitKey=key;const old=models[0];scene.remove(old);models[0]=createWalker(data.outfit,data.hair,has('Watch'),job&&employers[job.name]);scene.add(models[0]);models[0].visible=p.mode===0;
+   old.traverse(o=>{o.geometry?.dispose();if(o.userData.patch){o.material.map.dispose();o.material.dispose()}});
+  }
+  const avatar=models[0],{hands,chest,hips}=avatar.sockets,i=data.gear;
+  p.weaponDrawn=!!i;avatar.userData.armed=!!i;avatar.userData.dual=i===9;avatar.userData.longGun=[4,5,6,7,10,11].includes(i);
+  if(i)for(const side of i===9?[1,-1]:[1]){
+   weaponAt(hands[side>0?1:0],i,side,false);weaponAt(viewRig,i,side,true);
+  }
+  const spare=ids=>!job&&[data.lastGun,...ids].find(n=>ids.includes(n)&&n!==i&&owns(n));
+  const long=spare([5,10,6,7,11,4]),small=spare([2,3,9]);
+  if(long){
+   const sling=carriedModel(long);chest.add(sling);mounts.push(sling);
+   sling.position.set(-.062,.18,.343);sling.rotation.set(Math.PI/2,0,-.56,'ZXY');
+  }
+  if(small){
+   const belt=carriedModel(small);hips.add(belt);mounts.push(belt);
+   belt.position.set(.209,.017,.029);belt.rotation.x=-1.4;belt.scale.setScalar(.82);
+  }
+  updateStrip();
+ }
+ function selectGear(i){
+  if(i==null||!owns(i))return;
+  motion=null;
+  if(firearms.includes(data.gear))data.lastGun=data.gear;
+  if(p.mode===1&&firearms.includes(i))ctx.notify(gearList[i][0]+' equipped');
+  data.gear=i;loading=burst=0;held=queued=leftShot=false;
+  equip();save();
+ }
+ function swap(step=1){
+  if(p.mode===2||p.ride||p.paused||p.crashed||!p.health||inside||trip)return;
+  const list=carried(),at=list.indexOf(data.gear);
+  if(step===0&&data.gear){animateGear(0);return}
+  if(!list.length){open('Gear');return}
+  const last=list.includes(data.lastGun)?data.lastGun:list[0];
+  const i=step===0||at<0?last:list[(at+step+list.length)%list.length];
+  if(i!==data.gear)animateGear(i);
+  else say('Open Gear to add another gun');
+ }
+ // Side profiles use the same silhouettes in Gear and the quick selector.
+ const icons=[
+  'M17 23V10h4v8h2V4h4v13h2V2h4v15h2V5h4v13h2v-8h4v14l-6 7H25Z',
+  'M9 26L48 4q7-3 9 4t-4 8L11 29Z',
+  'M12 6h39v9H32l-3 6h-7l-1 8H10l5-14h-3ZM23 15v4h5l1-4Z',
+  'M7 8h10V5h11v3h29v6H30v4h-8l-5 11H6l6-14H7Z',
+  'M4 9h42v3h12v4H35l-1 12h-7l-1-12h-6l-4 9h-6l2-10H4Z',
+  'M1 10h17V7h16v3h16v2h13v3H32l4 11-7 2-5-12h-4l-3 9h-6l3-10L1 20Z',
+  'M1 12h19l2-2h41v4H47v4H29v-3h-8l-7 5-2-3-11 6Z',
+  'M1 12h18V9H14V4h21v5h-6v3h34v3H30v6h-7v-5h-4l-5 8H9l4-8-12 5Z',
+  'M25 7h11v4q13 13-1 19H24q-10-10 1-19ZM25 2h13l8 9-3 2-7-7H25Z',
+  'M4 3h31v7H16l-4 12H4l4-12H4ZM25 13h34v7H37l-4 11h-8l4-11h-4Z',
+  'M2 10h15V6h13v4h19v2h12v4H36l2 10h-7l-4-10h-5l-3 8h-6l2-9-13 4Z',
+  'M1 10h17V7h24v3h10v2h11v4H40v11H24V16h-4l-3 8h-6l3-9-13 5Z'
+ ];
+ const silhouette=i=>'<svg viewBox="0 0 64 32" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" stroke="none" d="'+icons[i]+'"/></svg>';
+ const wheel=weaponWheel({
+  items:gearList,icon:silhouette,
+  inspect(i){
+   const owned=owns(i),blocked=i&&(p.mode===1||inside)&&!firearms.includes(i);
+   const cap=gearList[i][2],count=cap?(data.mag[i]??0)+' / '+(data.reserve[i]??0):descriptions[i];
+   return {owned,allowed:owned&&!blocked,category:descriptions[i],
+    count:blocked?'On foot':count,
+    info:blocked?'On foot only':cap?count:i?'Close range':'Empty hands',
+    hint:blocked?'Unavailable':'Release '+controls.name('KeyQ')+' to equip'};
+  },
+  commit(i){
+   if(p.paused||p.crashed||!p.health||p.changingSeat||p.ride||p.mode===2||tow)return;
+   if(inside){selectGear(i);return}
+   if(motion?.next===i||!motion&&i===data.gear)return;
+   motion=null;animateGear(i);
+  }
+ });
+ function choose(){
+  held=queued=false;burst=0;ctx.keys.delete('KeyG');
+  wheel.show(motion?.next??data.gear);
+ }
+ wheel.bindTouch(gear,choose,()=>!gear.hidden&&!p.paused&&!p.callingTow&&!wheel.active&&document.hasFocus());
+ const slot=btn(ammo,'',()=>open('Gear')),swapBtn=btn(ammo,'',()=>swap()),stowBtn=btn(ammo,'',()=>swap(0));
+ slot.className='heldGear';slot.title='Open Gear';
+ swapBtn.innerHTML='Swap <kbd>T</kbd>';swapBtn.title='Next gun (T)';stowBtn.title='Holster or draw (Z)';
+ let ammoCount;
+ function updateStrip(){
+  const i=data.gear,n=carried().length;
+  slot.innerHTML=silhouette(i)+'<span>'+gearList[i][0]+'<small></small></span>';
+  ammoCount=slot.querySelector('small');swapBtn.hidden=n<2;
+  stowBtn.innerHTML=(i?'Holster':'Draw')+' <kbd>Z</kbd>';
+  stowBtn.hidden=!i&&!n;controls.syncHints();
+ }
+ function gearMenu(){
+  if(p.mode===1)note('Only firearms can be used from a car. Holster to access vehicle service.');
+  if(room?.store)note('Select a firearm, close Gear and press ' + controls.name('KeyZ') + ' or tap Draw gun to aim.');
+  note(p.lifeMode?'Carry every gun you buy. Select a price to buy and equip.':'Select Free to add a gun to your pack and equip it.');
+  const wheel=document.createElement('div');wheel.className='wheel';page.append(wheel);
+  for(const i of [...firearms,1,0,8]){
+   const [name,price,cap]=gearList[i],owned=owns(i);
+   const b=btn(wheel,'',()=>{
+    if(!owned){if(!buy(name,price))return;data.mag[i]??=cap;data.reserve[i]??=cap*3}
+    motion=null;animateGear(i);refresh(i?name+' · '+descriptions[i]:'Unarmed');
+   });
+   b.dataset.gear=i;b.setAttribute('aria-pressed',String(i===(motion?.next??data.gear)));
+   b.classList.toggle('chosen',i===(motion?.next??data.gear));
+   const info=owned?cap?data.mag[i]+' / '+data.reserve[i]:i?'Equip':'Holster':fee(price);
+   b.innerHTML=silhouette(i)+'<strong>'+name+'</strong><small>'+info+'</small>';
+   b.title=descriptions[i];b.setAttribute('aria-label',name+' · '+descriptions[i]+' · '+info);
+  }
+  const selected=motion?.next??data.gear,[name,,cap]=gearList[selected],cost=selected===8?300:75;
+  if(cap)row(name+' ammo',cap*3+' rounds',fee(cost),()=>{if(pay(cost,'Ammunition')){data.reserve[selected]+=cap*3;save();refresh()}});
+  row('Back to game',controls.name('KeyT')+' swaps guns · '+controls.name('KeyZ')+' holsters or draws · '+controls.name('KeyG')+' fires · '+controls.name('KeyR')+' reloads','Done',close);
+ }
+ const reloadDuration=()=>data.gear===11?2.2:1.2;
+ function reloadNow(){
+  const i=data.gear;
+  if(!motion&&!loading&&data.reserve[i]&&data.mag[i]<gearList[i][2]){loading=reloadDuration();burst=0}
+ }
+ // A thrown grenade belongs to the world until its fuse expires.
+ const grenades=[],rounds=[],grenadePool=[];
+ let throwAt=-Infinity,hitUntil=0;
+ function confirmHit(t){
+  hitUntil=t+.16;cross.dataset.hit='1';
+ }
+ function strike(o,v,dir,power,t,explosion=false){
+  const {x,z,ped}=o,height=(v.y-o.y)/(ped.sz||1);
+  const low=height<.73,high=height>1.48;
+  const force=explosion?6:clamp(power*.048,.64,3.25);
+  const shot=power>0;
+  const lateral=Math.abs((x-v.x)*dir.z-(z-v.z)*dir.x);
+  if(shot&&!explosion&&power<32&&(low||lateral>.23)&&!(ped.woundedUntil>t)){
+   // A graze breaks stride without using the downed pose or scheduling EMS.
+   ped.woundedUntil=t+7;
+   ped.panic={start:t,until:t+5,run:true,x,z,fromX:x-dir.x,fromZ:z-dir.z,limp:low,flinch:true};
+   p.reportCrime(18);confirmHit(t);return;
+  }
+  ped.panic=null;
+  ped.impact={time:t,x,z,vx:dir.x*force,vz:dir.z*force,up:explosion?3:shot?low?.2:high?.85:.52:0,
+   shot,low,duration:low?.36:high?.42:.66-force*.048,down:shot};
+  if(shot)life.medical.report(ped);
+  p.reportCrime(25);confirmHit(t);
+ }
+ function throwGrenade(t,dir){
+  const model=grenadePool.pop()||carriedModel(8);
+  model.name='Thrown grenade';model.visible=false;model.scale.setScalar(1.42);scene.add(model);
+  throwAt=t;
+  const origin=new T.Vector3(p.x,p.y+1.57-(p.eyeDrop||0),p.z);
+  const velocity=dir.clone().multiplyScalar(16);
+  velocity.y+=6.9;velocity.x+=p.vx*.38;velocity.z+=p.vz*.38;
+  grenades.push({model,origin,velocity,release:t+.26,fuse:t+2.95});
+ }
+ function detonate(v,t){
+  fx.blast(v.x,v.y,v.z);sound.blast();
+  const dir=new T.Vector3();
+  function exposed(target){
+   dir.subVectors(target,v);const d=dir.length();
+   if(d>7.5)return false;
+   dir.normalize();
+   for(let a=.24;a<d-.2;a+=.32)if(city.obstacle(v.x+dir.x*a,v.z+dir.z*a,.04)>v.y+dir.y*a)return false;
+   return true;
+  }
+  if(!inside&&exposed(new T.Vector3(p.x,p.y+.85,p.z)))ctx.hurt(Math.ceil(92*(1-v.distanceTo(p)/8)));
+  for(const o of life.footTargets){
+   const pt=new T.Vector3(o.x,o.y+.85,o.z);
+   if(exposed(pt))strike(o,pt,dir,80,t,true);
+  }
+  for(const row of life.targets.values())for(const o of row)if(exposed(o))life.missileHit(o,t,true);
+  for(const label of ['City paramedic','City ambulance']){
+   const actor=scene.getObjectByName(label);
+   if(!actor?.visible)continue;
+   const pt=actor.position.clone();pt.y+=1;
+   if(exposed(pt))life.medical.hit(pt,t,true,false);
+  }
+  for(const car of life.nearby)if(car.model?.visible&&exposed(car))pursuit.missileHit(car.model.position,t,true);
+  repairs.missile(v,new T.Vector3(0,-1,0),t);p.reportCrime(35);
+ }
+ function parkedHit(v,t,power=0){
+  const a=p.parkedVehicle;
+  if(!a||p.mode!==0||p.changingSeat)return false;
+  const dx=v.x-a.x,dz=v.z-a.z,c=Math.cos(a.yaw),s=Math.sin(a.yaw);
+  const x=dx*c+dz*s,z=dz*c-dx*s,h=v.y-a.y;
+  if(Math.abs(x)>1.08||Math.abs(z)>2.4||h<.04||h>(Math.abs(z)<1.32?1.48:.88))return false;
+  if(!power)return true;
+  const tire=Math.abs(x)>.62&&Math.hypot(Math.abs(z)-1.43,h-.34)<.46;
+  const engine=z< -1.25&&!tire,glass=h>.92;
+  if(tire){
+   a.tireMask=(a.flatTires?a.tireMask||15:0)|((x<0?1:2)<<(z<0?0:2));
+   a.flatTires=true;
+  }
+  const strength=power*(tire?.0005:engine?.006:glass?.001:.002);
+  a.damage=Math.min(1,(a.damage||0)+strength);a.disabled=a.damage>=1;
+  models[1].userData.damageHit(x,z,strength);
+  models[1].userData.update(t,.04,0,0,a);
+  rememberCar(a);confirmHit(t);
+  return true;
+ }
+ function projectiles(dt,t){
+  if(t>hitUntil&&cross.dataset.hit)delete cross.dataset.hit;
+  models[0].userData.throwPose=t-throwAt<.61?Math.sin(Math.PI*(t-throwAt)/.61):0;
+  for(let i=grenades.length-1;i>=0;i--){
+   const g=grenades[i],v=g.model.position,u=g.velocity;
+   if(t<g.release)continue;
+   if(!g.model.visible){
+    g.model.visible=true;
+    if(!inside&&p.mode===0&&!p.close&&p.health){
+     models[0].sockets.hands[1].getWorldPosition(v);
+     if(v.distanceTo(g.origin)>2||city.obstacle(v.x,v.z,.1)>v.y)v.copy(g.origin);
+    }else v.copy(g.origin);
+    p.reportCrime(12);
+   }
+   const span=Math.min(dt,t-g.release),n=Math.ceil(span*120);
+   for(let j=0;j<n;j++){
+    const h=span/n;u.y-=12*h;
+    for(const axis of ['x','z']){
+     const old=v[axis];v[axis]+=u[axis]*h;
+     if(city.obstacle(v.x,v.z,.09)>v.y-.04||parkedHit(v,t)||life.missileHit(v,t,false,true)){
+      v[axis]=old;u[axis]*=-.48;
+     }
+    }
+    v.y+=u.y*h;
+    const floor=city.ground(v.x,v.z,v.y)+.1;
+    if(v.y<floor){
+     v.y=floor;u.y=Math.abs(u.y)>.9?Math.abs(u.y)*.37:0;
+     const drag=Math.exp(-h*6);u.x*=drag;u.z*=drag;
+    }
+    g.model.rotation.x+=h*Math.hypot(u.x,u.z)*.9;
+   }
+   if(t>=g.fuse){
+    detonate(v,t);g.model.removeFromParent();grenadePool.push(g.model);grenades.splice(i,1);
+   }
+  }
+  for(let j=rounds.length-1;j>=0;j--){
+   const r=rounds[j],stop=Math.min(r.range,r.travel+dt*r.speed);
+   let done=false;
+   while(r.travel<stop){
+    const s=r.travel=Math.min(stop,r.travel+.16);
+    const v=r.point.copy(r.start).addScaledVector(r.dir,s);
+    v.y-=4.905*(s/r.speed)**2;
+    done=true;
+    if(city.obstacle(v.x,v.z,.05)>v.y||v.y<city.ground(v.x,v.z,v.y)||repairs.panelHit(v,t,true))break;
+    const power=Math.round(r.power*(1-.26*Math.max(0,s/r.range-.4)));
+    if(parkedHit(v,t,power))break;
+    if(pursuit.missileHit(v,t,true,true,false,power)){confirmHit(t);break}
+    life.lastHit='';
+    const result=life.missileHit(v,t,true,true,power);
+    if(result){
+     if(life.lastHit)confirmHit(t);
+     if(result!=='damaged'){fx.blast(v.x,v.y,v.z);sound.blast()}
+     break;
+    }
+    const person=life.footTargets.find(o=>!o.ped.impact&&(o.x-v.x)**2+(o.z-v.z)**2<.34**2&&v.y>=o.y&&v.y<=o.y+1.86*(o.ped.sz||1));
+    if(person){strike(person,v,r.dir,power,t);break}
+    done=false;
+   }
+   if(done)fx.spark(r.point.x,r.point.y,r.point.z,0,1,0,.36);
+   if(done||r.travel>=r.range)rounds.splice(j,1);
+  }
+ }
+ function shoot(t){
+  const i=data.gear,[,,cap,rate,range]=gearList[i];
+  if(!i||motion||loading||t<nextShot)return;
+  if(cap&&!data.mag[i]){reloadNow();if(!loading)say('Out of ammo · Phone → Gear');nextShot=t+.5;return}
+  if(i===10&&!burst)burst=Math.min(3,data.mag[i]);
+  if(burst)burst--;
+  nextShot=t+(i===10&&!burst ? .42 : rate);
+  if(cap){
+   data.mag[i]--;save();
+   if(i!==8){
+    const side=i===9&&leftShot?-1:1;
+    for(const w of weapons)if(w.side===side)w.fired=t;
+    if(i===9)leftShot=!leftShot;
+   }
+  }
+  if(i!==8)sound.hit(cap?.65:.2);
+  const dir=sight.ray(camera);
+  if(i===8){throwGrenade(t,dir);return}
+  const focus=range+camera.position.distanceTo(new T.Vector3(p.x,p.y,p.z));
+  const aim=new T.Vector3();
+  const limit=pursuit.aimDistance(camera.position,dir,focus);
+  // Find the visible surface, then trace again from the player to respect intervening cover.
+  for(let d=.2;d<limit+.25;d+=.25){
+   aim.copy(camera.position).addScaledVector(dir,Math.min(d,limit));
+   if(city.obstacle(aim.x,aim.z,.05)>aim.y||aim.y<=city.ground(aim.x,aim.z,aim.y)||parkedHit(aim,t)||life.missileHit(aim,t,false,true)||
+      pursuit.missileHit(aim,t,false,true,false,0))break;
+  }
+  for(const o of life.footTargets){
+   const delta=new T.Vector3(o.x,o.y+.95,o.z).sub(camera.position),d=delta.dot(dir);
+   if(d<=0||d>=aim.distanceTo(camera.position))continue;
+   delta.addScaledVector(dir,-d);
+   if(Math.hypot(delta.x,delta.z)<.46&&Math.abs(delta.y)<.92)aim.copy(camera.position).addScaledVector(dir,d);
+  }
+  sight.kick(i);
+  const driving=p.mode===1;
+  const start=driving?windowGun.position.clone():p.close&&firearms.includes(i)?camera.position.clone():new T.Vector3(p.x,p.y+1.34-(p.eyeDrop||0),p.z);
+  if(driving){
+   start.y+=.069;windowShot=t;windowFlash.visible=true;
+  }
+  const v=start.clone();dir.subVectors(aim,start).normalize();
+  if(driving)windowGun.quaternion.setFromUnitVectors(barrelAxis,dir);
+  const speed=[0,300,365,425,350,815,395,900,0,350,710,765][i];
+  const shot={start,dir,range,speed,power:i===1?0:officerDamage[i],travel:0,point:start.clone()};
+  rounds.push(shot);
+  v.copy(aim);
+  if(cap){
+   // A nearby sound can scare someone who never saw the shooter.
+   pursuit.trigger(1,false);
+   for(const a of life.footTargets)if(!a.ped.impact&&!a.ped.panic&&Math.hypot(a.x-p.x,a.z-p.z)<20){
+    a.ped.panic={x:a.x,z:a.z,fromX:p.x,fromZ:p.z,start:t,until:t+3.6,run:Math.random()<.72};
+   }
+  }
+  if(driving){
+   const gap=windowGun.userData.muzzle+.08;
+   const length=Math.min(16,start.distanceTo(v)-gap);
+   if(length>0){
+    tracer.position.copy(start).addScaledVector(dir,gap+length/2);
+    tracer.quaternion.copy(windowGun.quaternion);tracer.scale.z=length;tracer.visible=true;
+   }else windowShot=-Infinity;
+  }
+ }
+ // A brief sweep of the sight should not panic the whole sidewalk.
+ let aimedPed=null,aimTime=0,nextCry=0;
+ const aimRay=new T.Vector3(),probe=new T.Vector3(),eye=new T.Vector3(),point=new T.Vector3();
+ function intimidate(dt,t,enabled){
+  let nearest=null,along=Infinity;
+  if(enabled){
+   sight.ray(camera,aimRay);
+   const origin=camera.position;
+   for(const a of life.footTargets){
+    if(a.ped.impact)continue;
+    const dx=a.x-origin.x,dz=a.z-origin.z;
+    const d=(dx*aimRay.x+dz*aimRay.z)/Math.max(.001,aimRay.x**2+aimRay.z**2);
+    const y=origin.y+d*aimRay.y-a.y;
+    if(d<=0||d>=along||y<.06||y>1.87*(a.ped.sz||1))continue;
+    if(Math.hypot(dx-d*aimRay.x,dz-d*aimRay.z)>.38)continue;
+    nearest=a;along=d;
+   }
+  }
+  if(!nearest||nearest.ped.impact){aimedPed=null;aimTime=0;return}
+  const a=nearest,ped=a.ped,dx=p.x-a.x,dz=p.z-a.z,d=Math.hypot(dx,dz);
+  if(d>32||d>3&&a.fx!=null&&dx*a.fx+dz*a.fz<-.15*d){
+   aimedPed=null;aimTime=0;return;
+  }
+  if(aimedPed!==ped){aimedPed=ped;aimTime=0}
+  aimTime+=dt;
+  if(aimTime<.16)return;
+  point.copy(camera.position).addScaledVector(aimRay,along);
+  if(p.mode===1)eye.copy(windowGun.position);
+  else eye.set(p.x,p.y+1.42-(p.eyeDrop||0),p.z);
+  for(const origin of [camera.position,eye]){
+   const distance=origin.distanceTo(point);
+   for(let n=.16;n<distance-.12;n+=.36){
+    probe.lerpVectors(origin,point,n/distance);
+    if(city.obstacle(probe.x,probe.z,.04)>probe.y||city.ground(probe.x,probe.z,probe.y)>=probe.y||
+       parkedHit(probe,t)||life.missileHit(probe,t,false,true)||pursuit.missileHit(probe,t,false,true)){
+     aimTime=0;return;
+    }
+   }
+  }
+  if(ped.panic){
+   if(!ped.panic.run)ped.panic.until=Math.max(ped.panic.until,t+1);
+   return;
+  }
+  ped.panic={start:t,until:t+3.8,flinch:true,run:Math.random()<.68,x:a.x,z:a.z,fromX:p.x,fromZ:p.z,
+   fx:dx/Math.max(.01,d),fz:dz/Math.max(.01,d)};
+  if(t>=nextCry){sound.line('civilian',2,d);nextCry=t+4}
+ }
+ function surrender(){
+  if(!p.wanted)return;
+  heists.finish(false);
+  const cost=bill('Court fine',p.wanted*350);data.rep=Math.max(-100,data.rep-p.wanted);save();
+  if(inside)leave();else if(menu)close();
+  endJob();pursuit.reset();const a=nearest(doors.filter(a=>a.kind==='Police'))||nearest(doors);
+  ctx.arrive(a);enter(a);jail=6;barText('In custody · '+cost,[]);
+ }
+ function respawn(){
+  heists.finish(false);
+  const due=bill('Hospital',clamp(total()*.08,100,5000)*(data.insurance?.5:1));
+  endJob();p.health=100;pursuit.reset();const a=nearest(doors.filter(a=>a.kind==='Hospital'));
+  if(a)ctx.arrive(a);else ctx.recover();
+  const receipt=(a?.name||'Hospital')+(p.lifeMode?' · Medical bill '+due:' · Free treatment');
+  if(p.lifeMode)message('Medical services',receipt,'Banking');
+  say(receipt);
+ }
+ function update(dt,t){
+  if(menu==='Repair shop'&&(!p.health||p.crashed||p.mode!==1))close();
+  roadside.update(dt);rememberCar();heists.street();
+  rail?.ambient(t,p);
+  const arrival=portals.update(p,dt,ctx.nearby);
+  if(arrival){enter(arrival.a,0,arrival);return}
+  const foot=p.mode===0&&p.health&&!p.crashed&&!p.ride&&!p.changingSeat;
+  const driving=!tow&&!p.callingTow&&p.mode===1&&p.health&&!p.crashed&&!p.ride&&!p.changingSeat;
+  const available=foot||driving,canFire=foot?!!data.gear:driving&&firearms.includes(data.gear);
+  if(!available)wheel.close();
+  stepGear(dt,available);
+  p.windowAim=!!(driving&&canFire);
+  poseWindow(p.windowAim,t);
+  gear.hidden=!available;fire.hidden=cross.hidden=!canFire;
+  ammo.hidden=!available||!data.gear&&stowBtn.hidden;reload.hidden=fire.hidden||data.gear===1;
+  arrest.hidden=!p.wanted||!p.health||p.crashed;
+  phone.hidden=!!tow||!p.health||p.crashed||!!p.ride;
+  const i=data.gear;p.scope=foot&&i===7&&!loading&&!motion;
+  cross.hidden=fire.hidden||!!loading||!!motion;
+  intimidate(dt,t,!cross.hidden&&!wheel.active&&!p.restrained&&firearms.includes(i)&&(!driving||!!windowGun));
+  if(loading>0&&(loading=Math.max(0,loading-dt))===0){
+   const n=Math.min(data.reserve[i],gearList[i][2]-data.mag[i]);data.mag[i]+=n;data.reserve[i]-=n;save();wheel.refresh(i);
+  }
+
+  if(canFire&&!wheel.active&&!p.restrained){
+   if(burst||queued||held||ctx.down('KeyG'))shoot(t);
+  }
+  projectiles(dt,t);
+  poseWeapons(foot,t);
+  if(!ammo.hidden){
+   const count=motion?(motion.kind==='draw'?'Drawing':motion.next?'Swapping':'Holstering'):!i?'Hold '+controls.name('KeyQ'):i===1?'Melee':loading?'Reloading '+Math.floor(100*(1-loading/reloadDuration()))+'%':data.mag[i]+' / '+data.reserve[i];
+   if(ammoCount.textContent!==count)ammoCount.textContent=count;
+  }
+  queued=false;
+  const tick=Math.floor(data.age/60);data.age+=dt;
+  if(Math.floor(data.age/60)>tick){
+   if(!job&&!heists.active&&!p.wanted&&tick%3===0){
+    const offer=careers[(tick*7+data.shifts)%(realNY?14:16)][0];
+    message('Dispatch',offer+' shift available. Check Jobs for pay.','Jobs');say('New text · '+offer+' shift');
+   }
+   if(!data.sandbox)for(const a of doors)if(a.price&&a.kind!=='Home'&&has(a.name))data.rent+=income(a);
+   save();
+  }
+  navigate(dt,t);
+ }
+ function key(k){
+  if(tow&&!p.paused&& !['Escape','KeyP','KeyM','Space'].includes(k))return true;
+  if(menu){if(['Escape','KeyN','KeyQ'].includes(k)||menu==='Directory'&&k==='KeyL')close();return true}
+  if(p.paused)return false;
+  if(!p.health||jail||p.crashed)return true;
+  if(k==='KeyH'){quickHeal();return true}
+  if(trip?.cab){
+   if(k==='KeyJ')trainDoors();
+   if(k==='KeyC')trip.view=(trip.view+1)%3;
+   if(k==='Escape')quitTrain();
+   if(['KeyW','KeyS','ArrowUp','ArrowDown'].includes(k))ctx.keys.add(k);
+   return true;
+  }
+  if(trip){if(k==='KeyC')trip.view=(trip.view+1)%3;if(!p.lifeMode&&(k==='KeyE'||k==='Escape'))alight(true);return true}
+  if(heists.keyPress(k))return true;
+  if(inside&&room.store&&(k==='KeyZ'||k==='KeyQ')){
+   if(k==='KeyQ')choose();else heists.draw();
+   return true;
+  }
+  if(inside&&k==='KeyE'&&room.nearExit()&&Math.cos(room.location.yaw)<-.32){room.openExit();return true}
+  if(inside){if(k==='Escape')leave();else if(k==='KeyL'||k==='Tab')open('Directory');else if(k==='KeyE'||k==='KeyN')open('Inside');else ctx.keys.add(k);return true}
+  if(job&&['KeyJ','KeyK','KeyU'].includes(k)){job.control.choose(['KeyJ','KeyK','KeyU'].indexOf(k));return true}
+  if(k==='KeyN'){open();return true}
+  if((p.mode===0||p.mode===1)&&!p.ride){
+   if(k==='KeyQ'){choose();return true}
+   if(k==='KeyT'||k==='BracketRight'||k==='BracketLeft'){swap(k==='BracketLeft'?-1:1);return true}
+   if(k==='KeyZ'){swap(0);return true}
+   if(k==='KeyR'&&(p.mode===0?data.gear>1:firearms.includes(data.gear))){reloadNow();return true}
+   if(k==='KeyG'){if(p.mode===1&&!firearms.includes(data.gear)){say('Equip a firearm · '+controls.name('KeyQ'));return true}if(motion||loading)return true;queued=true;ctx.keys.add(k);return true}
+  }
+  return false;
+ }
+ phone.onclick=()=>open();gear.onclick=()=>open('Gear');arrest.onclick=surrender;reload.onclick=reloadNow;
+ fire.onpointerdown=e=>{fire.setPointerCapture(e.pointerId);held=queued=true};fire.onlostpointercapture=()=>held=false;
+ addEventListener('blur',()=>held=queued=false);
+ p.detain=surrender;p.penalty=n=>{data.local=Math.max(0,data.local-n);data.rep=Math.max(-100,data.rep-n);save()};
+ models[1].userData.paint(data.colors[0]);equip();save();
+ return {wheel,findCar,findAircraft,blockDoor:portals.block,hangUp:roadside.end,get room(){return room},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,atShop,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+}

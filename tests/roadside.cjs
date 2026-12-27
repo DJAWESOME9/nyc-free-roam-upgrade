@@ -1,0 +1,17 @@
+const T=require('../game/three.min.js'),fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{querySelector:get});return nodes.get(id)};
+const classList={add(){},remove(){},toggle(){}};
+const phone={classList,setAttribute(){},querySelector:get,querySelectorAll:()=>[get('from'),get('to')]};
+const ctx=vm.createContext({document:{createElement:()=>phone,body:{append(){},classList}},formatCityTime:String,gpsDistance:String,$:()=>({focus(){}})});
+vm.runInContext(fs.readFileSync(__dirname+'/../game/roadside.js','utf8'),ctx);
+const p={x:0,y:0,z:0,mode:1,health:100,disabled:true,lifeMode:true,paused:false};
+const accepted=[],call=ctx.roadsidePhone(p,{minutes:601},()=>({points:[new T.Vector3(p.x,0,p.z)],distance:123,shop:{name:'Garage '+p.x},fare:150+p.x}),q=>{accepted.push(q.fare)});
+call.call('Midtown');const order=get('[data-tow]');
+assert(p.callingTow&&!p.paused&&order.disabled);
+p.x=5;call.update(1.2);
+assert(!order.disabled&&!phone.hidden&&get('em').textContent==='$155');
+call.end();assert.equal(accepted.length,0);
+call.call('Midtown');call.update(1.3);p.wanted=1;call.update(.1);order.onclick();assert.equal(accepted.length,0);
+p.wanted=0;call.update(.1);order.onclick();order.onclick();
+assert.deepEqual(accepted,[155]);assert(!p.callingTow&&phone.hidden&&!p.paused);
+console.log('Live quote changes, hangup, pursuit and single dispatch passed');

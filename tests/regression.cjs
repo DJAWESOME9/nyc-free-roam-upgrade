@@ -1,0 +1,84 @@
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),assert=require('node:assert/strict');
+const context=vm.createContext({clamp:(x,l,h)=>Math.min(h,Math.max(l,x)),mix:(a,b,u)=>a+(b-a)*u,upland:()=>0,manhattanData:{names:['Test Street']}});
+for(const script of ['navigation','traffic'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../game',script+'.js'),'utf8'),context);
+const {navigationNetwork,manhattanTraffic}=context;
+const edge=(x1,z1,x2,z2,dir=1)=>({x1,z1,x2,z2,dx:x2-x1,dz:z2-z1,len:Math.hypot(x1-x2,z1-z2),width:9,kind:1,name:0,dir});
+const streets=[edge(0,0,100,0),edge(100,0,100,100),edge(100,100,0,100),edge(0,100,0,0)];
+const plan=navigationNetwork({real:true,streets});
+const start={x:80,z:0},goal={x:20,z:0};
+assert.equal(plan(goal,false)(start).length,6,'wrong way requires full loop');
+assert.equal(plan(goal,true)(start).length,2,'walk against traffic');
+assert.equal(plan(start,false)(goal).length,2,'drive forward');
+assert.equal(navigationNetwork({real:true,streets:[edge(0,0,100,0,-1)]})(start,false)(goal),null);
+assert.equal(plan({x:100,z:0},false)({x:0,z:0}).length,2);
+let seed=356,count=0;
+const step=manhattanTraffic(streets,()=>((seed=(1664525*seed+1013904223)>>>0)/2**32),()=>({id:++count}));
+const last=new Map(),edges=new Set();
+let stopped=false;
+for(let frame=0;frame<1800;frame++){
+ step(1/30,200,0,200,frame/30,null,c=>{
+  const prev=last.get(c.id);
+  if(prev)assert(Math.hypot(c.x-prev.x,c.z-prev.z)<2,'no teleportation');
+  last.set(c.id,{x:c.x,z:c.z});
+  if(c.id===1)edges.add(c.e);
+  if(c.speed<.1)stopped=true;
+ });
+}
+assert(edges.size>=3);assert(stopped);
+console.log('Directed driving, walking, disconnected routes, continuous traffic and stopping passed.');
+// Spawn one car facing a red signal. A car parked exactly at the line must
+// remain there for the rest of the red phase, then resume without a push.
+const signal=manhattanTraffic(streets,()=>.20,()=>({}));
+let first;
+for(let i=0;i<200;i++){
+ signal(.05,220,0,200,i*.05,{},car=>{first=car});
+ if(i>165)assert.equal(first.u,93);
+}
+signal(.05,220,0,200,10.01,{},()=>{});
+assert(first.u>93);
+console.log('Red light hold and release passed.');
+// Stop at the recovery truck ahead, then move when the lane clears.
+const towing=manhattanTraffic(streets,()=>.20,()=>({}));
+const player={mode:1,towTruck:{x:70,y:0,z:0}};
+let car;
+for(let i=0;i<180;i++)towing(.05,20,0,90,i*.05,player,c=>{car=c});
+assert(Math.abs(car.x-62)<.05&&car.speed<.1,'Allow eight metres for the tow truck');
+player.towTruck=null;
+for(let i=180;i<230;i++)towing(.05,20,0,90,i*.05,player,c=>{car=c});
+assert(car.x>70,'Resume once the truck leaves');
+console.log('Traffic yields to tow truck and resumes.');
+for(const emergency of ['ambulance','responder']){
+ const fleet=manhattanTraffic(streets,()=>.20,()=>({}));
+ const scene={mode:1,ambulance:{x:90,z:90},responder:{x:90,z:90},[emergency]:{x:70,z:0}};
+ for(let i=0;i<180;i++)fleet(.05,20,0,90,i*.05,scene,c=>{car=c});
+ assert(Math.abs(car.x-64.2)<.05&&car.speed<.1,emergency);
+ scene[emergency]=null;
+ for(let i=180;i<230;i++)fleet(.05,20,0,90,i*.05,scene,c=>{car=c});
+ assert(car.x>70);
+}
+console.log('Traffic accounts for ambulance and police simultaneously.');
+for(const blocked of [false,true]){
+ const drive=manhattanTraffic(streets,()=>.20,()=>({}));
+ const scene={mode:1,parkedVehicle:{x:65,z:1.65,y:0},wrecks:blocked?[{x:65,z:-1.65,y:0}]:[]};
+ let passed=false;
+ for(let i=0;i<280;i++){
+  drive(.05,20,0,90,i*.05,scene,c=>{car=c});
+  if(i===145&&blocked){
+   assert(Math.abs(car.x-59.2)<.05&&car.lane===0&&car.speed<.1);
+   scene.wrecks=[];
+  }
+  if(Math.abs(car.x-65)<4.8){
+   assert(car.z<-.55,'leave room alongside stopped car');
+   passed=true;
+  }
+ }
+ assert(passed&&car.x>74&&car.lane===0);
+}
+const queue=manhattanTraffic(streets,()=>.20,()=>({}));
+const jam={parkedVehicle:{x:100,z:6,y:0}};
+for(let i=0;i<175;i++)queue(.05,20,0,90,10+i*.05,jam,c=>{car=c});
+assert.equal(car.x,93);
+jam.parkedVehicle=null;
+for(let i=0;i<42;i++)queue(.05,20,0,90,18.75+i*.05,jam,c=>{if(c.x>80)car=c});
+assert(car.z>0&&car.x>97);
+console.log('Passing, two blocked lanes and queued intersection passed.');

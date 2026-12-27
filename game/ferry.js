@@ -1,0 +1,193 @@
+'use strict';
+// Both slips open onto the same clear stretch of Upper New York Bay.
+const ferryStops=[
+ {name:'Whitehall',area:'Lower Manhattan',shore:2142,dir:1},
+ {name:'St. George',area:'Staten Island',shore:4998,dir:-1}
+].map((s,i)=>({...s,i,x:77,z:s.shore+s.dir*43,berth:s.shore+s.dir*88,yaw:i?0:PI}));
+for(const [name,area,shore,z,dir] of [
+ ['Hoboken','New Jersey',-1848,-51,1],['West Village','Manhattan',-770,-51,-1],
+ ['Edgewater','New Jersey',-1848,-1683,1],['West Midtown','Manhattan',-924,-1683,-1]
+]){
+ ferryStops.push({name,area,shore,z,dir,i:ferryStops.length,hudson:true,x:shore+43*dir,berth:shore+88*dir,yaw:dir*PI/2});
+}
+function ferryPier(x,z){
+ return ferryStops.find(s=>s.hudson?Math.abs(z-s.z)<23&&(x-s.shore)*s.dir>=9&&(x-s.shore)*s.dir<=54:Math.abs(x-s.x)<35&&(z-s.shore)*s.dir>=9&&(z-s.shore)*s.dir<=54);
+}
+function buildFerryTerminals({M,scene,collider}){
+ const steel=0x416076,white=0xe9e7d9,orange=0xff8629;
+ for(const stop of ferryStops){
+  if(stop.hudson){
+   const {shore,z,dir,i}=stop,X=u=>shore+dir*u;
+   const block=(u,v,y,w,h,d,c,k=-1)=>M.box(X(u),y,z+v,w,h,d,c,k);
+   block(31.5,0,-3.5,45,3.7,46,0xada795);
+   for(const side of [-1,1]){
+    block(30,side*15,.2,26,6,12,0x295267);
+    collider(X(30),z+side*15,26,12,6.2);
+    for(let j=17;j<=43;j+=3)block(j,side*15,.2,.24,6.4,12.4,white);
+    block(30,side*15,3.5,26.4,.3,12.5,white);
+    block(30,side*8,6,27,.16,.5,0xffefbb,-6);
+    block(32,side*22,.2,43,1,.2,steel);
+    block(53,side*15,.2,.3,1,14,steel);
+    for(let j=56;j<=90;j+=8){
+     block(j,side*10,-4,1.3,6,1.3,steel);
+     block(j,side*10,2,1.4,.35,1.4,white);
+    }
+   }
+   block(30,0,6.2,31,.54,44,steel);
+   block(30,0,6.74,31,.23,44,0x39b4be);
+   for(let j=17;j<44;j+=4)block(j,0,6.97,2,.17,14,0x7baabe);
+   for(const side of [-1,1]){
+    const u=30+side*15;
+    block(u,0,4.4,.5,2,17,steel);
+    shopSign(scene,(side===1?stop.name:'BOARD  •  '+ferryStops[i^1].name).toUpperCase(),X(u+side*.28),5.4,z,15,'#12394a',side*dir*PI/2);
+   }
+   for(let j=0;j<4;j++)block(46+j,0,.21,.15,.02,13,orange);
+   continue;
+  }
+  const {x,shore,dir,i}=stop,Z=u=>shore+dir*u;
+  const box=(offset,u,y,w,h,d,color,lit=false)=>M.box(x+offset,y,Z(u),w,h,d,color,lit?-6:-1);
+  const sign=(label,u,y,w,h,face)=>{
+   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=128;
+   const g=canvas.getContext('2d');g.fillStyle='#102d42';g.fillRect(0,0,1024,128);
+   g.fillStyle='#ff8629';g.fillRect(0,116,1024,12);
+   g.fillStyle='#fff4df';g.font='bold 69px Arial';g.textAlign='center';g.fillText(label,512,83,982);
+   const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
+   const mesh=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex}));
+   mesh.position.set(x,y,Z(u));mesh.rotation.y=face*dir===1?0:PI;scene.add(mesh);
+  };
+  box(0,31.5,-3.5,70,3.7,45,0xaaa49a);
+  for(let k=-6;k<=6;k++)box(k*5,32,.205,.045,.01,44,0x7a8281);
+  for(const side of [-1,1]){
+   const dx=side*20;
+   box(dx,29,.21,21,8.6,28,i?0x966342:0x537b8b);
+   collider(x+dx,Z(29),21,28,9);
+   for(let j=0;j<2;j++){
+    box(dx,29,1+4*j,21.2,2.9,28.3,0x294a59);
+    for(let k=-3;k<=3;k++)box(dx+k*3.24,29,1+4*j,.21,3,28.6,white);
+    for(let k=-4;k<=4;k++)box(dx,29+k*3.25,1+4*j,21.6,3,.2,white);
+   }
+   for(let u=16;u<=42;u+=6){
+    box(side*8,u,.21,.4,8.6,.4,steel);
+    box(side*5,u,8.28,3,.1,.29,0xfff4c7,true);
+   }
+   for(let k=0;k<4;k++){
+    streetBench(M,x+side*5,Z(22+k*5),dir);
+    box(side*34,15+k*10,.2,.2,1.2,.2,steel);
+   }
+   box(side*34,32,1.34,.18,.18,43,steel);
+   box(side*22,53,1.35,24,.18,.22,steel);
+   for(let u=56;u<92;u+=7){
+    box(side*10,u,-4,1.5,7,1.5,0x614c39);
+    box(side*10,u,3,1.6,.38,1.6,white);
+    box(side*10,u,3.4,.35,.45,.35,side<0?0xf45742:0x48f7b4,true);
+   }
+   box(side*10,72,-1,.6,2,40,0x3d4044);
+   if(!i){
+    box(dx,29,9,15,3,22,0x7b9dab);
+    for(let k=-4;k<=4;k++)box(dx+k*1.8,29,9,.25,3.2,23,white);
+    box(dx,29,12,18,.45,24,steel);
+   }else{
+    M.tube(x+dx,9,Z(29),12,5,1,0x48746c,4,-1,PI/4);
+    box(dx,29,14,1,3,1,white);
+   }
+  }
+  box(0,29,8.64,66,.62,34,steel);
+  box(0,29,9.26,66,.24,34,orange);
+  for(let u=17;u<=42;u+=5)box(0,u,9.5,12,.16,4.5,0x94bcc4);
+  for(const u of [12,46])box(0,u,6.1,22,2.8,.38,steel);
+  sign('STATEN ISLAND FERRY',11.76,7.5,21.8,2.75,-1);
+  sign(stop.name.toUpperCase()+'  •  '+stop.area.toUpperCase(),46.24,7.5,21.8,2.75,1);
+  box(0,42,4.88,15,1.7,.3,steel);
+  sign('BOARD  →  '+ferryStops[1-i].name.toUpperCase(),41.82,5.73,14.8,1.7,-1);
+  for(let k=-2;k<=2;k++)box(0,43+k*1.7,.22,11,.018,.22,orange);
+ }
+}
+function ferryService(){
+ const clocks=[0,0,0];
+ let trip=null;
+ function pose(index,time){
+  const s=ferryStops[index],d=s.dir,angle=s.hudson?PI/2:0;
+  const active=trip&&(trip.index>>1)===(index>>1);
+  const elapsed=active?time-trip.time:0;
+  const u=active?clamp((elapsed-7)/trip.crossing,0,1):0;
+  const span=Math.abs(ferryStops[index^1].berth-s.berth);
+  const f=u-Math.sin(TAU*u)/TAU;
+  const forward=s.berth+d*span*f,side=-d*60*Math.sin(PI*f)**2;
+  return {x:s.hudson?forward:s.x+side,z:s.hudson?s.z-side:forward,
+   heading:angle+Math.atan(-60*PI*Math.sin(TAU*f)/span),
+   speed:active?span*(1-Math.cos(TAU*u))/trip.crossing:0,
+   dock:u===0?-d:u===1?d:0,
+   exchange:active?(u===0?elapsed+7:elapsed-7-trip.crossing):(time-clocks[index>>1])%18};
+ }
+ function nearby(p,t){
+  return ferryStops.find(s=>!(t<s.returnAt)&&Math.abs(s.x-p.x)<(s.hudson?14:8)&&Math.abs(s.z-p.z)<(s.hudson?8:14));
+ }
+ function start(s,t,p){
+  const crossing=s.hudson?30:64;
+  trip={ferry:true,time:t,index:s.i,to:ferryStops[s.i^1],crossing,left:crossing+14};
+  Object.assign(p,{ride:trip,close:false,orbit:-.54,pitch:0,yaw:s.yaw,view:s.yaw,speed:0,vx:0,vy:0,vz:0});
+ }
+ function update(t,p){
+  if(!trip)return;
+  const riding=p.ride===trip;
+  trip.left=Math.ceil(trip.crossing+14-(t-trip.time));
+  if(!riding||trip.left<=0){
+   const to=trip.to;clocks[to.i>>1]=t-7;trip=null;
+   if(riding){
+    Object.assign(p,{x:to.x-(to.hudson?8*to.dir:0),z:to.z-(to.hudson?0:8*to.dir),y:.21,yaw:to.yaw+PI,view:to.yaw+PI,orbit:0,pitch:0,close:false,speed:0});
+    return true;
+   }
+   return;
+  }
+  const b=pose(trip.index,t);
+  trip.dock=b.dock;
+  p.x=b.x;p.z=b.z;p.y=10.45;p.speed=b.speed;
+  const from=ferryStops[trip.index];
+  p.yaw=from.yaw-b.heading+(from.hudson?PI/2:0);
+  p.view=p.yaw+p.orbit;
+ }
+ return {pose,nearby,start,update,skip(t){if(trip)trip.time=t-trip.crossing-14}};
+}
+
+// All six boats share a single batch of articulated commuters.
+function ferryPassengers(group){
+ const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),ferryStops.length*2*8*9);
+ mesh.frustumCulled=false;group.add(mesh);
+ const part=new T.Object3D(),color=new T.Color(),world=new T.Matrix4();
+ const coats=[0xc65834,0x31506f,0xf1b541,0x359783,0xa04765,0xdee2df,0x585990,0x29484b];
+ const skins=[0xb67651,0x814b32,0xf2c8a1,0xd69b70];
+ let n=0;
+ function draw(pose,boat,t){
+  for(const end of [-1,1]){
+   const phase=pose.exchange,atDock=end===pose.dock;
+   for(let i=0;i<8;i++){
+    const lane=i%2,row=i>>1;
+    const out=phase<7,walk=atDock&&phase<14;
+    const progress=clamp(((phase%7)-(out?3-row:row)*.48-lane*.18)/5.3,0,1);
+    const f=walk?(out?progress:1-progress):0;
+    const side=(lane?1:-1)*(.85+.23*row),z=end*(28.1+row*1.38+f*13);
+    const stride=walk&&progress>0&&progress<1?Math.sin(t*10+i)*.54:0;
+    const facing=end*(walk&&!out?-1:1);
+    function piece(x,y,d,w,h,l,c,rot=0){
+     part.position.set(side+x,3.21+y,z+facing*d);
+     part.rotation.x=rot*facing;part.scale.set(w,h,l);part.updateMatrix();
+     world.multiplyMatrices(boat,part.matrix);
+     // Feet settle on the fixed pier as the hull rocks.
+     const blend=clamp((Math.abs(z)-32)/3,0,1);
+     world.elements[13]+=(.21+y-world.elements[13])*blend;
+     mesh.setMatrixAt(n,world);mesh.setColorAt(n++,color.setHex(c));
+    }
+    const coat=coats[(i+(end===1?3:0))%8],skin=skins[i%4];
+    piece(0,1.1,0,.45,.7,.32,coat);
+    piece(0,1.61,0,.31,.34,.31,skin);
+    piece(0,1.79,-.03,.34,.13,.34,0x362920);
+    piece(0,1.1,-.21,.35,.49,.16,0x263644);
+    for(const s of [-1,1]){
+     piece(.12*s,.41,s*stride*.39,.17,.82,.21,0x293548,-s*stride);
+     piece(.29*s,1.08,-s*stride*.31,.13,.64,.17,coat,s*stride);
+    }
+   }
+  }
+ }
+ return {begin(){n=0},draw,end(){mesh.count=n;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}};
+}

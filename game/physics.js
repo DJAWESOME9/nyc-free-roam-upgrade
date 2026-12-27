@@ -1,0 +1,632 @@
+'use strict';
+// One metre per world unit. The local +X axis points right and -Z points forward.
+// Flight, wheel and foot motion all use world-space velocity and fixed-size substeps.
+const MPH_TO_MPS=.44704;
+const vehicleLimits={car:[200,250],heli:[200,230]};
+function createPhysics(city,p,life,callbacks={}) {
+  const {abs,sin,cos,sign,min,max,hypot,exp,sqrt}=Math;
+  const limit=(v,a,b)=>max(a,min(b,v));
+  const damp=(a,b,k,dt)=>a+(b-a)*(1-exp(-k*dt));
+  const slow=(v,delta)=>sign(v)*max(0,abs(v)-delta);
+  const allowed=callbacks.allowed||((x,z,r)=>city.ground(x,z)>=0&&city.obstacle(x,z,r)<=0);
+  let mode,spin,yawRate,springV,hitDelay,reverseDelay,pedal,boostLevel;
+  const empty=[],grid=new Map(),treesByCell=new Map(),key=(i,j)=>i*1024+j;
+  // Each cell includes a halo wider than the tail rotor. A single lookup covers
+  // the whole vehicle even at cell boundaries, without scanning the skyline.
+  function insert(box) {
+    const {x,z,w,d}=box;
+    for(let i=Math.floor((x-w-9)/48);i<=Math.floor((x+w+9)/48);i++)
+      for(let j=Math.floor((z-d-9)/48);j<=Math.floor((z+d+9)/48);j++){
+        const id=key(i,j);
+        if(!grid.has(id))grid.set(id,[]);
+        grid.get(id).push(box);
+      }
+  }
+  function nearby(x,z){return grid.get(key(Math.floor(x/48),Math.floor(z/48)))||empty;}
+  const buildings=new Set(city.colliders||empty);
+  for(const ob of buildings){insert(ob);if(ob.tank)insert(ob.tank)}
+  for(const ob of city.fittings||empty)insert(ob);
+  city.nearbyBuildings=(x,z)=>nearby(x,z).filter(ob=>buildings.has(ob));
+  for(const rail of city.rails||empty)insert(rail);
+  let bridgeLift=0;function solid(x,z,w,d,h,base=-5,belowDeck=false){insert({x,z,w,d,belowDeck,h:h+bridgeLift,base:base+bridgeLift});}
+  for(const [x,z,h] of [...(city.forest||empty),...(city.trees||empty),...(city.lampPosts||empty)]){
+    const id=key(Math.floor(x/48),Math.floor(z/48));
+    if(!treesByCell.has(id))treesByCell.set(id,[]);
+    treesByCell.get(id).push([x,z]);solid(x,z,.19,.19,upland(x,z)+h*.84,upland(x,z)-.2);
+  }
+
+
+  // Model open spans rather than filling everything below the suspension
+  // cables. This leaves the road, tower portals and shipping channels usable.
+  for(const b of city.bridges||empty){
+    bridgeLift=b.heightAt(b.x1);const {x1,x2,z}=b,heightAt=x=>b.heightAt(x)-bridgeLift,L=x2-x1,bk=b.kind==='brooklyn';
+    const saddle=bk?86.6:103,truss=bk?4.4:7.4;
+    for(const side of [-1,1]){
+      const tower=x1+L*(side<0?.3:.7),anchor=tower+side*.145*L;
+      const inset=b.kind==="queensboro"&&side<0?9:0;
+      solid(anchor+inset/2,z,11.5-inset/2,16,heightAt(anchor)-1.3,-5,true);
+      for(const s of [-1,1]){
+        solid(anchor,z+s*14.2,10.3,2.65,heightAt(anchor)+7.5,heightAt(anchor)-2);
+        solid(tower,z+s*(bk?16.3:15.4),bk?6.3:4.6,3,bk?87:109);
+      }
+      if(b.kind==='gwb'){
+        for(const h of [-65,-24,22,70,102])solid(tower,z,6.5,13,h+1,h-5);
+      }else if(bk){
+        solid(tower,z,8.35,19.7,33);
+        solid(tower,z,6.4,15.5,46.3,43.75);
+        solid(tower,z,6.3,2.65,81,46);
+        solid(tower,z,6.9,19.6,86.7,74.5);
+      }else{
+        solid(tower,z,9.7,21,9);
+        for(const h of [15,25,54,76,98])solid(tower,z,4.3,15.5,h+.94,h-.94);
+      }
+      for(let j=1;j<=4;j++){
+        const x=(side<0?x1:x2)-side*L*j*.037+(b.kind==="queensboro"&&side<0&&j===4?10:0),H=heightAt(x)-truss;
+        if(H>1)for(const s of [-1,1])solid(x,z+8.8*s,2.3,2.3,H);
+      }
+    }
+    const steps=Math.ceil(L/5),span=L/steps;
+    for(let j=0;j<steps;j++){
+      const f=(j+.5)/steps,x=x1+f*L,h=heightAt(x),u=min(f,1-f);
+      let cable=h+1.6;
+      if(u>=.3)cable=41.4+(saddle-41.4)*((.5-u)/.2)**2;
+      else if(u>.155){
+        const a=heightAt(x1+L*.155)+6.8,t=(u-.155)/.145;
+        cable=a+(saddle-a)*(.43*t+.57*t*t);
+      }
+      if((bk||b.kind==='manhattan')&&x>x2-10)continue;
+      for(const s of [-1,1])if(!(b.kind==="queensboro"&&s===1&&Math.abs(x-islandRamp.x)<17))solid(x,z+13.25*s,span*.51,.55,cable+.35,h-truss-.3);
+    }
+  }
+  bridgeLift=0;
+  if(!city.real)for(let z=islandRamp.start+9;z<islandRamp.end-2;z+=2){
+    const h=rampHeight(islandRamp.x,z);
+    for(const side of [-1,1])solid(islandRamp.x+side*islandRamp.width/2,z,.16,1.02,h+.72,h-.85);
+  }
+  // Ground height may mean a bridge deck or the water below it. The lake
+  // uses the same map sentinel as the sea but is rendered at park elevation.
+  function terrain(x,z,y){
+    let h=city.ground(x,z),water=h<0;
+    const bridge=city.crossing(x,z,13.2);
+    if(bridge){
+      h=bridge.heightAt(x);water=false;
+      if(y<h-1.6){water=!city.onLand(x,z);h=water?-3:0;}
+    }else if(water&&city.onLand(x,z))h=.265;
+    const roof=city.obstacle(x,z,1.26);
+    if(roof>h&&roof<=y+.03){h=roof;water=false;}
+    return {h,water};
+  }
+  let loop=null,jumpFlight=null,pullTime=0,planeRadius=0,barrel=null;
+  function startLoop(side=0){
+    if(loop||barrel||p.mode!==2||p.paused||p.crashed||!p.health||p.grounded)return;
+    if(p.plane){
+      if(side&&p.speed>=32&&!p.loopPitch)barrel={side,time:0,bank:p.roll};
+      return;
+    }
+    loop={side,forward:limit(p.speed,18,84),x:p.x,y:p.y,z:p.z,time:0,radius:limit(p.speed*.4,15,28),pitch:p.tilt,roll:p.roll};
+    yawRate=0;
+  }
+  function flyLoop(dt){
+    if(loop.side){
+      // Helical path around a horizontal axis. Ease in and out upright.
+      const u=min(1,(loop.time+=dt)/1.9),a=2*Math.PI*u*u*(3-2*u);
+      const rate=12*Math.PI*u*(1-u)/1.9,s=sin(p.yaw),c=cos(p.yaw);
+      const offset=loop.side*8*sin(a),forward=loop.forward*1.9*u;
+      const x=loop.x+s*forward+c*offset,z=loop.z-c*forward+s*offset,y=loop.y+8*(1-cos(a));
+      const surface=terrain(x,z,y);
+      if(y<=surface.h||blocked(x,z,y,s,c)||city.obstacle(x,z,6)>y+1-6*abs(sin(a)))return crash(surface.water&&y<=surface.h);
+      const lateral=loop.side*8*cos(a)*rate;
+      p.x=x;p.y=y;p.z=z;p.clearance=y-surface.h;p.speed=loop.forward;
+      p.vx=s*p.speed+c*lateral;p.vy=8*sin(a)*rate;p.vz=-c*p.speed+s*lateral;
+      p.roll=loop.roll*(1-u)-loop.side*a;p.tilt=loop.pitch*(1-u);
+      if(u===1){p.roll=0;loop=null}
+      return;
+    }
+    const u=min(1,(loop.time+=dt)/2.4),angle=u*2*Math.PI;
+    const s=sin(p.yaw),c=cos(p.yaw),forward=loop.radius*sin(angle);
+    const x=loop.x+s*forward,z=loop.z-c*forward,y=loop.y+loop.radius*(1-cos(angle));
+    const surface=terrain(x,z,y);
+    if(y<=surface.h||blocked(x,z,y,s,c)||city.obstacle(x,z,6)>y+1-6*abs(sin(angle)))return crash(surface.water&&y<=surface.h);
+    p.speed=loop.radius*2*Math.PI/2.4*cos(angle);
+    p.vx=s*p.speed;p.vz=-c*p.speed;p.vy=loop.radius*2*Math.PI/2.4*sin(angle);
+    p.x=x;p.y=y;p.z=z;p.clearance=y-surface.h;
+    p.tilt=angle+loop.pitch*(1-u);p.roll=loop.roll*(1-u);
+    if(u===1){loop=null;p.tilt=0}
+  }
+  function reset(){
+    jumpFlight=null;loop=null;pullTime=p.loopPitch=0;barrel=null;
+    mode=p.mode;spin=yawRate=springV=hitDelay=reverseDelay=pedal=boostLevel=0;
+    Object.assign(p,{vx:0,vy:0,vz:0,speed:0,throttle:0,tilt:0,roll:0,steer:0,accel:0,lateral:0,
+      braking:false,slip:0,damage:0,disabled:false,crashed:false,suspension:0,
+      clearance:0,landing:0,grounded:true});
+    if(mode===2){
+      const surface=terrain(p.x,p.z,p.y);
+      p.clearance=max(0,p.y-surface.h);p.grounded=!surface.water&&p.clearance<.001;
+    }else{
+      if(!p.roofWalk||mode!==0)p.y=city.ground(p.x,p.z);
+      if(mode===1)wheels(0);
+    }
+  }
+
+  function walk(dt,dir,turn,boost,jump,strafe=0){
+    if(jump&&p.grounded){p.vy=4.35;p.grounded=false;p.landing=0}
+    const lateralSpeed=strafe*(boost?8.25+(p.fit||0)*.4:2.75);
+    if(p.roofWalk){
+      p.yaw+=turn*(p.chute?1.42:2.18)*dt;
+      const s=sin(p.yaw),c=cos(p.yaw),speed=p.chute?10+dir*6:dir*(boost?8.25+(p.fit||0)*.4:2.75);
+      const steer=p.grounded||p.chute?7:1.05;
+      p.vx=damp(p.vx,s*speed+c*lateralSpeed,steer,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,steer,dt);
+      const x=p.x+p.vx*dt,z=p.z+p.vz*dt;
+      if(city.obstacle(x,p.z,.18)<=p.y+.38)p.x=x;
+      if(city.obstacle(p.x,z,.18)<=p.y+.38)p.z=z;
+      const roof=city.obstacle(p.x,p.z),street=city.ground(p.x,p.z,p.y);
+      const floor=max(street,roof);
+      p.vy=p.chute?max(-5,p.vy-12*dt):p.vy-15.4*dt;
+      p.y+=p.vy*dt;p.speed=speed;
+      if(p.y<=floor&&p.vy<=0){
+       if(p.vy< -11)callbacks.hurt?.(min(100,(-p.vy-11)*5));
+       p.y=floor;p.grounded=true;p.vy=0;p.chute=false;
+       p.roofWalk=roof>street+.4;
+       if(floor<0&&!tunnelAt(p.x,p.z))callbacks.hurt?.(100);
+      }else p.grounded=false;
+      p.clearance=p.y-floor;
+      return;
+    }
+    p.yaw+=turn*2.18*dt;
+    const s=sin(p.yaw),c=cos(p.yaw),speed=dir*(boost?8.25+(p.fit||0)*.4:2.75);
+    const k=p.grounded?(dir||strafe?12:17):1.05;
+    p.vx=damp(p.vx,s*speed+c*lateralSpeed,k,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,k,dt);
+    let x=p.x+dt*p.vx,z=p.z+dt*p.vz;
+    function hitsPost(x,z){
+      for(const ob of nearby(x,z))if(ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5){callbacks.hurt?.(hypot(p.vx,p.vz)-3);return true}
+      return false;
+    }
+    if(!hitsPost(x,p.z)&&allowed(x,p.z,.35)&&!treeAt(x,p.z))p.x=x;else p.vx=0;
+    if(!hitsPost(p.x,z)&&allowed(p.x,z,.35)&&!treeAt(p.x,z))p.z=z;else p.vz=0;
+    for(const car of life.nearby||empty){
+      if(abs(p.y-car.y)>1.5)continue;
+      const dx=p.x-car.x,dz=p.z-car.z,cs=cos(car.yaw),sn=sin(car.yaw);
+      const lx=dx*cs+dz*sn,lz=-dx*sn+dz*cs;
+      const qx=limit(lx,-1.35,1.35),qz=limit(lz,-2.65,2.65);
+      const ex=lx-qx,ez=lz-qz,dist=hypot(ex,ez);
+      if(dist>=.36)continue;
+      let nx,nz;
+      if(dist>.0001){nx=(ex*cs-ez*sn)/dist;nz=(ex*sn+ez*cs)/dist;}
+      else if(abs(lx/1.35)>abs(lz/2.65)){nx=sign(lx||1)*cs;nz=sign(lx||1)*sn;}
+      else{nx=-sign(lz||1)*sn;nz=sign(lz||1)*cs;}
+      const push=.36-dist+.005;
+      if(allowed(p.x+nx*push,p.z+nz*push,.35)&&!treeAt(p.x+nx*push,p.z+nz*push)){
+        p.x+=nx*push;p.z+=nz*push;
+      }
+      const closing=(p.vx-(car.vx||0))*nx+(p.vz-(car.vz||0))*nz;
+      if(closing<0){callbacks.hurt?.(max(0,-closing-2)*3);p.vx-=nx*closing*.72;p.vz-=nz*closing*.72;car.kick?.(nx*closing*.18,nz*closing*.18);}
+      break;
+    }
+    const h=city.ground(p.x,p.z,p.y);
+    p.y+=p.vy*dt-7.7*dt*dt;p.vy-=15.4*dt;
+    if(p.y<=h||(p.grounded&&p.y-h<.28)){p.y=h;p.vy=0;p.grounded=true;}
+    else p.grounded=false;
+    p.clearance=p.y-h;p.speed=p.vx*s-p.vz*c;
+    if(abs(p.speed)<.012)p.speed=0;
+  }
+
+  function treeAt(x,z){
+    const i=Math.floor(x/48),j=Math.floor(z/48);
+    for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)
+      for(const tree of treesByCell.get(key(i+dx,j+dz))||empty)
+        if(hypot(x-tree[0],z-tree[1])<.68){callbacks.hurt?.(hypot(p.vx,p.vz)-3);return true;}
+    return false;
+  }
+
+  // Four tyre patches give a gradual pitch change at curbs and cresting ramps.
+  // The body is sprung independently, so a wheel strikes the curb first.
+  function wheels(dt){
+    const s=sin(p.yaw),c=cos(p.yaw),x=p.x,z=p.z;
+    const a=1.41*s,b=1.41*c,u=.86*c,v=.86*s;
+    // Keep wheels on the current deck when one tyre crosses a ramp edge.
+    const center=city.ground(x,z,p.y);
+    function contact(X,Z){
+      const height=city.ground(X,Z,center);
+      return abs(height-center)>.85?center:height;
+    }
+    const fl=contact(x+a-u,z-b-v),fr=contact(x+a+u,z-b+v);
+    const rl=contact(x-a-u,z+b-v),rr=contact(x-a+u,z+b+v);
+    let front=(fl+fr)*.5,rear=(rl+rr)*.5;
+    const bank=Math.atan((fr+rr-fl-rl)/3.44);
+    p.roll=dt?damp(p.roll,bank,22,dt):bank;
+    const h=(front+rear)*.5,grade=Math.atan((front-rear)/2.82),delta=h-p.y;
+    if(dt){
+      p.suspension-=limit((delta-p.vy*dt)*.47,-.055,.055);
+      springV+=(-180*p.suspension-14*springV)*dt;
+      p.suspension=limit(p.suspension+springV*dt,-.078,.078);
+      p.vy=damp(p.vy,limit(delta/dt,-6,6),16,dt);
+      p.tilt=damp(p.tilt,grade,24,dt);
+    }else p.tilt=grade;
+    p.y=h;
+  }
+
+  // Contact normal points from the other body into the player. Only the
+  // closing component of relative velocity causes damage; sideswipes slide.
+  function impulse(nx,nz,other=null){
+    const s=sin(p.yaw),c=cos(p.yaw);
+    const right=-nx*c-nz*s,back=nx*s-nz*c;
+    let localX=limit(right*5,-1,1),localZ=limit(back*5,-1,1)*2.3;
+    if(other){
+      const x=other.x-p.x,z=other.z-p.z;
+      if(abs(right)<.16)localX=limit((x*c+z*s)*.5,-1,1);
+      if(abs(back)<.16)localZ=limit((z*c-x*s)*.5,-2.3,2.3);
+    }
+    const armX=localX*c-localZ*s,armZ=localX*s+localZ*c;
+    const arm=armX*nz-armZ*nx;
+    const vx=p.vx,vz=p.vz,dx=vx-(other?.vx||0),dz=vz-(other?.vz||0);
+    const closing=-dx*nx-dz*nz-(spin+yawRate)*arm;
+    if(closing<=0)return;
+    const restitution=closing>3?.23:.025;
+    const j=(1+restitution)*closing/((other?1.9:1)+arm*arm*.16);
+    const friction=limit((dx*nz-dz*nx)*.17,-j*.33,j*.33);
+    const jx=nx*j-nz*friction,jz=nz*j+nx*friction;
+    p.vx+=jx;p.vz+=jz;
+    spin=limit(spin+arm*j*.135,-2.75,2.75);
+    if(other)other.kick?.(-jx*.9,-jz*.9);
+    if(hitDelay>0||closing<2.55||p.disabled)return;
+    const severity=closing*(other?.685:1);
+    const strength=min(1-p.damage,(max(0,severity-1.6)/(p.armor?58:42))**1.44);
+    if(strength<.003)return;
+    p.damage=min(1,p.damage+strength);
+    p.disabled=p.damage>=.999;
+    if(p.disabled)p.damage=1;
+    springV-=min(1.35,closing*.055);hitDelay=.115;
+    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength});
+  }
+  // Separating-axis test for two oriented rectangles. The dynamic hull follows
+  // the visible bumpers, even when the car is yawed sideways during a slide.
+  function carContact(ob,traffic){
+    if(ob.belowDeck&&city.crossing(p.x,p.z,10))return;
+    const dx=p.x-ob.x,dz=p.z-ob.z,w=traffic?1:ob.w,d=traffic?2.32:ob.d;
+    if(abs(dx)>(ob.rail?d+w:w)+(traffic?3.9:2.55)||abs(dz)>d+2.55)return;
+    if(traffic?abs(p.y-ob.y)>1.45:(p.y>=ob.h||p.y+1.42<(ob.base??-5)))return;
+    const s=sin(p.yaw),c=cos(p.yaw),u=traffic?cos(ob.yaw):ob.u??1,v=traffic?sin(ob.yaw):ob.v??0;
+    let depth=Infinity,nx=0,nz=0;
+    function overlap(x,z){
+      const dist=x*dx+z*dz;
+      const penetration=abs(c*x+s*z)*.99+abs(c*z-s*x)*2.3+
+        w*abs(u*x+v*z)+d*abs(u*z-v*x)-abs(dist);
+      if(penetration<=0)return false;
+      if(penetration<depth){
+        const dir=dist<0?-1:1;
+        depth=penetration;nx=x*dir;nz=z*dir;
+      }
+      return true;
+    }
+    if(!overlap(u,v)||!overlap(-v,u)||!overlap(c,s)||!overlap(-s,c))return;
+    // Never teleport a newly spawned vehicle a full car length just because a
+    // traffic lane was occupied. Overlap correction is bounded during contact.
+    const correction=traffic?min(.17,depth*.61+.002):ob.rail?depth+.002:min(.7,depth+.002);
+    p.x+=nx*correction;p.z+=nz*correction;
+    if(!traffic&&buildings.has(ob))callbacks.building?.(ob,-nx*p.vx-nz*p.vz);
+    impulse(nx,nz,traffic&&!ob.wreck?ob:null);
+  }
+  function airborneCar(dt){
+    if(jumpFlight)jumpFlight.seconds+=dt;
+    p.vy-=9.81*dt;
+    p.x+=p.vx*dt;
+    p.z+=p.vz*dt;
+    for(const ob of nearby(p.x,p.z))carContact(ob,false);
+    const floor=city.ground(p.x,p.z,p.y);
+    p.y+=p.vy*dt;
+    p.tilt=damp(p.tilt,limit(Math.atan2(p.vy,max(8,abs(p.speed))),-.65,.42),3,dt);
+    p.clearance=max(0,p.y-floor);
+    if(p.y>floor||p.vy>0)return;
+    p.y=floor;
+    if(floor<0&&!tunnelAt(p.x,p.z))return crash(true);
+    if(jumpFlight){
+      const distance=hypot(p.x-jumpFlight.x,p.z-jumpFlight.z);
+      callbacks.landed?.(distance,jumpFlight.seconds);
+      jumpFlight=null;
+    }
+    const strength=limit((-p.vy-8)/26,0,1);
+    if(strength>0){
+      p.damage=min(1,p.damage+strength*.75);
+      p.disabled=p.damage>=1;
+
+      callbacks.impact?.({x:p.x,y:p.y+.3,z:p.z,vx:p.vx,vy:p.vy,vz:p.vz,localX:0,localZ:-1,strength});
+    }
+    p.grounded=true;p.vy=0;p.suspension=-.07;
+  }
+  function car(dt,dir,turn,boost,brake){
+    if(!p.grounded)return airborneCar(dt);
+    const oldX=p.x,oldZ=p.z,oldVx=p.vx,oldVz=p.vz;
+    const speed=abs(p.speed),wear=p.damage,drive=p.disabled?0:dir;
+    const bridge=city.crossing(p.x,p.z,13);
+    const road=city.real?city.closest(p.x,p.z,true):null;
+    const offRoad=city.real?(!road||road.d>road.r.width*.5+.4):!bridge&&!city.highway(p.x,p.z,p.y)&&rampHeight(p.x,p.z)===null&&city.ground(p.x,p.z,p.y)-upland(p.x,p.z)>.1;
+    // Bits from low to high are front left, front right, rear left, rear right.
+    const mask=p.flatTires?p.tireMask||15:0;
+    const fl=mask&1,fr=(mask>>1)&1,rl=(mask>>2)&1,rr=(mask>>3)&1;
+    const flats=fl+fr+rl+rr;
+    const grip=(p.weather==='Rain'?.83:1)*(p.sport?1.18:1)*(1-.155*flats)*(offRoad?.68:1)*(1-.23*wear);
+    const drift=brake&&abs(turn)>.13&&speed>3;
+    const reversing=drive*p.speed<-.1;
+    if(reversing&&speed>.45)reverseDelay=.115;
+    else reverseDelay=max(0,reverseDelay-dt);
+    p.braking=!!(brake||reversing||reverseDelay>0||p.disabled);
+    // Increase lateral force with speed so a fast turn grips instead of sliding.
+    const mph=speed/MPH_TO_MPS;
+    const agility=drift?0:limit((60-mph)/30,0,1);
+    const fast=drift?0:limit((mph-30)/120,0,1);
+    const cornering=fast*(2-fast);
+    // Give small stick movements more travel. Ramp keyboard inputs progressively
+    // and unwind quickly on release so tapping a key does not keep turning.
+    const high=speed*speed/(speed*speed+18*18);
+    const input=turn*(.68+.32*turn*turn);
+    const pull=((fr-fl)*.105+(rr-rl)*.036)*min(1,speed/9);
+    const targetSteer=limit(input*(1-.16*(fl+fr))+pull,-1,1);
+    const unwind=abs(targetSteer)<abs(p.steer)||targetSteer*p.steer<0;
+    const response=fl+fr?5:unwind?13:drift?11:8.4-3.6*high;
+    p.steer=damp(p.steer,targetSteer,response,dt);
+    const model=garageCars[p.carStyle||0];
+    const heavy=p.workRig==='bus'?.45:p.workRig==='tow'?.53:p.workRig?.62:1;
+    const lateralLimit=drift?32*model.grip:(18+6*agility+46*cornering)*model.grip;
+    const lock=min(speed*(.195+.08*agility),1.65+.49*agility,lateralLimit/(speed+1))*Math.sqrt(heavy);
+    yawRate=damp(yawRate,p.steer*sign(p.speed)*lock*(drift?1.18:1-.18*high),unwind?15:11,dt);
+    p.yaw+=(yawRate+spin)*dt;spin*=exp(-2.8*dt);
+    const s=sin(p.yaw),c=cos(p.yaw);
+    let forward=p.vx*s-p.vz*c,side=p.vx*c+p.vz*s;
+    const engine=(1-.13*flats)*(1-.63*wear**1.6)*(offRoad?.74:1);
+    // Reset torque under braking and at direction changes. Ease into boost
+    // instead of switching power and the speed governor in a single frame.
+    if(p.braking||drive*pedal<0)pedal=0;
+    pedal=damp(pedal,p.braking?0:drive,abs(drive)>abs(pedal)?6.6:18,dt);
+    boostLevel=damp(boostLevel,boost&&drive>0&&!p.braking?1:0,7,dt);
+    const maxMph=vehicleLimits.car[0]+(vehicleLimits.car[1]-vehicleLimits.car[0])*boostLevel;
+    const top=(flats?max(.32,.8-.12*flats):1)*(drive<0?14:maxMph*MPH_TO_MPS*heavy)*(1-.5*wear**1.7);
+    const slopeForce=9.81*sin(p.tilt);
+    if(!drive&&abs(forward)<.15&&abs(slopeForce)<3)forward=0;
+    else forward-=slopeForce*dt;
+    if(p.braking){
+      const braking=(p.disabled?7:drift?8.7:brake?23:20)*Math.sqrt(model.grip);
+      forward=slow(forward,braking*grip*dt);
+    }else if(drive){
+      const power=(p.turbo?1.25:1)*(drive<0?8:12.4+5.2*boostLevel)*engine*heavy*model.power;
+      const ratio=abs(forward)/top;
+      if(ratio<1)forward=limit(forward+pedal*power*(1-.82*ratio**2)*dt,-top,top);
+      else forward=slow(forward,min(abs(forward)-top,dt*6.8));
+    }else forward=slow(forward,(1.85+speed*.13+speed*speed*.0015)*dt);
+    // A finite lateral tyre force makes inertia visible through turns. Locking
+    // the rear tyres lowers available grip and releases it smoothly on exit.
+    if(flats)forward=slow(forward,flats*(.25+speed*.032)*dt);
+    const maxGrip=(drift?5.2:brake?13.5:(26+50*cornering)*model.grip)*grip*(1-.14*(rl+rr));
+    side=slow(side,min(abs(side)*(1-exp(-(drift?2.8:14+18*cornering)*dt)),maxGrip*dt));
+    if(abs(side)<.008)side=0;
+    p.slip=damp(p.slip,limit((abs(side)-.7)/6+(brake?speed*.013:0),0,1),12,dt);
+    p.vx=s*forward+c*side;p.vz=-c*forward+s*side;
+    p.x+=p.vx*dt;p.z+=p.vz*dt;
+    for(const ob of nearby(p.x,p.z))carContact(ob,false);
+    for(const ob of life.nearby||empty)carContact(ob,true);
+    const exit=city.highway(oldX,oldZ,p.y);
+    const gapExit=exit?.gap&&!city.highway(p.x,p.z,p.y);
+    if(!gapExit&&!allowed(p.x,p.z,0)){
+      // Shorelines and bridge guardrails are map constraints, not building
+      // boxes. Resolve them independently so grazing a rail never sticks.
+      const dx=p.x-oldX,dz=p.z-oldZ;
+      if(dx&&!allowed(p.x,oldZ,0)){p.x=oldX;impulse(-sign(dx),0);}
+      if(dz&&!allowed(p.x,p.z,0)){p.z=oldZ;impulse(0,-sign(dz));}
+      if(!allowed(p.x,p.z,0)){p.x=oldX;p.z=oldZ;}
+    }
+    p.speed=p.vx*s-p.vz*c;
+    if((!drive||p.braking)&&hypot(p.vx,p.vz)<.015)p.speed=p.vx=p.vz=0;
+    const ax=(p.vx-oldVx)/dt,az=(p.vz-oldVz)/dt;
+    p.accel=damp(p.accel,limit(ax*s-az*c,-55,40),13,dt);
+    p.lateral=damp(p.lateral,limit(ax*c+az*s,-48,48),10,dt);
+    for(const [x,z,d=1,slope=.31] of (city.real?empty:jumps)){
+      const u=(p.x-x)*d;
+      if(abs(p.z-z)>3||u<0||(oldX-x)*d>12||p.vx*d<=0)continue;
+      const base=upland(p.x,p.z);
+      if(p.y>base+4.5||p.y<base-.5)continue;
+      p.y=base+.04+slope*min(12,u);
+      p.tilt=Math.atan(slope);
+      if(u>=12){
+        p.grounded=false;p.vy=slope*d*p.vx;
+        jumpFlight={x:p.x,z:p.z,seconds:0};
+      }
+      return;
+    }
+    const below=city.ground(p.x,p.z,p.y);
+    if(gapExit||p.y-below>1.1){
+      p.grounded=false;
+      if(gapExit)jumpFlight={x:p.x,z:p.z,seconds:0};
+      p.vy=gapExit?max(2,abs(p.speed)*.16):max(0,p.vy);
+      return;
+    }
+    wheels(dt);
+  }
+
+  // A low skid can settle on a roof while the wider rotor disk clears it.
+  // Test the spinning disk, fuselage and tail at their own heights.
+  function blocked(x,z,y,s,c){
+    const list=nearby(x,z);
+    for(const ob of list){
+      if(ob.rail)continue;
+      const base=ob.base??-5;
+      if(y>=ob.h-.001||y+3.79<base)continue;
+      const dx=x-ob.x,dz=z-ob.z,w=ob.w,d=ob.d;
+      if(abs(dx)>w+8.2||abs(dz)>d+8.2)continue;
+      if(y+3.38<ob.h&&y+3.79>base&&max(0,abs(dx)-w)**2+max(0,abs(dz)-d)**2<5.86**2)return true;
+      if(y+2.95>base&&(
+        max(0,abs(dx+1.38*s)-w)**2+max(0,abs(dz-1.38*c)-d)**2<1.37**2||
+        max(0,abs(dx-1.05*s)-w)**2+max(0,abs(dz+1.05*c)-d)**2<1.37**2))return true;
+      if(y+1.36<ob.h&&y+3.53>base&&abs(dx-7.05*s)<w+.87&&abs(dz+7.05*c)<d+.87)return true;
+    }
+    for(const b of city.bridges||empty){
+      const dz=abs(z-b.z);
+      if(x<b.x1-5.86||x>b.x2+5.86||dz>19.1)continue;
+      const h=b.heightAt(x);
+      if((dz<15.45&&y<h-.12&&y+2.85>h-1.5)||(y+3.38<h&&y+3.79>h-1.5))return true;
+    }
+    return false;
+  }
+  function crash(water=false,contact=null){
+    if(p.crashed)return;
+    const {x,y,z,vx,vy,vz}=p;
+    if(!water&&p.mode===2){
+      let best=contact?0:8,wall=contact;
+      for(const ob of nearby(x,z)){
+        if(!buildings.has(ob)||y>=ob.h)continue;
+        const distance=hypot(max(0,abs(x-ob.x)-ob.w),max(0,abs(z-ob.z)-ob.d));
+        if(distance<best){best=distance;wall=ob}
+      }
+      if(wall)callbacks.building?.(wall,hypot(vx,vy,vz));
+    }
+    p.crashed=true;p.grounded=false;p.speed=p.vx=p.vy=p.vz=p.throttle=0;
+    callbacks.crash?.({x,y,z,vx,vy,vz,water});
+  }
+  const jetSamples=[[0,18],[0,14],[0,10],[0,6],[0,-7],[0,-11],[0,-15],[0,-18]];
+  for(const side of [-1,1])for(let n=4;n<=16;n+=4)jetSamples.push([side*n,2-n*.36]);
+  function airplane(dt,dir,turn,boost,lift){
+    const {fighter,speeds}=planeTypes[p.jetSize];
+    p.afterburner=!!(fighter&&boost&&dir>0);
+    const acceleration=dir>0?(fighter?fighter.accel*(boost?1.37:1):10):dir<0?(fighter?-57:-15):p.grounded?-3:-.4;
+    p.speed=limit(p.speed+acceleration*dt,0,speeds[+boost]*MPH_TO_MPS);
+    if(p.grounded&&p.speed>=32&&lift>0)p.grounded=false;
+    // Short pulls climb normally. Sustained back pressure rotates the velocity
+    // with the aircraft. Releasing eases back to the nearest upright attitude.
+    const pulling=!p.grounded&&lift>.55&&p.speed>=36&&!barrel;
+    pullTime=pulling?pullTime+dt:0;
+    const full=2*Math.PI;
+    let angle=p.loopPitch;
+    // Fix the radius at entry. Accelerating on the downward arc should
+    // bring the aircraft back to its entry height, not below the runway.
+    if(!angle&&pullTime>1.3&&p.clearance>20){
+      planeRadius=p.speed/(fighter?.loop??(1.46-.11*p.jetSize));
+      angle=max(.001,Math.atan2(p.vy,p.speed));
+    }
+    if(angle){
+      const delta=max(32,p.speed)*dt/planeRadius;
+      angle+=pulling||angle>=Math.PI?delta:-delta;
+      if(angle<=0||angle>=full){angle=0;pullTime=0;p.vy=p.tilt=0}
+    }
+    p.loopPitch=angle;
+    p.steer=damp(p.steer,angle||barrel?0:turn,fighter?8.5:4,dt);
+    p.yaw+=p.steer*(p.grounded?.62:(fighter?.turn??.47))*min(1,p.speed/8)*dt;
+    const s=sin(p.yaw),c=cos(p.yaw);
+    let forward=p.speed,side=0;
+    if(angle){
+      forward=p.speed*cos(angle);
+      p.vy=p.speed*sin(angle);
+      p.tilt=angle;
+    }else{
+      const climb=p.speed<28?-(28-p.speed)*.65:lift*min(fighter?.climb??29,p.speed*(fighter?.78:.42));
+      p.vy=p.grounded?0:damp(p.vy,climb,fighter?5.6:2.8,dt);
+      if(p.y>=735&&p.vy>0)p.vy=0;
+      p.tilt=damp(p.tilt>Math.PI?p.tilt-full:p.tilt,Math.atan2(p.vy,max(p.speed,25)),fighter?8:4,dt);
+    }
+    if(barrel){
+      const duration=fighter?.roll??2.1,u=min(1,(barrel.time+=dt)/duration),a=full*u*u*(3-2*u);
+      const rate=full*6*u*(1-u)/duration,r=fighter?6:7+4*p.jetSize;
+      side=barrel.side*r*cos(a)*rate;
+      p.vy=r*sin(a)*rate;
+      p.roll=barrel.bank*(1-u)-barrel.side*a;
+      if(u===1){barrel=null;p.roll=0}
+    }else p.roll=damp(p.roll,p.grounded?0:-p.steer*(fighter?1.07:.64),fighter?7:3,dt);
+    p.vx=s*forward+c*side;p.vz=-c*forward+s*side;
+    p.x=limit(p.x+p.vx*dt,city.real?-5800:-6800,city.real?5700:10800);
+    p.z=limit(p.z+p.vz*dt,city.real?-13000:-11720,city.real?13400:6530);
+    p.y+=p.vy*dt;
+    const floor=city.ground(p.x,p.z,p.y);
+    if(p.jetSize){
+      const scale=fighter?.44:p.jetSize===2?1.6:1;
+      for(const [right,forward] of jetSamples){
+        const along=forward*cos(p.tilt),lateral=right*cos(p.roll);
+        const x=p.x+(c*lateral+s*along)*scale,z=p.z+(s*lateral-c*along)*scale;
+        const y=p.y+(2+forward*sin(p.tilt)+right*sin(p.roll))*scale;
+        for(const ob of nearby(x,z)){
+          if(!buildings.has(ob)||ob.h<=y||ob.h<=city.ground(x,z)+.2)continue;
+          if(abs(x-ob.x)<ob.w+2*scale&&abs(z-ob.z)<ob.d+2*scale)return crash(false,ob);
+        }
+      }
+    }
+    if(city.obstacle(p.x,p.z,6)>p.y+.3||blocked(p.x,p.z,p.y,s,c))return crash();
+    if(p.y<=floor+.001&&p.vy<=0){
+      if(floor<0||p.vy< -7||(!p.grounded&&!airfield(p.x,p.z)))return crash(floor<0);
+      p.y=floor;p.vy=0;p.grounded=true;
+    }else p.grounded=false;
+    p.clearance=max(0,p.y-floor);
+  }
+  function fly(dt,dir,turn,boost,lift){
+    const oldYaw=p.yaw,oldVx=p.vx,oldVz=p.vz;
+    const held=p.grounded&&lift<=0;
+    p.steer=damp(p.steer,turn,6.4,dt);
+    yawRate=damp(yawRate,held?0:p.steer*1.14,8,dt);
+    p.yaw+=yawRate*dt;
+    let s=sin(p.yaw),c=cos(p.yaw);
+    const nearGround=limit(1-p.clearance/28,0,1);
+    // Low-speed assistance gives street-level control. Boost leaves enough
+    // momentum to fly fast passes and deliberately overrides the landing flare.
+    const target=held?0:dir*(dir<0?26:vehicleLimits.heli[+boost]*MPH_TO_MPS)*(boost?1:1-.61*nearGround);
+    const response=dir?1.03+nearGround*.69:1.55+nearGround*1.57;
+    const ax=target*s-p.vx,az=-target*c-p.vz;
+    const gain=min(1-exp(-response*dt),dt*(boost?42:32)/max(.001,hypot(ax,az)));
+    p.vx+=ax*gain;p.vz+=az*gain;
+    if(hypot(p.vx,p.vz)<.013)p.vx=p.vz=0;
+    let x=limit(p.x+p.vx*dt,city.real?-5800:-6800,city.real?5700:10800),z=limit(p.z+p.vz*dt,city.real?-13000:-11720,city.real?13400:6530);
+    if(x===p.x&&p.vx)p.vx=0;
+    if(z===p.z&&p.vz)p.vz=0;
+    if((x!==p.x||z!==p.z||p.yaw!==oldYaw)&&blocked(x,z,p.y,s,c)){
+      if(hypot(p.vx,p.vz)>5.8)return crash();
+      if(blocked(p.x,p.z,p.y,s,c)){
+        p.yaw=oldYaw;yawRate=0;s=sin(p.yaw);c=cos(p.yaw);
+      }
+      if(blocked(x,p.z,p.y,s,c)){x=p.x;p.vx=0;}
+      if(blocked(x,z,p.y,s,c)){z=p.z;p.vz=0;}
+    }
+    p.x=x;p.z=z;
+    const surface=terrain(x,z,p.y),agl=max(0,p.y-surface.h);
+    const speed=hypot(p.vx,p.vz);
+    const rate=lift>=0?(boost?68:38):(boost?67:min(34,1.2+.58*agl));
+    p.vy=damp(p.vy,lift*rate,lift&&boost?3.7:6.6,dt);
+    if(abs(p.vy)<.013)p.vy=0;
+    const y=p.y+p.vy*dt;
+    if(y<=surface.h+.0001&&lift<=0){
+      p.y=surface.h;p.clearance=0;
+      if(surface.water||p.vy< -5.7||speed>10.5||surface.h-y>.5)return crash(surface.water);
+      p.grounded=true;p.vy=0;p.vx=p.vz=0;
+    }else if(y>735){
+      p.y=735;p.vy=0;p.grounded=false;
+    }else if(y!==p.y&&blocked(x,z,y,s,c)){
+      if(abs(p.vy)>4.8||speed>5.8)return crash();
+      p.vy=0;
+    }else{
+      p.y=y;p.grounded=false;
+    }
+    p.clearance=max(0,p.y-surface.h);
+    p.speed=p.vx*s-p.vz*c;
+    const dx=(p.vx-oldVx)/dt,dz=(p.vz-oldVz)/dt;
+    p.accel=damp(p.accel,limit(dx*s-dz*c,-45,45),8,dt);
+    p.lateral=damp(p.lateral,limit(dx*c+dz*s,-45,45),8,dt);
+    const bank=-yawRate*.142-p.lateral*.0056;
+    const pitch=-p.speed*.0022-p.accel*.0038;
+    const blend=limit(p.clearance*.84,0,1);
+    p.roll=damp(p.roll,limit(bank,-.38,.38)*blend,4.8,dt);
+    p.tilt=damp(p.tilt,limit(pitch,-.29,.23)*blend,4.7,dt);
+  }
+
+  function step(dt,input={}){
+    if(mode!==p.mode)reset();
+    if(p.crashed||dt<=0)return;
+    const {dir=0,turn=0,boost=false,brake=false,lift=0,jump=false}=input;
+    hitDelay=max(0,hitDelay-dt);
+    if(mode===2&&p.plane)airplane(dt,dir,turn,boost,lift);else if(loop)flyLoop(dt);else if(mode===2)fly(dt,dir,turn,boost,lift);
+    else if(mode===1)car(dt,dir,turn,boost,brake);
+    else {
+      const falling=!p.grounded&&p.vy< -2;
+      walk(dt,dir,turn,boost,jump,input.strafe);
+      p.landing=falling&&p.grounded?.2:max(0,(p.landing||0)-dt);
+      p.sideSpeed=p.vx*cos(p.yaw)+p.vz*sin(p.yaw);
+      if(abs(p.sideSpeed)>.01)p.speed=hypot(p.vx,p.vz)*(p.speed<-.1&&dir<0?-1:1);
+    }
+    if(mode===2&&!p.crashed&&city.flights?.contact(p,input.frameFraction??1))crash();
+    p.throttle=p.crashed||p.disabled||p.braking?0:abs(mode===1?pedal:dir);
+  }
+  reset();
+  return {nearby,step,reset,startLoop};
+}
