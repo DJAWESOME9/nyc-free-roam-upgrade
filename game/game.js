@@ -313,7 +313,7 @@ function boot(){
   }
  }
  function selectCar(index){
-  parkedCar=transfer=null;
+  parkedCar=transfer=null;p.stolen=null;
   models[1].visible=false;
   if(!cars[index]){cars[index]=createCar(index);scene.add(cars[index])}
   models[1]=cars[index];models[1].userData.paint(world.data.colors[index]);
@@ -325,13 +325,56 @@ function boot(){
   Object.assign(p,{mode:1,x:v.x,z:v.z+54.5,yaw:PI/2,view:PI/2,orbit:0,pitch:0,close:false,zoom:1});
   restart();notifyPlayer(garageCars[index].name+' • Ready to drive');
  }
+ // Carjacking: pull the driver out of whatever just stopped next to you.
+ let runner=null;
+ function jackable(){
+  if(p.mode!==0||p.towing||transfer||world.job||world.room||!p.grounded)return null;
+  let best=null,near=3.7;
+  for(const a of life.nearby){
+   if(!a.car||Math.abs((a.y||0)-p.y)>1.4||Math.abs(a.car.speed)>9)continue;
+   const d=Math.hypot(a.x-p.x,a.z-p.z);
+   if(d<near){near=d;best=a}
+  }
+  return best;
+ }
+ function jack(){
+  const a=jackable();if(!a)return;
+  const {car,x,z,yaw}=a,old=parkedCar,was=p.carStyle||0,c=Math.cos(yaw),s=Math.sin(yaw);
+  // Keep the body you saw: SUVs stay SUVs, sedans and taxis become the sedan.
+  // The garage choice is not saved over, so your own car is still yours.
+  selectCar(car.kind===2?2:5);
+  car.returnAt=Infinity;car.speed=0;
+  life.nearby.splice(life.nearby.indexOf(a),1);
+  parkedCar=p.parkedVehicle={x,y:city.ground(x,z,p.y),z,yaw,damage:0,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
+  models[1].position.set(x,parkedCar.y,z);models[1].rotation.set(0,-yaw,0);models[1].visible=true;
+  models[1].userData.paint(car.col?.getHex?.()??car.col);
+  switchSeat(true);
+  if(!transfer){selectCar(was);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;car.returnAt=0;return}
+  // The driver bails out the other side and runs for it.
+  if(runner)scene.remove(runner.o);
+  const side=-transfer.side,o=createWalker(Math.floor(Math.random()*5),Math.floor(Math.random()*3));
+  o.position.set(x+side*1.9*c,parkedCar.y,z+side*1.9*s);scene.add(o);
+  runner={o,dx:side*c,dz:side*s,time:0};
+  o.rotation.y=-Math.atan2(runner.dx,-runner.dz);
+  p.stolen=car.kind;
+  notifyPlayer('Car jacked');
+  pursuit.trigger(1);
+ }
+ function run(dt){
+  if(!runner)return;
+  const {o,dx,dz}=runner;runner.time+=dt;
+  o.position.x+=dx*dt*4.6;o.position.z+=dz*dt*4.6;o.userData.update(runner.time,dt,4.6);
+  if(runner.time>5){scene.remove(o);runner=null}
+ }
  function action(){
   if(p.paused||p.crashed||p.ride||!p.health)return;
-  if(p.towing||world.onHeist||transfer)return;
+  if(p.towing||transfer)return;
+  if(world.onHeist)return nearCar()?['Get in',()=>switchSeat(true),controls.name('KeyE')]:jackable()?['Jack car',jack,controls.name('KeyE')]:undefined;
   if(p.lifeMode&&p.mode===1&&world.needsRepair()&&world.atShop()&&!p.windowAim)
    return [world.serviceHint(),world.repair,controls.name('KeyR')];
   if(!world.job&&nearAircraft()&&(!nearCar()||Math.hypot(p.x-p.parkedAircraft.x,p.z-p.parkedAircraft.z)<Math.hypot(p.x-parkedCar.x,p.z-parkedCar.z)))return ['Enter '+p.parkedAircraft.name,boardAircraft,controls.name('KeyE')];
   if(!world.job&&nearCar())return ['Enter car',()=>switchSeat(true),controls.name('KeyE')];
+  if(jackable())return ['Jack car',jack,controls.name('KeyE')];
   if(p.destination?.shiftName||world.job?.bay){
    const work=world.nearby();
    if(work)return work;
@@ -772,6 +815,13 @@ function boot(){
  $('condition').onclick=()=>{if(!p.paused)world.repair()};
  const world=freeLife({hurt,p,city,scene,camera,renderer,life,fx,sound,models,pursuit,ui,doors,rail,clock:cityClock,notify:notifyPlayer,clear,rideButton,mode,takeoff,keys,down,nearby:physics.nearby,restart,recover,setTime,repairs,
   currentAirport,applyMode,
+  // The getaway driver leaves your car running at the nearest curb.
+  getaway(){
+   const r=city.nearest(p.x,p.z,p.yaw),old=parkedCar||{};
+   parkedCar=p.parkedVehicle={x:r.x,y:city.ground(r.x,r.z,p.y),z:r.z,yaw:r.yaw,damage:old.damage||0,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
+   models[1].position.set(parkedCar.x,parkedCar.y,parkedCar.z);models[1].rotation.set(0,-r.yaw,0);models[1].visible=true;
+   return parkedCar;
+  },
   drink(){drinks=Math.min(5,drinks+1);soberAt=t+35},
   arrive(a){
    if(p.plane)aircraft(null);
@@ -1107,7 +1157,7 @@ function boot(){
   sonic.update(p,models[p.mode],t);
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
-  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t);positionCamera();weather(dt,p,display.quality);
+  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t);positionCamera();weather(dt,p,display.quality);
   // A fixed pedestrian near plane loses centimetre-scale road layers at altitude.
   // Keep the nearest part of the aircraft in view when zoomed or pushed by walls.
   const near=p.mode===2&&!p.crashed?clamp(Math.min(p.clearance*.012,camera.position.distanceTo(p)*.26),.19,6):.19;

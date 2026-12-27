@@ -703,6 +703,7 @@ function freeLife(ctx){
  }
  const heists=heistSystem({p,doors,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
+  getaway(){const car=ctx.getaway();findCar(car);return car},
   caught(level){
    // The clerk and arriving officers have already witnessed this incident.
    p.wanted=Math.max(p.wanted||0,level);surrender();
@@ -1078,6 +1079,7 @@ function freeLife(ctx){
   }
   if(!inside)return false;
   projectiles(dt,t);
+  heists.tick();
   if(heists.indoors){
    room.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),heists.weapon,models[0],p.crouch);
    dragX=dragY=0;heists.updateRoom(dt);return true;
@@ -1677,7 +1679,7 @@ function freeLife(ctx){
  }
  function update(dt,t){
   if(menu==='Repair shop'&&(!p.health||p.crashed||p.mode!==1))close();
-  roadside.update(dt);rememberCar();heists.street();
+  roadside.update(dt);rememberCar();heists.street(dt);
   rail?.ambient(t,p);
   const arrival=portals.update(p,dt,ctx.nearby);
   if(arrival){enter(arrival.a,0,arrival);return}
