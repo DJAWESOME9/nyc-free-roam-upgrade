@@ -33,10 +33,11 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 - Building styles (`game/styles.js`): Manhattan lots get cornices, mansards, art deco crowns, slant roofs, spires, billboards, roof gardens and a wider palette, all from the lot hash (the layout seed is untouched). Venue rooms have per-address colours and ceiling fittings (`roomLooks` in `game/rooms.js`) and taller, open-plan walk-in floors.
 
 - Money animation (`walletTick`/`fly` in `game/heists.js`): gains pop mid-screen and fly into the total, losses peel off it, the total counts up or down. It shows indoors while animating.
+- Regional-map tunnels (`buildTunnel` in `game/city.js`, surface codes -101 to -103 in the city shader): textured road, tile and concrete, open ramps with parapets and a portal. Regional street traffic stops short of the mouths (`clearOfTunnels` in `game/ground.js`). The Manhattan map has no drivable tunnels.
 
 ## Working on next
 
-In progress: regional-map tunnels (textures in `game/city.js` and `game/architecture.js`, cars clipping at the mouths).
+More GTA-style content.
 
 More GTA-style content. Next candidate: a story job chain that ties the contacts (Vince, Dez, Rosa) together.
 

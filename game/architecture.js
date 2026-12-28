@@ -267,7 +267,7 @@ function cityMaterial(atmos){
    float k=floor(S+.5);float lit=max(dot(N,sunLight),0.);float shade=shadow();
    float portalEnd=W.z<0.?-924.:-770.;
    bool tunnelStrip=abs(W.z+612.)<9.98||abs(W.z-408.)<9.98;
-   if(tunnelStrip&&W.x> -1848.&&W.x<portalEnd&&W.y<1.5&&W.y> -7.&&k!= -8.&&k!= -6.)discard;
+   if(tunnelStrip&&W.x> -1848.&&W.x<portalEnd&&W.y<1.5&&W.y> -7.&&k!= -8.&&k!= -6.&&k> -100.)discard;
    float glass=0.;float glow=0.;float room=0.;
    if(k>=0.&&k<16.){
     vec4 facade=atlas(facades,k,UV);
@@ -446,7 +446,7 @@ function cityMaterial(atmos){
    vec3 sunlit=vec3(1.19,1.025,.84)*lit*shade;
    vec3 amb=mix(vec3(.67,.748,.862)+N.y*.085,vec3(.153,.186,.274)+N.y*.043,nightT);
    vec3 c=base*(amb+.61*sunlit);
-   if(N.y>.8&&k<0.&&k!=-6.&&k!=-8.&&k!=-52.){
+   if(N.y>.8&&k<0.&&k!=-6.&&k!=-8.&&k!=-52.&&k>-100.){
      float floorY=hasGroundMap==1.&&W.x< -1829.?92.*clamp((-2244.-W.z)/816.,0.,1.):0.;
      if(W.y-floorY<.55){
       bool grid=hasGroundMap>1.5;
@@ -502,6 +502,37 @@ function cityMaterial(atmos){
    if(k<=-70.&&k>=-85.){
     vec3 signColor=atlas(blades,-70.-k,UV).rgb;
     c=signColor*(.87+.34*nightT)+nightT*pow(signColor,vec3(3.))*.72;
+   }
+   if(k<-100.){
+     // Tunnels: grained asphalt, glazed tile and panelled concrete under their own lamps.
+     float across=W.z-(W.z<0.?-612.:408.);
+     float fine=texture2D(noiseTex,W.xz*.17+W.y*.11).r,broad=texture2D(noiseTex,W.xz*.013+W.y*.02).g;
+     vec3 m=COL;
+     if(k==-101.){
+       float tread=1.-smoothstep(.1,.5,abs(abs(abs(across)-3.)-.82));
+       float aa=max(.02,fwidth(across));
+       m*=.78+.3*fine+.25*(broad-.5)-.14*tread;
+       m=mix(m,vec3(.95,.70,.22),1.-smoothstep(.07-aa,.07+aa,abs(abs(across)-.18)));
+       m=mix(m,vec3(.9,.9,.84),1.-smoothstep(.08-aa,.08+aa,abs(abs(across)-6.)));
+       m=mix(m,vec3(.55,.55,.52),smoothstep(8.6,8.7,abs(across)));
+       m*=1.-.2*step(.93,fract(W.x/12.))*step(8.7,abs(across));
+     }else if(k==-102.){
+       vec2 uv=vec2(W.x/.62+.5*floor(UV.y/.31),UV.y/.31);
+       vec2 g=abs(fract(uv)-.5),aa=max(vec2(.02),fwidth(uv));
+       float grout=max(smoothstep(.47-aa.x,.47+aa.x,g.x),smoothstep(.44-aa.y,.44+aa.y,g.y))*(1.-smoothstep(35.,110.,dist));
+       m*=(.86+.2*texture2D(noiseTex,(floor(uv)+.5)/256.).r)*(1.-.3*grout);
+       m=mix(m,vec3(.13,.34,.30),step(2.5,UV.y)*(1.-step(3.1,UV.y)));
+       m=mix(m,vec3(.33,.34,.34)*(.8+.4*fine),1.-step(.93,UV.y));
+       m*=1.-.28*(1.-smoothstep(.9,2.6,UV.y))*(.5+broad);
+     }else{
+       float joint=max(step(.985,fract(W.x/4.5)),step(.985,fract(UV.y/3.4)));
+       m*=(.76+.3*fine+.4*(broad-.5))*(1.-.35*joint);
+     }
+     float lamp=1.-abs(fract(UV.x)-.5)*2.;
+     vec3 lamps=m*(vec3(.62,.63,.66)+vec3(.62,.50,.30)*lamp*lamp);
+     // Daylight at the open ramps gives way to the lamps underground.
+     vec3 sky=m*(amb+.61*sunlit);
+     c=mix(sky,lamps,max(nightT*.6,smoothstep(1.,7.5,-W.y)));
    }
    if(k==-6.)c=COL;
    // Landmark floodlights, luminous crown windows and brushed steel.
