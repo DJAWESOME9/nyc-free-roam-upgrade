@@ -232,6 +232,12 @@ function cityMaterial(atmos){
    furnished=activeWalls[int(mod(slot,4.))];
   }
   gl_Position=projectionMatrix*viewMatrix*vec4(W,1.);
+  // Ground layers sit centimetres apart, which the depth buffer cannot
+  // separate from the air. Keep them in order by surface kind.
+  if(N.y>.9&&S<0.){
+   float rank=S==-5.?1.:S==-61.?2.:S==-1.?3.:0.;
+   gl_Position.z-=rank*6e-7*gl_Position.w;
+  }
  }`,
  fragmentShader:`
  varying float furnished;varying vec3 W;varying vec2 UV;varying vec3 COL;varying vec3 N;varying float S;varying vec3 SH;
@@ -309,6 +315,8 @@ function cityMaterial(atmos){
      // Retain the fascia, masonry and arched transoms. Glass draws in
      // the transparent pass after all shelving and street geometry.
      float u=fract(UV.x);
+     // The doorway runs all the way down to the pavement.
+     if(k<32.?abs(u-.577)<.062&&UV.y<.06:abs(u-.5)<.064&&UV.y<.55)discard;
      if(k<32.){
       if(UV.y>.052&&UV.y<.669&&u>.036&&u<.964)discard;
      }else{

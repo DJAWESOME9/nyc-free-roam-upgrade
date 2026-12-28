@@ -642,3 +642,6 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 #tutorialObjective strong,#tutorialObjective span{display:block}
 #tutorialObjective strong{color:var(--gold);font-size:13px;margin-bottom:3px}
 #tutorialObjective span{font-size:14px}
+
+/* The dialog title takes focus for screen readers; it needs no box. */
+#panelTitle:focus{outline:none}
