@@ -197,7 +197,7 @@ function freeLife(ctx){
  }
  // A work vehicle has its own short-lived record. Personal vehicles use the Life save.
  function rememberCar(car=p){
-  if(!p.lifeMode||car===p&&p.mode!==1||p.changingSeat)return;
+  if(!p.lifeMode||p.stolen!=null||car===p&&p.mode!==1||p.changingSeat)return;
   const old=job?.bay?job.condition:data.conditions[p.carStyle||0];
   const damage=car.disabled?1:clamp(car.damage||0,0,1),flatTires=!!car.flatTires;
   const tireMask=flatTires?car.tireMask||15:0;

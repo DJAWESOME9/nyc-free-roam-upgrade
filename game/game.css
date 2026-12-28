@@ -612,4 +612,9 @@ body.onCall button:not(#roadside button){pointer-events:none!important}
 #heistGoal em{font-style:normal;font-weight:900;font-size:11px;letter-spacing:1.3px;color:#ffc355}
 #heistGoal button{justify-self:start;min-height:32px;padding:4px 14px;border-radius:8px;background:#ffc355;color:#132235;font-weight:850}
 body:has(#shade:not([hidden])) #heistGoal{display:none}
-@media(max-width:650px),(max-height:500px){#heistGoal{top:190px;left:10px;width:190px;font-size:12px;padding:8px 10px}}
+@media(max-width:650px){#heistGoal{top:345px;left:10px;width:190px;font-size:12px;padding:8px 10px}}
+/* Sideways phones: the minimap owns the left edge, so the objective moves right. */
+@media(max-height:500px){#heistGoal{top:62px;left:auto;right:10px;width:200px;font-size:12px;padding:8px 10px}}
+/* Keep crew lines clear of the thumb buttons and the sideways-phone objective. */
+@media(max-width:650px){#heistRadio{top:auto;bottom:calc(235px + env(safe-area-inset-bottom))}}
+@media(max-height:500px){#heistRadio{top:auto;bottom:74px;font-size:13px;max-width:min(420px,60vw)}}

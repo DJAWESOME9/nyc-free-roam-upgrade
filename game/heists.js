@@ -293,7 +293,7 @@ function heistSystem(api){
   put(goal.children[1],!right||p.mode!==1?'Jack '+(b.suv?'an SUV':'a sedan or taxi')+' and take it to '+b.to.name+'.':near>30?'Deliver to '+b.to.name+' · '+gpsDistance(near)+(p.wanted?' · Lose the police first':''):p.wanted?'Lose the police first':'Stop the car to hand it over.');
   if(!right||p.mode!==1||near>30||p.wanted||Math.abs(p.speed)>2)return;
   const cut=Math.round(b.pay*Math.min(1,p.damage||0)),net=b.pay-cut;
-  boost=null;p.stolen=null;api.clearGPS();earn(net,'Car order · '+b.to.name);
+  boost=null;p.stolen=-1;api.clearGPS();earn(net,'Car order · '+b.to.name);
   const d=api.data;d.orders=(d.orders||0)+1;save();
   result(true,'ORDER PASSED',b.to.name+' · '+(cut?'A few scratches':'Not a mark on it'),[['Price',money(b.pay)],['Damage',(cut?'−':'')+money(cut)]],'Your take '+money(net));
  }
