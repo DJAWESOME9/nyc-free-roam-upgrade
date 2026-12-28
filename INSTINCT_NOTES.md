@@ -34,6 +34,7 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Money animation (`walletTick`/`fly` in `game/heists.js`): gains pop mid-screen and fly into the total, losses peel off it, the total counts up or down. It shows indoors while animating.
 - Regional-map tunnels (`buildTunnel` in `game/city.js`, surface codes -101 to -103 in the city shader): textured road, tile and concrete, open ramps with parapets and a portal. Regional street traffic stops short of the mouths (`clearOfTunnels` in `game/ground.js`). The Manhattan map has no drivable tunnels.
+- Arrest freeze fix: `liftButtons` in `game/living.js` read the room after custody ended and threw, which stopped the frame loop. `frame` in `game/game.js` now books the next frame first.
 
 ## Working on next
 
