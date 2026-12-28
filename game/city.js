@@ -7,6 +7,37 @@ function upland(x,z){
 }
 function tunnelAt(x,z){if(realNY)return null;return hudsonTunnels.find(t=>x>=t.west&&x<=t.east&&Math.abs(z-t.z)<10)}
 function tunnelFloor(t,x){return -Math.min(24,(x-t.west)*.19,(t.east-x)*.19)}
+// Open ramps with parapets lead to a portal, so nothing covered stands above
+// the streets that cross at either mouth. Surface codes pick the materials.
+function buildTunnel(M,t){
+ const count=Math.ceil((t.east-t.west)/18),road=-101,wallTile=-102,concrete=-103;
+ const at=i=>t.west+(t.east-t.west)*i/count;
+ const covered=i=>i>=0&&i<count&&Math.max(tunnelFloor(t,at(i)),tunnelFloor(t,at(i+1)))<=-9;
+ for(let i=0;i<count;i++){
+  const x=at(i),X=at(i+1),f=tunnelFloor(t,x),F=tunnelFloor(t,X),roof=covered(i);
+  // Open-ramp walls end in a parapet that grows out of the road at the mouth.
+  const top=y=>roof?y+8:Math.max(y,Math.min(1.1,-y));
+  M.quad([x,f,t.z-10],[X,F,t.z-10],[X,F,t.z+10],[x,f,t.z+10],0x55585b,road,1,20);
+  if(roof){
+   M.quad([x,f+8,t.z+10],[X,F+8,t.z+10],[X,F+8,t.z-10],[x,f+8,t.z-10],0x8b8d88,concrete,1,20);
+   M.box((x+X)/2,(f+F)/2+7.77,t.z,3.4,.16,.55,0xfff0c4,-6);
+   for(const s of [-1,1])M.box((x+X)/2,(f+F)/2+7.6,t.z+s*7.4,4.2,.14,.3,0xfff0c4,-6);
+  }
+  for(const side of [-1,1]){
+   const z=t.z+side*10,h=top(f),H=top(F);
+   if(h-f<.05&&H-F<.05)continue;
+   M.quad([x,f,z],[X,F,z],[X,H,z],[x,h,z],0xd9ddd2,wallTile,1,Math.max(h-f,H-F));
+   if(!roof)M.quad([x,h,z-.35],[X,H,z-.35],[X,H,z+.35],[x,h,z+.35],0x8f918c,concrete,1,.7);
+  }
+  // A concrete headwall closes the gap where the roof begins and ends.
+  for(const [open,px,pf,face] of [[!covered(i-1),x,f,-1],[!covered(i+1),X,F,1]])if(roof&&open){
+   const low=pf+8,high=Math.max(low+1.2,1.3);
+   M.quad([px,low,t.z-10.6],[px,low,t.z+10.6],[px,high,t.z+10.6],[px,high,t.z-10.6],0xb3ada0,concrete,1,high-low);
+   M.box(px+face*.12,low,t.z,.3,.55,20.4,0xe0a526,-6);
+   M.box(px,high,t.z,.9,.3,21.6,0x6f716d,concrete);
+  }
+ }
+}
 function createCity(scene,renderer,atmos) {
  const r=seeded(21284),choose=(a)=>a[Math.floor(r()*a.length)],rr=(a,b)=>a+(b-a)*r();
  const cells=new Map(),streets=[],intersections=[],segments=new Map(),blocks=[],land=[],colliders=[],trees=[],landmarks=[],bridges=[],cast=[],chunks=[];
@@ -492,17 +523,7 @@ function createCity(scene,renderer,atmos) {
  }
  M.box(-1774,-2.4,dockZ,90,2.65,10,0x846443);
  for(let x=-1814;x< -1728;x+=9)for(const side of [-1,1])M.box(x,-4,dockZ+side*4.7,.65,5,.65,0x665346);
- for(const t of hudsonTunnels){
-  const count=Math.ceil((t.east-t.west)/18);
-  for(let i=0;i<count;i++){
-   const x=t.west+(t.east-t.west)*i/count,X=t.west+(t.east-t.west)*(i+1)/count;
-   const wall=(a,b,h,H,c)=>M.quad([x,tunnelFloor(t,x)+h,t.z+a],[X,tunnelFloor(t,X)+h,t.z+a],[X,tunnelFloor(t,X)+H,t.z+b],[x,tunnelFloor(t,x)+H,t.z+b],c,-8);
-   wall(-10,10,0,0,0x45484a);wall(-10,10,8,8,0x606361);
-   for(const side of [-1,1]){wall(side*10,side*10,0,8,0xafb3a9);wall(side*9.9,side*9.9,3,3.3,0x75866f)}
-   wall(-.09,.09,.03,.03,0xe4bd6c);
-   M.box((x+X)/2,tunnelFloor(t,(x+X)/2)+7.77,t.z,3,.16,.46,0xffefb3);
-  }
- }
+ for(const t of hudsonTunnels)buildTunnel(M,t);
  // Low, distant boroughs beyond the playable waterfront.
  for(let side of [-1,1])for(let k=0;k<520;k++){
   let x=side*rr(3290,5700),z=rr(-5150,4300);

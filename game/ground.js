@@ -1517,10 +1517,21 @@
         soles.setMatrixAt(soles.count++,shadowMat);
       }
     }
-    for(const r of roads){
+    // Street traffic stops short of a tunnel mouth or open ramp, so it never
+    // drives through the cars and walls down there.
+    function clearOfTunnels(r){
+      const horiz=abs(r.x2-r.x1)>abs(r.z2-r.z1),a=horiz?r.x1:r.z1,b=horiz?r.x2:r.z2,at=horiz?r.z1:r.x1;
+      let spans=[[Math.min(a,b),Math.max(a,b)]];
+      if(!realNY&&!r.bridge&&!r.isBridge)for(const t of hudsonTunnels){
+        if(horiz?abs(at-t.z)>=16:at<=t.west-12||at>=t.east+12)continue;
+        const lo=horiz?t.west-8:t.z-16,hi=horiz?t.east+8:t.z+16;
+        spans=spans.flatMap(([s,e])=>e<=lo||s>=hi?[[s,e]]:[[s,Math.min(e,lo)],[Math.max(s,hi),e]].filter(([p,q])=>q>p));
+      }
+      return spans.map(([start,end])=>({bridge:r.bridge,isBridge:r.isBridge,width:r.width,horiz,start,end,at}));
+    }
+    for(const r of roads.flatMap(clearOfTunnels)){
       if(r.bridge||r.isBridge)continue;
-      const horiz=abs(r.x2-r.x1)>abs(r.z2-r.z1),a=horiz?r.x1:r.z1,b=horiz?r.x2:r.z2;
-      const start=Math.min(a,b),end=Math.max(a,b),len=end-start,at=horiz?r.z1:r.x1;
+      const {horiz,start,end,at}=r,len=end-start;
       if(!Number.isFinite(len)||len<36)continue;
       const road={horiz,start,end,len,at,cross:[],lanes:[],people:[]};
       streets.push(road);
