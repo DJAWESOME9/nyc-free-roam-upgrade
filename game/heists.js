@@ -290,7 +290,7 @@ function heistSystem(api){
  };
  // Car orders: jack the body style Vince asks for and drive it to his garage before the clock runs out.
  let boost=null,race=null;
- const turf=turfSystem({p,city:api.city,scene:api.scene,life:api.life,road:api.road,say:api.say,hurt:api.hurt,gunshot:api.gunshot,
+ const turf=turfSystem({p,city:api.city,scene:api.scene,life:api.life,road:api.road,say:api.say,hurt:api.hurt,gunshot:api.gunshot,ammo:api.ammo,
   mark:a=>api.mark(a),clearGPS:()=>api.clearGPS(),radio:(who,line)=>radio(who,line),result:(...a)=>result(...a),
   win(pay,bodies){
    const d=api.data;d.turf=(d.turf||0)+1;

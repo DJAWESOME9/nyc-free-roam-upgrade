@@ -1,4 +1,4 @@
-// Turf war: a rival crew, the Harbor Kings, holds a corner. Clear their lookouts, then their boss.
+// Turf war: a rival crew, the Harbor Kings, holds a corner. Clear their lookouts, hold off the backup, then drop the boss.
 function turfSystem(api){
  const {p,city,scene,life}=api;
  const flash=new T.MeshBasicMaterial({color:0xffd477}),line=new T.BoxGeometry(.026,.026,1);
@@ -11,18 +11,18 @@ function turfSystem(api){
   const tracer=new T.Mesh(line,flash);tracer.visible=false;
   if(boss)model.scale.multiplyScalar(1.16);
   model.position.set(x,y,z);model.rotation.y=Math.random()*6.28;scene.add(model,tracer);
-  const m={gang:true,boss,sz:boss?1.16:1,impact:null,panic:null,hp:boss?150:45,model,gun,tracer,fireAt:0,shot:-9,fell:0};
+  const m={gang:true,boss,sz:boss?1.16:1,impact:null,panic:null,hp:boss?280:55,model,gun,tracer,fireAt:0,shot:-9,fell:0};
   m.hit=power=>{
    if(m.impact)return;
    m.hp-=power||30;if(war)war.hot=true;
-   if(m.hp<=0){m.impact={down:true};m.fell=clock;m.gun.visible=m.tracer.visible=false}
+   if(m.hp<=0){api.ammo(6);m.impact={down:true};m.fell=clock;m.gun.visible=m.tracer.visible=false}
   };
   members.push(m);return m;
  }
- function spawn(count,boss){
+ function spawn(count,boss,ring=3){
   const at=war.at;let placed=0;
   for(let i=0;i<60&&placed<count;i++){
-   const a=i*2.4,r=3+i*.35,x=at.x+Math.cos(a)*r,z=at.z+Math.sin(a)*r;
+   const a=i*2.4,r=ring+i*.35,x=at.x+Math.cos(a)*r,z=at.z+Math.sin(a)*r;
    if(solid(x,z,city.ground(x,z,p.y)))continue;
    add(x,z,boss&&!placed);placed++;
   }
@@ -82,7 +82,7 @@ function turfSystem(api){
     m.model.rotation.y=Math.atan2(-dx,-dz);
     const clear=d<60&&Math.abs(p.y-v.y)<6&&sees(m,d);
     aim=clear&&d<42;
-    if(d>13||!clear){
+    if(d>(m.boss?10:8.5)||!clear){
      const step=Math.min(dt*(m.boss?3:3.8),d),x=v.x+dx/d*step,z=v.z+dz/d*step;
      if(!solid(x,z,v.y)){v.x=x;v.z=z;v.y=city.ground(x,z,v.y);pace=m.boss?3:3.8}
     }
@@ -90,7 +90,7 @@ function turfSystem(api){
     else if(clock>=m.fireAt){
      m.fireAt=clock+(m.boss?.8:1.7)+Math.random()*1.1;m.shot=clock;api.gunshot();
      const hit=Math.random()<Math.max(.15,.7-d*.017)*(p.mode===1?.5:1);
-     if(hit)api.hurt(m.boss?5:4);
+     if(hit)api.hurt(m.boss?7:5);
      const from=new T.Vector3(v.x,v.y+1.35,v.z),to=new T.Vector3(p.x+(hit?0:(Math.random()-.5)*4),p.y+1,p.z+(hit?0:(Math.random()-.5)*4));
      m.tracer.position.lerpVectors(from,to,.5);m.tracer.scale.z=from.distanceTo(to);m.tracer.lookAt(to);
     }
@@ -102,13 +102,15 @@ function turfSystem(api){
    life.footTargets.push({x:v.x,y:v.y,z:v.z,ped:m,fx:-Math.sin(m.model.rotation.y),fz:-Math.cos(m.model.rotation.y)});
   }
   if(!left){
-   if(war.wave===1){war.wave=2;spawn(4,true);api.radio('KINGS','You want the corner? Come take it from me.');return tick(0)}
+   // Backup runs in from down the street, then the boss shows himself.
+   if(war.wave===1){war.wave=2;spawn(5,false,20);api.radio('KINGS','Backup! Get down here!');return tick(0)}
+   if(war.wave===2){war.wave=3;spawn(4,true);api.radio('KINGS','You want the corner? Come take it from me.');return tick(0)}
    const pay=7500;war=null;api.clearGPS();beam.visible=false;api.win(pay,members.length);return null;
   }
   const near=far<60;
   const boss=members.find(m=>m.boss&&!m.impact);
-  return ['TURF WAR · '+(war.wave===1?'Lookouts':'The boss')+' · '+left+' left',
-   !near?'Take back the corner · '+Math.round(far)+' m':boss?'Drop the boss · '+Math.max(0,Math.ceil(boss.hp/1.5))+'% health':'Clear the Harbor Kings off the corner.'];
+  return ['TURF WAR · '+['Lookouts','Backup','The boss'][war.wave-1]+' · '+left+' left',
+   !near?'Take back the corner · '+Math.round(far)+' m':boss?'Drop the boss · '+Math.max(0,Math.ceil(boss.hp/2.8))+'% health':'Clear the Harbor Kings off the corner.'];
  }
  function fall(m){
   if(!m.impact)return;

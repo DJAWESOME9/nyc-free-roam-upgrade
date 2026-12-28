@@ -705,6 +705,7 @@ function freeLife(ctx){
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},
   city,life,hurt:ctx.hurt,gunshot:()=>sound.hit(.25),
+  ammo(n){if(firearms.includes(data.gear)){data.reserve[data.gear]=(data.reserve[data.gear]||0)+n;save()}},
   arm(){
    const i=[data.gear,data.lastGun,...firearms].find(id=>firearms.includes(id)&&owns(id));
    // Vince lends a pistol to anyone who turns up empty handed, and tops up a dry one.
