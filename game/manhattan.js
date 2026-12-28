@@ -158,8 +158,7 @@ function realCity(scene,renderer,atmos){
     frontage=hall?32+lobby:16+shop;
     store=shops.register(M,x,-.1,z,w,5,w,frontage);
     const glass=facade<5||facade===12;
-    const tint=(glass?[0x84b9ab,0xdbdbe7,0xbacafa,0x9ea4ae,0xf8ebdb,0xa9d6df,0xc1beb9]:
-      [0xffceb4,0xfff7e8,0xaf9f92,0xded1c5,0xe9edee,0xc6bfb9,0xffcfac])[style];
+    const tint=glass?glassTints[(hash>>>3)%glassTints.length]:masonryTints[(hash>>>3)%masonryTints.length];
     const unit=24+((hash>>>10)%12);
     if(h>43&&w>=14&&style!==2&&style!==5){
      setback=4.9+3.7*Math.floor((h-4.9)*[.78,.27,.4,.65,.31,.42,.49][style]/3.7);
@@ -170,7 +169,8 @@ function realCity(scene,renderer,atmos){
     elevation={unit,facade:setback?(style===1?11:style===4?8:style===6?7:facade):facade};
     const floor=setback||4.9;
     M.box(x,floor,z,topWidth,h-floor,topWidth,tint,facade,0x8a8c8e,unit);
-    if(w>24)M.box(x,h,z,w*.52,3,w*.42,0x71777b);
+    if(w>24&&h<24)M.box(x,h,z,w*.52,3,w*.42,0x71777b);
+    dressBuilding(M,{x,z,w,h,top:topWidth,hash,glass,tank:h>=9&&h<102&&w>12&&Math.abs(Math.round(x*73+z*113))%4===0});
    }
    const ob={style,frontage,setback,topHalf:topWidth/2,detailRoof:empire||chrysler?0:h,publicLot:true,mainStreet:(x+z)%5===0,x,z,w:w/2,d:w/2,h:h+(w>24?3:0)};
    if(ob.detailRoof>=9&&h<102&&ob.w>6&&Math.abs(Math.round(x*73+z*113))%4===0)

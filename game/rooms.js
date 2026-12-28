@@ -28,6 +28,18 @@ const indoorActivityLabels={
  Wardrobe:'Change your outfit',Garage:'Browse vehicles',Rail:'Check train departures',Aircraft:'Choose an aircraft',
  'Museum guide':'Read the exhibit guide',Skyline:'View the skyline'
 };
+// Each address picks its own look: wall, floor, accent, lamp and ceiling trim.
+const roomLooks={
+ 'Café':[[0xf3d9ae,0x8e593f,0x214e52,0xfff1cd,'beams'],[0xa9553c,0x5b4334,0xd8a23f,0xffdf9e,'pendants'],[0xdcefe6,0xcfd6cf,0xd9677a,0xfff8e6,'pendants']],
+ Restaurant:[[0x5a2430,0x3a251f,0xb8893b,0xffd79a,'chandeliers'],[0xe9efe8,0x7a8b7c,0x1f5c4a,0xfff3d6,'pendants'],[0x23303f,0x8c6a4a,0xc8552f,0xffc98a,'beams']],
+ Hotel:[[0x1c2230,0xd9d2c3,0xb08b3e,0xffe3a8,'chandeliers'],[0xf1e6d0,0x6d2f38,0x23485a,0xfff0cc,'chandeliers'],[0x2f4a43,0xc9b79a,0xc97b4a,0xffe8bd,'chandeliers']],
+ Home:[[0xece3d1,0xb68a65,0x285752,0xfff1cd,'pendants'],[0xb4604a,0x6b4a35,0xe2c17c,0xffdfae,'beams'],[0x39424e,0xcabfae,0xd9a25b,0xdff0ff,'pendants'],[0xf6f4ef,0xd8c3a0,0x4863a0,0xffffff,'beams']]
+};
+function roomLook(place){
+ const list=roomLooks[place.kind];if(!list)return null;
+ let n=0;for(const c of place.name)n=(n*31+c.charCodeAt(0))>>>0;
+ return list[n%list.length];
+}
 const indoorPlans={
  Home:['Living room','Kitchen','Bedroom','Bath','Study','Dining room'],
  Hotel:['Check-in','Lobby bar','Guest lounge','Dining room','Conference room','Gym'],
@@ -57,21 +69,24 @@ const indoorPlans={
 function buildingRooms(k,place,floor,style){
  const {scene,box,wall,orb,drum,sign,beam,plant,guest,table,chair,shelf,stop,random,white,wood,brass,ink,motion}=k;
  const kind=place.kind,suite=kind==='Hotel'&&floor>0,home=kind==='Home'||suite;
- const plan=(suite?['Living room','Bedroom','Dining room','Bath']:(floor&&upperIndoorPlans[kind])||indoorPlans[kind]||indoorPlans.Office).slice();
+ const lounges={'Café':['Reading nook','Window seating','Coffee bar','Reading nook'],Restaurant:['Private dining','Cocktail bar','Booths','Dining room'],Home:['Bedroom','Study','Living room','Bath']};
+ const plan=(suite?['Living room','Bedroom','Dining room','Bath']:(floor&&(upperIndoorPlans[kind]||lounges[kind]))||indoorPlans[kind]||indoorPlans.Office).slice();
  if(home&&!suite&&/Studio|Apartment|Loft/.test(place.name))plan.length=4;
  if(home&&/Estate|Penthouse|House|Townhouse|Retreat/.test(place.name))plan.push('Guest room','Gym');
  const club=kind==='Nightclub',airport=kind==='Airport',transit=airport||kind==='Station',museum=kind==='Museum',view=kind==='Observation deck';
- const accent=home?[0x285752,0xa44839,0x36466b][style%3]:club?0x583e89:kind==='Hospital'?0x26777d:transit?0x1c4674:museum?0x803e36:[0x214e52,0x3a4967,0x965435,0x374747][Math.floor(random()*4)];
+ const accent=roomLook(place)?.[2]??(home?[0x285752,0xa44839,0x36466b][style%3]:club?0x583e89:kind==='Hospital'?0x26777d:transit?0x1c4674:museum?0x803e36:[0x214e52,0x3a4967,0x965435,0x374747][Math.floor(random()*4)]);
  const café=kind==='Café',retail=['Grocery','Clothing','Barber'].includes(kind);
  const workshop=kind==='Garage'||kind==='Firehouse',cinema=kind==='Cinema',medical=kind==='Hospital';
  const openPlan=café||retail||workshop||kind==='Gym'||kind==='Restaurant'||club||view;
- const wallColor=club?0x242137:cinema?0x35252d:café?0xf3d9ae:workshop?0xbcc4c7:medical?0xe5f0ec:home?0xece3d1:0xf5f2ea;
- const tile=club?0x383347:cinema?0x532830:café?0x8e593f:workshop?0x626e73:medical?0xbbd1ca:home?0xb68a65:0xdedbd4;
- const light=club?0xb485ff:workshop||medical?0xd3f5ff:0xfff1cd;
- const H=café?3.85:home?3.65:transit?7.5:workshop?6.7:museum?6.5:view?5.8:5;
+ const look=roomLook(place),trim=look?.[4];
+ const wallColor=look?look[0]:club?0x242137:cinema?0x35252d:café?0xf3d9ae:workshop?0xbcc4c7:medical?0xe5f0ec:home?0xece3d1:0xf5f2ea;
+ const tile=look?look[1]:club?0x383347:cinema?0x532830:café?0x8e593f:workshop?0x626e73:medical?0xbbd1ca:home?0xb68a65:0xdedbd4;
+ const light=look?look[3]:club?0xb485ff:workshop||medical?0xd3f5ff:0xfff1cd;
+ let H=café?3.85:home?3.65:transit?7.5:workshop?6.7:museum?6.5:view?5.8:5;
  // A walk-in venue is built to the size of its own building, so the room seen
  // through its windows is the room you stand in.
  const fit=!!place.embed&&!floor;
+ if(fit&&!heistTypes[kind])H=Math.max(H,5.2);
  let W=café?10.5:home?12:transit?21:view?19:workshop?15:17.5;
  if(fit)W=Math.min(W,place.b.w-.35);
  const A=home?2.4:café?2.8:transit||view?5.9:4.25;
@@ -79,7 +94,8 @@ function buildingRooms(k,place,floor,style){
  const N=plan.length/2;let U=home||café?8:workshop||museum?12:10,D=U*N/2+4;
  if(fit&&D>place.b.d-.35){D=place.b.d-.35;U=2*(D-4)/N}
  const half=(W-A)/2;
- const partition=openPlan?.36:2*half;
+ const airy=openPlan||fit&&!robbery;
+ const partition=airy?.36:2*half;
  const windows=!fit&&!club&&kind!=='Cinema';
  stop(home?'Foyer':transit?'Main concourse':'Entrance',0,D-2.4);
  box(0,-.2,0,W*2,.2,D*2,tile);
@@ -94,20 +110,20 @@ function buildingRooms(k,place,floor,style){
   for(let i=0;i<=3;i++)box(s*(1.66+(w-.08)*i/3),.42,D,.08,2.83,.12,ink);
  }
  box(0,2.74,D,3.26,H-2.74,.16,wallColor);
- sign('EXIT',0,3,D-.36,2.4,.46,'#16604c','#fffdf2',PI);
+ if(!floor)sign('EXIT',0,3,D-.36,2.4,.46,'#16604c','#fffdf2',PI);
  for(const s of [-1,1]){
   box(s*W,0,0,.23,H,D*2,wallColor);
   box(s*A,.014,0,.09,.02,D*2,brass);
   box(s*(A-.4),H-.25,0,.17,.14,D*2,light,false,1);
   for(let n=0;n<=N;n++){
    const z=D-4-n*U;
-   if(!openPlan||n===0||n>=N)box(s*(A+half),0,z,2*half,H,.18,wallColor,true);
+   if(!airy||n===0||n>=N)box(s*(A+half),0,z,2*half,H,.18,wallColor,true);
    else box(s*(W-partition),0,z,partition,H,.5,accent,true);
    box(s*A,0,z,.38,H,.49,home?wood:accent);
    box(s*A,0,z,.51,.23,.56,brass);
    if(!home)box(s*A,H-.8,z,.6,.4,.66,brass);
   }
-  if(!home&&!openPlan&&!fit)for(let i=-1;i<=1;i++){
+  if(!home&&!airy&&!fit)for(let i=-1;i<=1;i++){
    const x=s*(A+half)+i*2.85;
    box(x,1.05,D-4+.13,2.3,1.66,.12,wood);
    box(x,1.14,D-4+.21,2.12,1.48,.09,accent);
@@ -134,6 +150,16 @@ function buildingRooms(k,place,floor,style){
   box(0,0,-D,W*2,.43,.28,accent);
  }else box(0,0,-D,W*2,H,.3,fit?wallColor:ink);
  for(let z=-D+2;z<D;z+=4)box(0,H-.14,z,A,.14,.26,light,false,1);
+ // Ceiling character for the address: chandeliers, pendant lamps or timber beams.
+ if(trim==='beams')for(let z=-D+1.5;z<D;z+=2.6)box(0,H-.34,z,W*2,.24,.3,wood);
+ else if(trim)for(let z=-D+5;z<D-2;z+=trim==='chandeliers'?6:4){
+  const big=trim==='chandeliers',y=Math.max(2.75,H-(big?1.25:1.05));
+  for(const x of [-A*.55,A*.55]){
+   drum(x,y+.3,z,.018,H-y-.3,ink);
+   if(big){drum(x,y+.3,z,.46,.05,brass);for(let i=0;i<8;i++){const q=i*PI/4;orb(x+.46*Math.cos(q),y+.22,z+.46*Math.sin(q),.08,.13,.08,light,1)}orb(x,y+.12,z,.2,.26,.2,light,1)}
+   else{drum(x,y+.12,z,.3,.22,accent);orb(x,y+.1,z,.17,.12,.17,light,1)}
+  }
+ }
  if(!home){
   const h=Math.min(4.65,H-.77);
   sign(place.name,0,h,D-8,A*1.64,.92,club?'#673cac':'#153643');

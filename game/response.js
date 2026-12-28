@@ -59,6 +59,12 @@ function storeRoutes(walkable,D){
 function roomDoor(k,D){
  const {scene,box,ink}=k;
  const doors=[];
+ if(k.upper){
+  // Upper floors end in a picture window rather than a street door.
+  box(0,0,D,3.26,.55,.16,ink);box(0,.55,D+.03,3.26,2.19,.02,0x9fd5ed,false,1);
+  for(let i=-1;i<=1;i++)box(i*1.08,.55,D-.02,.07,2.19,.08,ink);
+  box(0,1.6,D-.02,3.26,.06,.08,ink);return ()=>{};
+ }
  // Sliding entrance with a short vestibule outside the playable floor.
  for(const s of [-1,1]){
   for(const [x,y,z,w,h,d,c] of [[.81,1.37,0,1.61,2.74,.1,ink],[.81,1.65,-.07,1.32,1.71,.05,0x46677e],[.17,1.15,-.13,.06,.56,.08,0xd8b76e]]){
