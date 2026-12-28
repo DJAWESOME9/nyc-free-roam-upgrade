@@ -705,6 +705,7 @@ function freeLife(ctx){
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},
   city,life,hurt:ctx.hurt,gunshot:()=>sound.hit(.25),
+  crash:soft=>{soft?sound.hit(.7):(sound.blast())},
   ammo(n){if(firearms.includes(data.gear)){data.reserve[data.gear]=(data.reserve[data.gear]||0)+n;save()}},
   arm(){
    const i=[data.gear,data.lastGun,...firearms].find(id=>firearms.includes(id)&&owns(id));
@@ -1459,7 +1460,7 @@ function freeLife(ctx){
   grenades.push({model,origin,velocity,release:t+.26,fuse:t+2.95});
  }
  function detonate(v,t){
-  fx.blast(v.x,v.y,v.z);sound.blast();
+  fx.blast(v.x,v.y,v.z);sound.blast();heists.truck.blast(v);
   const dir=new T.Vector3();
   function exposed(target){
    dir.subVectors(target,v);const d=dir.length();
@@ -1548,6 +1549,7 @@ function freeLife(ctx){
     done=true;
     if(city.obstacle(v.x,v.z,.05)>v.y||v.y<city.ground(v.x,v.z,v.y)||repairs.panelHit(v,t,true))break;
     const power=Math.round(r.power*(1-.26*Math.max(0,s/r.range-.4)));
+    if(heists.truck.hit(v,power)){confirmHit(t);fx.spark(v.x,v.y,v.z,0,1,0,.3);break}
     if(parkedHit(v,t,power))break;
     if(pursuit.missileHit(v,t,true,true,false,power)){confirmHit(t);break}
     life.lastHit='';
@@ -1589,7 +1591,7 @@ function freeLife(ctx){
   // Find the visible surface, then trace again from the player to respect intervening cover.
   for(let d=.2;d<limit+.25;d+=.25){
    aim.copy(camera.position).addScaledVector(dir,Math.min(d,limit));
-   if(city.obstacle(aim.x,aim.z,.05)>aim.y||aim.y<=city.ground(aim.x,aim.z,aim.y)||parkedHit(aim,t)||life.missileHit(aim,t,false,true)||
+   if(city.obstacle(aim.x,aim.z,.05)>aim.y||aim.y<=city.ground(aim.x,aim.z,aim.y)||heists.truck.hit(aim,0)||parkedHit(aim,t)||life.missileHit(aim,t,false,true)||
       pursuit.missileHit(aim,t,false,true,false,0))break;
   }
   for(const o of life.footTargets){
