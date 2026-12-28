@@ -290,7 +290,15 @@ function heistSystem(api){
  };
  // Car orders: jack the body style Vince asks for and drive it to his garage before the clock runs out.
  let boost=null,race=null;
- goal.lastChild.onclick=()=>{const s=score();if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
+ const turf=turfSystem({p,city:api.city,scene:api.scene,life:api.life,road:api.road,say:api.say,hurt:api.hurt,gunshot:api.gunshot,
+  mark:a=>api.mark(a),clearGPS:()=>api.clearGPS(),radio:(who,line)=>radio(who,line),result:(...a)=>result(...a),
+  win(pay,bodies){
+   const d=api.data;d.turf=(d.turf||0)+1;
+   if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+pay;
+   save();earn(pay,'Turf war');goal.hidden=true;
+   result(true,'CORNER TAKEN','The Harbor Kings are done here',[['Kings down',String(bodies)],['Corners taken',String(d.turf)]],'Your take '+money(pay));
+  }});
+ goal.lastChild.onclick=()=>{const s=score();if(turf.active)api.mark(turf.spot);else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
  // Street races: beams mark the checkpoints and the clock starts when you first roll.
  let beams=null;
  function showBeams(){
@@ -373,8 +381,11 @@ function heistSystem(api){
  function scoreTick(dt=0){
   walletTick(dt);
   const s=score(),valid=s&&scoreDoor(s.bank)&&scoreDoor(s.pawn);
-  goal.hidden=!(valid||boost||race)||!!run||!p.health;
-  const other=race||boost;
+  if(turf.active&&(run||race||boost))turf.cancel();
+  const war=dt?turf.tick(dt):null;
+  if(war){put(goal.firstChild,war[0]);put(goal.children[1],war[1])}
+  goal.hidden=!(valid||boost||race||turf.active)||!!run||!p.health;
+  const other=race||boost||turf.active;
   if(race){if(!run&&dt)raceTick(dt)}
   else if(boost){if(!run&&dt)boostTick(dt)}
   if(!valid)return;
@@ -409,6 +420,8 @@ function heistSystem(api){
    note('THE BIG SCORE · Three steps, one very fat vault'+(d.scores?' · Pulled off '+d.scores:''));
    if(s)row('Call it off','Step '+s.step+' of 3 in progress','Cancel',()=>{delete api.data.score;save();goal.hidden=true;close()});
    else row('Call Vince','Case a bank, get the gear, take four times the vault money','Start',()=>{close();startScore()});
+   if(turf.active)row('Back off the corner','Leave the Harbor Kings for later','Cancel',()=>{turf.cancel();goal.hidden=true;close()});
+   else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.start()});
    if(boost)row('Cancel the car order','Vince is waiting on '+(boost.suv?'an SUV':'a sedan'),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
    else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();endRace();startBoost()});
    if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
@@ -774,5 +787,5 @@ function heistSystem(api){
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {tick:scoreTick,directory,offer,plan,draw:()=>begin(false),get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {turf,tick:scoreTick,directory,offer,plan,draw:()=>begin(false),get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get indoors(){return !!run&&run.phase!=='escape'}};
 }

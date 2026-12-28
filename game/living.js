@@ -704,6 +704,16 @@ function freeLife(ctx){
  const heists=heistSystem({p,doors,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},
+  city,life,hurt:ctx.hurt,gunshot:()=>sound.hit(.25),
+  arm(){
+   const i=[data.gear,data.lastGun,...firearms].find(id=>firearms.includes(id)&&owns(id));
+   // Vince lends a pistol to anyone who turns up empty handed, and tops up a dry one.
+   const gun=i||2;
+   if(!i){data.assets.push(gearList[gun][0]);data.mag[gun]=0;data.reserve[gun]=0}
+   const cap=gearList[gun][2];
+   if((data.mag[gun]||0)+(data.reserve[gun]||0)<cap*3){data.mag[gun]=cap;data.reserve[gun]=Math.max(data.reserve[gun]||0,cap*3)}
+   if(menu)close();selectGear(gun);save();return true;
+  },
   scene:ctx.scene,road:(x,z,yaw)=>({...ctx.city.nearest(x,z,yaw),y:ctx.city.ground(x,z,0)}),
   caught(level){
    // The clerk and arriving officers have already witnessed this incident.
@@ -1424,6 +1434,7 @@ function freeLife(ctx){
   const low=height<.73,high=height>1.48;
   const force=explosion?6:clamp(power*.048,.64,3.25);
   const shot=power>0;
+  if(ped.gang){ped.hit(explosion?200:power);confirmHit(t);return}
   const lateral=Math.abs((x-v.x)*dir.z-(z-v.z)*dir.x);
   if(shot&&!explosion&&power<32&&(low||lateral>.23)&&!(ped.woundedUntil>t)){
    // A graze breaks stride without using the downed pose or scheduling EMS.
@@ -1601,7 +1612,7 @@ function freeLife(ctx){
   if(cap){
    // A nearby sound can scare someone who never saw the shooter.
    pursuit.trigger(1,false);
-   for(const a of life.footTargets)if(!a.ped.impact&&!a.ped.panic&&Math.hypot(a.x-p.x,a.z-p.z)<20){
+   for(const a of life.footTargets)if(!a.ped.gang&&!a.ped.impact&&!a.ped.panic&&Math.hypot(a.x-p.x,a.z-p.z)<20){
     a.ped.panic={x:a.x,z:a.z,fromX:p.x,fromZ:p.z,start:t,until:t+3.6,run:Math.random()<.72};
    }
   }
@@ -1623,7 +1634,7 @@ function freeLife(ctx){
    sight.ray(camera,aimRay);
    const origin=camera.position;
    for(const a of life.footTargets){
-    if(a.ped.impact)continue;
+    if(a.ped.impact||a.ped.gang)continue;
     const dx=a.x-origin.x,dz=a.z-origin.z;
     const d=(dx*aimRay.x+dz*aimRay.z)/Math.max(.001,aimRay.x**2+aimRay.z**2);
     const y=origin.y+d*aimRay.y-a.y;
