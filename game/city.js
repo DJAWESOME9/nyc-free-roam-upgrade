@@ -122,7 +122,7 @@ function createCity(scene,renderer,atmos) {
   if(main){
    const shop=Math.floor(r()*16),hall=h>85||Math.abs(Math.floor(x*7+z*13))%3===1;
    const store=shops.register(M,x,.19,z,w,4.31,d,(hall?32:16)+shop,rc);
-   if(store){store.host=host;host.storefront=true}
+   if(store&&host){store.host=host;host.storefront=true}
   }
   let y=front;
   if(h>99&&r()<.66){
