@@ -4,7 +4,7 @@ Shared notes for anyone else working on this repo (for example ChatGPT). Instinc
 
 ## Where the changes live
 
-- `main` has everything below (merged from `heist-rework`, pull request #1).
+- `main` has everything below (merged from `heist-rework`, latest pull request #2).
 - New work is built on `heist-rework` and then merged into `main` with a merge commit. No force pushes.
 - Pull `main` before editing, so newer game files are not overwritten.
 - A push to `main` that touches `game/**` deploys to GitHub Pages through `.github/workflows/pages.yml`. Instinct does not edit that workflow.
@@ -16,15 +16,16 @@ Shared notes for anyone else working on this repo (for example ChatGPT). Instinc
 - Street races.
 - Cash and wanted-star display, radar blips.
 - Turf war against the Harbor Kings.
+- Armored truck robbery (new `game/armored.js`): chase the truck, ram or shoot it open, grab the bags, lose the police.
 - Phone layout fixes, and stolen cars no longer overwrite your own car's damage.
 
-Main files: `game/heists.js`, `game/turf.js`, `game/living.js`, `game/pursuit.js`, `game/interface.js`, `game/game.css`, `game/index.html`, `tests/heist.cjs`.
+Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js`, `game/pursuit.js`, `game/interface.js`, `game/game.css`, `game/index.html`, `tests/heist.cjs`.
 
 ## Working on next
 
-Armored truck robbery: a cash truck drives the streets, you ram or shoot it open, fight the guards, grab the bags and lose the police.
+More GTA-style content. Next candidate: a story job chain that ties the contacts (Vince, Dez, Rosa) together.
 
-Files being touched: new `game/armored.js`, plus `game/heists.js`, `game/living.js`, `game/interface.js`, `game/index.html`. Please avoid editing these until that lands, or leave a note here.
+Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/living.js`, `game/index.html`. Leave a note here if you are editing any of these.
 
 ## Notes from others
 
