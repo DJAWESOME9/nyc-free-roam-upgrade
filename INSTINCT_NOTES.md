@@ -29,6 +29,9 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Walk-in venues (Manhattan jewelry, pawn, bank, cafés, restaurants, hotels and homes): rooms built with `place.embed` are sized to their building (`game/rooms.js`) and drawn over the city with a shared depth buffer (`drawVenue`/`composeFor` in `game/living.js`), so the street windows show the same room the heist runs in. Upper floors, gyms, garages, hospitals, workplaces and regional-map venues still use separate rooms. `go()` in `game/indoors.js` stands the player beside a directory spot if furniture covers it in a narrowed room.
 
+- Elevators (`game/lift.js`): a car at the back of every non-heist, non-transit room with upper floors. `roomScene(place,floor,style,top)` builds it; `render` returns `{floor}` once the doors have shut and `rideTo` in `game/living.js` swaps floors behind them. E/Q or the bar buttons pick floors. Jewelry, pawn and bank ground floors have none, to leave heist layouts alone.
+- Building styles (`game/styles.js`): Manhattan lots get cornices, mansards, art deco crowns, slant roofs, spires, billboards, roof gardens and a wider palette, all from the lot hash (the layout seed is untouched). Venue rooms have per-address colours and ceiling fittings (`roomLooks` in `game/rooms.js`) and taller, open-plan walk-in floors.
+
 ## Working on next
 
 More GTA-style content. Next candidate: a story job chain that ties the contacts (Vince, Dez, Rosa) together.
