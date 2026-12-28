@@ -42,9 +42,10 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
     }
     return {box,tube,disc,pool};
   }
+  const pavement=realNY?-.08:.19;
   function luminaire(model,x,z,signal) {
     const {box,tube}=model;
-    tube([x,.19,z],[x,.55,z],.23,base,.19,8,false);
+    tube([x,pavement,z],[x,.55,z],.23,base,.19,8,false);
     tube([x,.55,z],[x,8.85,z],.138,pole,.088);
     tube([x,8.74,z],[x-.82,9.59,z],.101,pole,.087);
     tube([x-.82,9.59,z],[x-3.4,9.71,z],.087,pole,.065);
@@ -91,7 +92,7 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
   // Paired curbside fixtures, placed outside the pedestrian flow.
   function hydrant(x,z) {
     const red=0xb52c22,hi=0xda4331,steel=0xaab1ae;
-    objects.tube([x,.19,z],[x,.31,z],.25,base,.232,9,false);
+    objects.tube([x,pavement,z],[x,.31,z],.25,base,.232,9,false);
     objects.tube([x,.3,z],[x,1.01,z],.186,red,.179,10,false);
     objects.tube([x,.89,z],[x,.96,z],.235,hi,.235,10,false);
     capParts.tube([0,-.07,0],[0,.08,0],.21,steel,.126,10,false);
@@ -102,7 +103,7 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
   }
   function litterBin(x,z) {
     const green=0x254e43;
-    objects.tube([x,.19,z],[x,1.06,z],.296,0x1c2f2e,.379,12,false);
+    objects.tube([x,pavement,z],[x,1.06,z],.296,0x1c2f2e,.379,12,false);
     for(let j=0;j<10;j++) {
       const a=Math.PI*j*.2,c=Math.cos(a),s=Math.sin(a);
       objects.tube([x+.297*c,.23,z+.297*s],[x+.388*c,1.086,z+.388*s],.032,green,.032,4);
@@ -204,8 +205,12 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
   const lightMap=groundMap?.image.getContext('2d');
   const stamp=document.createElement('canvas');stamp.width=stamp.height=48;
   if(lightMap){
-   lightMap.save();lightMap.globalCompositeOperation='multiply';
-   lightMap.fillStyle='#ff00ff';lightMap.fillRect(-7200,-12000,19200,19200);
+   lightMap.save();
+   // Manhattan already stores shop spill in green. Preserve it under the lamps.
+   if(!realNY){
+    lightMap.globalCompositeOperation='multiply';
+    lightMap.fillStyle='#ff00ff';lightMap.fillRect(-7200,-12000,19200,19200);
+   }else lightMap.globalAlpha=.48;
    lightMap.globalCompositeOperation='lighter';
    const c=stamp.getContext('2d'),shade=c.createRadialGradient(24,24,0,24,24,24);
    shade.addColorStop(0,'#00ff00');shade.addColorStop(.56,'#004100');shade.addColorStop(1,'#000000');
@@ -314,11 +319,29 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
       }
     }
   }
+  // Project small occlusion decals onto the sidewalk under each fixture.
+  const contacts=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`varying vec2 delta;
+    void main(){
+      delta=uv*2.-1.;
+      gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+    }`,
+    fragmentShader:`varying vec2 delta;
+    void main(){gl_FragColor=vec4(.01,.014,.018,.63*(1.-smoothstep(.17,1.,length(delta))));}`
+  }),112+64+2*36);
+  contacts.frustumCulled=false;contacts.count=0;group.add(contacts);
+  const contactMatrix=new T.Matrix4();
+  function contact(x,z,size){
+    contactMatrix.set(size,0,0,x,0,0,1,upland(x,z)+(realNY?-.018:.197),0,-size,0,z,0,0,0,1);
+    contacts.setMatrixAt(contacts.count++,contactMatrix);
+  }
   const m=new T.Matrix4();
   function place(mesh,x,z,q) {
     m.makeRotationY(q*halfPi);m.setPosition(x,upland(x,z-10.75*Math.sin(q*halfPi)-(mesh===lamps?0:10.83*Math.cos(q*halfPi))),z);mesh.setMatrixAt(mesh.count++,m);
     if(mesh===poles||mesh===lamps){
      const c=Math.cos(q*halfPi),s=Math.sin(q*halfPi),u=mesh===poles?X-3.8:6.95,v=mesh===poles?Z:0;
+     contact(x+c*(u+3.8)+s*v,z-s*(u+3.8)+c*v,1.35);
      m.makeTranslation(x+c*u+s*v,m.elements[13]+9.46,z-s*u+c*v);
      halos.setMatrixAt(halos.count++,m);
     }
@@ -355,7 +378,7 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
     const greenNS=timeSeconds%20<10;
     if((px-hereX)**2+(pz-hereZ)**2>18*18){
       fixtures.length=0;hereX=px;hereZ=pz;
-      halos.count=poles.count=lamps.count=details.count=next=0;approach[0].length=approach[1].length=0;
+      contacts.count=halos.count=poles.count=lamps.count=details.count=next=0;approach[0].length=approach[1].length=0;
       for(const p of nearest(junctions,px,pz,338).slice(0,28)) {
         for(const q of p.corners) {
           const c=[1,0,-1,0][q],s=[0,1,0,-1][q];
@@ -363,6 +386,8 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
           place(poles,x,z,q);approach[q%2].push({x,z,q});
           if(p.d<148**2&&details.count<36){
             place(details,x,z,q);
+            contact(x+c*10.77-s*17.1,z-s*10.77-c*17.1,1.28);
+            contact(x+c*15.21-s*10.8,z-s*15.21-c*10.8,1.65);
             fixtures.push({x:x+c*10.77-s*17.1,z:z-s*10.77-c*17.1,key:x+','+z+','+q});
           }
           if(p.d>225**2)continue;
@@ -373,7 +398,7 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
       }
       for(const p of nearest(lightsByBlock,px,pz,245).slice(0,64))place(lamps,p.x,p.z,p.angle);
       positions.needsUpdate=uv.needsUpdate=true;sg.setDrawRange(0,next*1.5);
-      for(const pool of [poles,lamps,details,halos])pool.instanceMatrix.needsUpdate=true;
+      for(const pool of [poles,lamps,details,halos,contacts])pool.instanceMatrix.needsUpdate=true;
       refreshLights(greenNS);
     } else if(phase!==greenNS)refreshLights(greenNS);
     updateHydrants(timeSeconds,player);

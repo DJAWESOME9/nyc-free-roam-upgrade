@@ -23,11 +23,49 @@ server.listen(0,'127.0.0.1',async()=>{
   node.connect=function(level){a.level=level;return connect.call(this,level)};
   return node;
  };const A=Audio;window.Audio=function(file){const a=new A(file);clips.push(a);return a}});
+ if(!process.env.TUTORIAL_TEST)await page.addInitScript(()=>localStorage.setItem('nyc.tutorial.2','done'));
  await page.goto('http://127.0.0.1:'+server.address().port+(process.env.REGIONAL?'/':'/?manhattan=1'));
  await page.waitForFunction(()=>window.test||document.querySelector('#startupText').textContent.includes('3D view.'));
  console.log(await page.evaluate(()=>[document.querySelector('#startupText').textContent,window.test?.p.mode]));
 
  if(!await page.evaluate(()=>!!window.test))throw Error('Game failed to boot');
+ if(process.env.TUTORIAL_TEST){
+  const title=page.locator('#panelTitle');
+  const next=page.locator('#tutorialNext');
+  assert.equal(await title.textContent(),'Welcome to NYC');
+  assert.equal(await page.evaluate(()=>test.p.paused),true);
+  await page.keyboard.press('Tab');
+  assert.equal(await next.evaluate(el=>document.activeElement===el),true);
+  await page.keyboard.press('Space');
+  const objective=page.locator('#tutorialObjective strong');
+  assert.match(await objective.textContent(),/Walk/);
+  await page.evaluate(()=>{for(let i=0;i<30;i++)test.render(1/30)});
+  assert.match(await objective.textContent(),/Walk/);
+  for(const [mode,input,label] of [[0,'w','Drive'],[1,'w','Fly'],[2,'e','Pick a destination']]){
+   await page.keyboard.down(input);
+   await page.evaluate(mode=>{
+    for(let i=0;i<240&&test.p.mode===mode&&!test.p.paused;i++)test.render(1/30);
+   },mode);
+   await page.keyboard.up(input);
+   assert.match(await objective.textContent(),new RegExp(label));
+  }
+  assert.equal(await title.textContent(),'Pick a destination');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('nyc.tutorial.2')),null);
+  await page.locator('#panel canvas').first().click();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('nyc.tutorial.2')),'done');
+  assert.equal(await page.locator('#tutorialObjective').isVisible(),false);
+  await page.reload();
+  await page.waitForFunction(()=>window.test&&document.querySelector('#startup').hidden);
+  assert.equal(await page.evaluate(()=>test.p.paused),false);
+  await page.keyboard.press('p');
+  await page.getByRole('button',{name:'Tutorial',exact:true}).click();
+  assert.equal(await title.textContent(),'Welcome to NYC');
+  await page.getByRole('button',{name:'Skip tutorial',exact:true}).click();
+  assert.equal(await page.evaluate(()=>test.p.paused),false);
+  assert.deepEqual(errors,[]);
+  console.log('Walking, driving, climbing, choosing a destination, reload and replay passed.');
+  return;
+ }
  await page.evaluate(()=>test.walkIn=d=>{
   const {p,render,keys,world}=test;
   Object.assign(p,{yaw:d.yaw,view:d.yaw,orbit:0,vx:0,vz:0,vy:0,speed:0,grounded:true});

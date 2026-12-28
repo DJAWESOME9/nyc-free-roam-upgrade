@@ -487,18 +487,32 @@ function heistSystem(api){
   note('Watch the crowd: if someone gets up, put your crosshair on them before they reach the alarm. Press '+controls.name('KeyT')+' to switch loot, '+controls.name('KeyJ')+' to grab or drill, '+controls.name('KeyE')+' at the green exit. A clean job pays 15% more.');
   row('Walk away','Keep browsing the store','Cancel',close);
  }
- function begin(rush){
+ let reserving=false;
+ async function begin(rush){
   const site=api.inside,room=api.room;
-  if(!site||!room?.store||run||p.mode!==0||!p.health)return;
+  if(!site||!room?.store||run||reserving||p.mode!==0||!p.health)return;
   if(api.job||p.wanted||remaining(site)){
    if(!api.bar.hidden&&!p.paused)api.open('Inside');
    return api.say(api.job?'End your shift first':p.wanted?'Lose the police first':'Restocking · '+remaining(site)+'s');
   }
   const weapon=api.draw();if(!weapon)return;
+  let coop=false,online=false;
+  if(typeof multiplayer!=='undefined'&&multiplayer.connected){
+   reserving=true;
+   try{coop=await multiplayer.reserve(key(site),site.name);online=true}
+   catch(error){
+    if(api.inside===site&&api.room===room)api.restoreBar();
+    return api.say(error.message);
+   }
+   finally{reserving=false}
+   if(api.inside!==site||api.room!==room||p.mode!==0||!p.health){
+    multiplayer.phase('end');return;
+   }
+  }
   api.clearGPS();card.hidden=true;
   const spec=kindOf(site),store=room.store,hired=crew();
   const has=Object.fromEntries(hired.map(c=>[c.id,true]));
-  run={site,spec,store,rush,weapon,hired,has,selected:store.priority,aimTime:0,phase:'approach',used:0,value:0,
+  run={site,spec,store,rush,weapon,coop,online,hired,has,selected:store.priority,aimTime:0,phase:'approach',used:0,value:0,
    time:spec.response-(rush?10:0)+(has.hacker?12:0),hint:'',until:0,elapsed:0,clock:0,nerve:0,hero:null,heroAt:5.5,trips:0,
    heat:0,drilled:0,jam:0};
   run.big=score()?.step===3&&score().bank===key(site);
@@ -514,6 +528,7 @@ function heistSystem(api){
  function start(h){
   h.witness=h.store.clerk;
   h.phase='collect';h.store.panic();aim.hidden=true;
+  if(typeof multiplayer!=='undefined')multiplayer.phase('collect');
   // A robbery always brings the police, even with the chase switched off in Free Mode.
   if(!p.police){h.forced=true;pursuit.enable(true)}
   (api.data.restock??={})[key(h.site)]=Date.now()+180000;
@@ -529,6 +544,7 @@ function heistSystem(api){
   const part=Math.min(amount,1-a.got);
   h.value+=Math.round(a.value*(a.got+part))-Math.round(a.value*a.got);
   a.got+=part;
+  if(h.online)multiplayer.loot(h.value);
   if(a.got>.999){
    a.got=1;a.taken=true;flash(h,'+'+money(a.value)+' · '+a.name);
    if(h.used===6){h.returning=true;callout(h,'driver','Bag is full. Get out of there.','Bag is full. Time to go.')}
@@ -618,6 +634,7 @@ function heistSystem(api){
   const h=run;
   if(!h||h.phase==='escape')return;
   if(h.phase==='approach'){
+   if(typeof multiplayer!=='undefined')multiplayer.phase('end');
    h.store.focus(null);aim.hidden=true;run=null;panel.hidden=true;api.restoreBar();return;
   }
   if(h.task?.clerk){flash(h,'Wait for the clerk to hand over the cash');return}
@@ -629,7 +646,8 @@ function heistSystem(api){
   if(p.police)pursuit.alarm(stars(h),h.witness);
   api.leave();
   if(!h.value){finish(false);return}
-  if(h.has.driver)h.car=api.getaway();
+  if(h.has.driver||h.coop)h.car=api.getaway();
+  if(typeof multiplayer!=='undefined')multiplayer.phase('escape',h.coop?{car:{x:h.car.x,z:h.car.z}}:undefined);
   callout(h,'driver','Car is at the curb. Get in and drive!','Outside. Now lose them.');
   // A separate mesh follows the avatar even when the player's outfit changes.
   bag=new T.Group();
@@ -639,9 +657,10 @@ function heistSystem(api){
   }
   street();
  }
- function finish(success){
+ function finish(success,settled=false){
   if(!run)return;
   const h=run;run=null;panel.hidden=aim.hidden=true;holding=false;
+  if(!settled&&typeof multiplayer!=='undefined')multiplayer.phase('end');
   if(h.car)api.clearGPS();
   if(h.forced)setTimeout(()=>{if(!run&&!p.wanted)pursuit.enable(false)},0);
   if(bag){
@@ -653,6 +672,7 @@ function heistSystem(api){
    result(false,p.health?'BUSTED':'WASTED','Heist failed · '+h.site.name,[['Bag lost',money(h.value)]],'$0');
    notify('Robbery failed · Bag lost');return;
   }
+  if(settled&&h.coop)return;
   const clean=!h.trips&&h.inside;
   const bonus=clean?Math.round(h.value*.15):0,gross=h.value+bonus;
   const lines=[['Loot',money(h.value)]];
@@ -672,22 +692,42 @@ function heistSystem(api){
  function street(dt){
   scoreTick(dt);
   const h=run;if(!h||h.phase!=='escape')return;
-  if(!p.health)return finish(false);
+  if(!p.health||h.online&&multiplayer.jobLost&&!h.settling)return finish(false);
   const dist=distance(h.site),range=escapeRange(h);
   const reported=p.police&&pursuit.dispatchPending;
-  if(!p.wanted&&!reported&&dist>=range)return finish(true);
+  if(!p.wanted&&!reported&&dist>=range){
+   if(!h.coop){
+    if(!h.online)return finish(true);
+    if(!h.settling){
+     h.settling=true;
+     multiplayer.claimSolo().then(success=>{
+      if(run===h)finish(success,success);
+     });
+    }
+    return;
+   }
+   if(h.drove&&p.mode===1&&multiplayer.canSettle&&!h.settling&&h.elapsed>=(h.retryAt||0)){
+    h.settling=true;
+    multiplayer.settle().then(success=>{
+     h.settling=false;h.retryAt=h.elapsed+1;
+     if(success&&run===h)finish(true,true);
+    });
+   }
+  }
+  if(h.coop)h.elapsed+=dt||0;
   if(bag.parent!==models[0].sockets.chest)models[0].sockets.chest.add(bag);
   panel.className='getaway';panel.hidden=false;
   crowdBar.hidden=haul.hidden=choices.hidden=dial.hidden=true;
   put(head.firstChild,'GETAWAY');put(head.lastChild,money(h.value));
   const area=dist>=range?'Area clear':Math.ceil(range-dist)+' m to clear area';
   if(h.car&&p.mode===1&&!h.drove){h.drove=true;api.clearGPS();radio('ROSA','Go go go!')}
-  const next=h.car&&!h.drove?'Get in the car · '+Math.ceil(Math.hypot(p.x-h.car.x,p.z-h.car.z))+' m · '+controls.name('KeyE'):reported?'Police called':p.wanted?'Lose the police':'';
+  const next=h.coop&&h.drove&&!multiplayer.canSettle?'Pick up your crew partner':h.car&&!h.drove?'Get in the car · '+Math.ceil(Math.hypot(p.x-h.car.x,p.z-h.car.z))+' m · '+controls.name('KeyE'):reported?'Police called':p.wanted?'Lose the police':'';
   put(tip,next?next+' · '+area:area);
  }
  function updateRoom(dt){
   const h=run;
   if(!h||h.phase==='escape')return;
+  if(h.coop&&multiplayer.jobLost)return h.phase==='approach'?depart():finish(false);
   h.elapsed+=dt;
   if(h.phase==='approach'){
    const cashier=h.store.clerk.position,{x,z}=api.room.location;

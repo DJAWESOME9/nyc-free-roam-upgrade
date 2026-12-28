@@ -3,6 +3,7 @@
 // Flight, wheel and foot motion all use world-space velocity and fixed-size substeps.
 const MPH_TO_MPS=.44704;
 const vehicleLimits={car:[200,250],heli:[200,230]};
+const trafficKnockdownTime=1.6;
 function createPhysics(city,p,life,callbacks={}) {
   const {abs,sin,cos,sign,min,max,hypot,exp,sqrt}=Math;
   const limit=(v,a,b)=>max(a,min(b,v));
@@ -138,7 +139,7 @@ function createPhysics(city,p,life,callbacks={}) {
     mode=p.mode;spin=yawRate=springV=hitDelay=reverseDelay=pedal=boostLevel=0;
     Object.assign(p,{vx:0,vy:0,vz:0,speed:0,throttle:0,tilt:0,roll:0,steer:0,accel:0,lateral:0,
       braking:false,slip:0,damage:0,disabled:false,crashed:false,suspension:0,
-      clearance:0,landing:0,grounded:true});
+      clearance:0,landing:0,knockdown:0,grounded:true});
     if(mode===2){
       const surface=terrain(p.x,p.z,p.y);
       p.clearance=max(0,p.y-surface.h);p.grounded=!surface.water&&p.clearance<.001;
@@ -149,6 +150,11 @@ function createPhysics(city,p,life,callbacks={}) {
   }
 
   function walk(dt,dir,turn,boost,jump,strafe=0){
+    const down=p.knockdown>0;
+    if(down){
+      p.knockdown=max(0,p.knockdown-dt);
+      dir=turn=strafe=0;boost=jump=false;
+    }
     if(jump&&p.grounded){p.vy=4.35;p.grounded=false;p.landing=0}
     const lateralSpeed=strafe*(boost?8.25+(p.fit||0)*.4:2.75);
     if(p.roofWalk){
@@ -174,7 +180,7 @@ function createPhysics(city,p,life,callbacks={}) {
     }
     p.yaw+=turn*2.18*dt;
     const s=sin(p.yaw),c=cos(p.yaw),speed=dir*(boost?8.25+(p.fit||0)*.4:2.75);
-    const k=p.grounded?(dir||strafe?12:17):1.05;
+    const k=down?6:p.grounded?(dir||strafe?12:17):1.05;
     p.vx=damp(p.vx,s*speed+c*lateralSpeed,k,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,k,dt);
     let x=p.x+dt*p.vx,z=p.z+dt*p.vz;
     function hitsPost(x,z){
@@ -199,7 +205,19 @@ function createPhysics(city,p,life,callbacks={}) {
         p.x+=nx*push;p.z+=nz*push;
       }
       const closing=(p.vx-(car.vx||0))*nx+(p.vz-(car.vz||0))*nz;
-      if(closing<0){callbacks.hurt?.(max(0,-closing-2)*3);p.vx-=nx*closing*.72;p.vz-=nz*closing*.72;car.kick?.(nx*closing*.18,nz*closing*.18);}
+      if(closing<0){
+        const impactSpeed=(car.vx||0)*nx+(car.vz||0)*nz;
+        callbacks.hurt?.(max(0,-closing-2)*3);
+        p.vx-=nx*closing*.72;p.vz-=nz*closing*.72;
+        car.kick?.(nx*closing*.18,nz*closing*.18);
+        if(!down&&impactSpeed>=7&&closing<=-7){
+          const view=p.yaw+(p.orbit||0);
+          p.yaw=Math.atan2(-nx,nz);
+          p.orbit=Math.atan2(sin(view-p.yaw),cos(view-p.yaw));
+          p.knockdown=trafficKnockdownTime;
+          p.crouchOn=false;
+        }
+      }
       break;
     }
     const h=city.ground(p.x,p.z,p.y);

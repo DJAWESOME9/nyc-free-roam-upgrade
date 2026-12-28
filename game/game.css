@@ -634,3 +634,10 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 #gtaHud strong[hidden]{display:none}
 #gtaHud{padding:5px 10px 6px;border-radius:12px;background:#0a1220b8}
 @media (max-height:500px){#gtaHud{top:156px}}
+
+#panel.tutorialPanel{width:min(92%,500px);touch-action:pan-y}
+.tutorialPanel h1{margin-bottom:14px}
+#tutorialObjective{position:absolute;top:24%;left:50%;transform:translateX(-50%);width:max-content;max-width:min(72vw,420px);padding:10px 16px;border:1px solid #fff3;border-radius:14px;background:#0d1b29ed;text-align:center;pointer-events:none}
+#tutorialObjective strong,#tutorialObjective span{display:block}
+#tutorialObjective strong{color:var(--gold);font-size:13px;margin-bottom:3px}
+#tutorialObjective span{font-size:14px}

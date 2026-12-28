@@ -10,7 +10,7 @@ function tunnelFloor(t,x){return -Math.min(24,(x-t.west)*.19,(t.east-x)*.19)}
 function createCity(scene,renderer,atmos) {
  const r=seeded(21284),choose=(a)=>a[Math.floor(r()*a.length)],rr=(a,b)=>a+(b-a)*r();
  const cells=new Map(),streets=[],intersections=[],segments=new Map(),blocks=[],land=[],colliders=[],trees=[],landmarks=[],bridges=[],cast=[],chunks=[];
- const {mat,bake}=cityMaterial(atmos);
+ const {mat,bake}=cityMaterial(atmos),shops=streetShops(scene,mat);
  const regional=buildRegionalBlocks(),midtown=buildMidtownBlocks();
  let M=new MeshBatch(),skipCollider=false;
  const updates=[],context={scene,M,collider,trees,updates};
@@ -118,10 +118,11 @@ function createCity(scene,renderer,atmos) {
   // Northwest corner of Fifth and 38th. Keep the same procedural roof choices.
   if(Math.round(x)===-37&&Math.round(z)===-1275)h=178.4;
   const a=rr(.84,1.12),tint=[a*rr(.9,1.07),a,a*rr(.91,1.04)],rc=choose([0x858586,0xaaa496,0x787877,0x535b5e,0xa5a19a]),front=main?4.5:0;
-  collider(x,z,w,d,h);
+  const host=collider(x,z,w,d,h);
   if(main){
    const shop=Math.floor(r()*16),hall=h>85||Math.abs(Math.floor(x*7+z*13))%3===1;
-   M.box(x,.19,z,w,4.31,d,0xffffff,(hall?32:16)+shop,rc);
+   const store=shops.register(M,x,.19,z,w,4.31,d,(hall?32:16)+shop,rc);
+   if(store)store.host=host;
   }
   let y=front;
   if(h>99&&r()<.66){
@@ -658,6 +659,6 @@ function createCity(scene,renderer,atmos) {
   if(z>-2120)return x< -280?'Hell’s Kitchen':'Midtown';
   if(z>-3468&&Math.abs(x)<308)return 'Central Park';return z<-3520?'Harlem':x<0?'Upper West Side':'Upper East Side'
  }
- updates.push(bronxLife(scene),cityBirds(scene,streets,ground,obstacle));
+ updates.push(shops.update,bronxLife(scene),cityBirds(scene,streets,ground,obstacle));
  return {shore,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,nearest,obstacle,onLand,crossing,district,colliders};
 }

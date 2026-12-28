@@ -51,6 +51,7 @@ function freeLife(ctx){
   try{localStorage.setItem(data.sandbox?freeKey:lifeKey,JSON.stringify(data));localStorage.setItem(modeKey,p.lifeMode?'life':'free')}catch{phone.textContent+=' · unsaved'}
  }
  function setPlayMode(lifeMode){
+  if(typeof multiplayer!=='undefined'&&multiplayer.hasBag){say('Cash in the loot bag first');return false}
   if(tow){say('Wait for the tow truck to unload');return false}
   if(lifeMode===p.lifeMode)return true;
   if(heists.active){say('Finish the getaway first');return false}
@@ -66,6 +67,7 @@ function freeLife(ctx){
   return true;
  }
  function toggleChase(){
+  if(typeof multiplayer!=='undefined'&&multiplayer.hasBag)return say('Lose the police before changing chase settings');
   if(heists.active)return say('Finish the getaway first');
   if(p.lifeMode)return;
   data.chase=!p.police;pursuit.enable(data.chase);save();
@@ -1185,7 +1187,7 @@ function freeLife(ctx){
  }
  const mounts=[],weapons=[],viewRig=new T.Group();
  const sleeveShape=new T.CylinderGeometry(.048,.079,1,12);
- const sleeveFinish=new T.MeshLambertMaterial({color:0x283b53});
+ const sleeveFinish=new T.MeshStandardMaterial({color:0x283b53,roughness:.85,envMapIntensity:.28});
  const axisY=new T.Vector3(0,1,0),wrist=new T.Vector3(),directionToWrist=new T.Vector3();
  function sleeve(){
   const mesh=new T.Mesh(sleeveShape,sleeveFinish);viewRig.add(mesh);mounts.push(mesh);
@@ -1204,20 +1206,20 @@ function freeLife(ctx){
  scene.add(viewRig);viewRig.visible=false;
  const sparks=new T.MeshBasicMaterial({color:0xffc35a});
  const flareGeometry=new T.OctahedronGeometry(.056);
- const gloveGeometry=new T.SphereGeometry(1,10,8),gloveMaterial=new T.MeshLambertMaterial({color:0x273647});
+
  function weaponAt(socket,i,side,firstPerson){
   const item=carriedModel(i);socket.add(item);mounts.push(item);
   const flash=new T.Mesh(flareGeometry,sparks);flash.visible=false;
   flash.scale.set(1,1,2);flash.position.set(0,.069,-item.userData.muzzle-.07);item.add(flash);
   let glove;
   if(firstPerson){
-   glove=new T.Mesh(gloveGeometry,gloveMaterial);glove.scale.set(.058,.067,.092);
+   glove=gloveModel(side);
    glove.position.set(.028*side,-.058,.065);glove.rotation.x=.39;item.add(glove);
   }
   const feed=item.getObjectByName('Feed');
   let support;
   if(firstPerson&&feed&&i!==9){
-   support=new T.Mesh(gloveGeometry,gloveMaterial);support.scale.set(.054,.067,.088);item.add(support);
+   support=gloveModel(-side);item.add(support);
   }
   weapons.push({item,flash,side,firstPerson,feed,support,glove,arm:glove&&sleeve(),other:support&&sleeve(),fired:-Infinity});
  }
@@ -1266,14 +1268,14 @@ function freeLife(ctx){
  }
  // The side window facing the reticle supplies a single firing point.
  const windowRig=new T.Group(),windowArm=new T.Mesh(sleeveShape,sleeveFinish);
- const windowHand=new T.Mesh(gloveGeometry,gloveMaterial),windowFlash=new T.Mesh(flareGeometry,sparks);
+ const windowHand=gloveModel(-1),windowFlash=new T.Mesh(flareGeometry,sparks);
  const windowStart=new T.Vector3(),elbow=new T.Vector3(),windowRay=new T.Vector3(),barrelAxis=new T.Vector3(0,0,-1);
  let windowGun=null,windowShot=-Infinity,windowSide=-1;
  const tracer=new T.Mesh(new T.BoxGeometry(.016,.016,1),new T.MeshBasicMaterial({color:0xffd389,transparent:true,opacity:.8,depthWrite:false}));
  tracer.visible=false;windowRig.add(tracer);
  windowRig.name='Window weapon';windowRig.visible=false;
  windowRig.add(windowArm,windowHand);scene.add(windowRig);
- windowHand.scale.set(.064,.076,.085);
+ windowHand.scale.setScalar(1.08);
  windowFlash.scale.set(1.6,1.6,3);
  function poseWindow(active,t){
   windowRig.visible=!!(active&&windowGun);
@@ -1549,6 +1551,7 @@ function freeLife(ctx){
     if(city.obstacle(v.x,v.z,.05)>v.y||v.y<city.ground(v.x,v.z,v.y)||repairs.panelHit(v,t,true))break;
     const power=Math.round(r.power*(1-.26*Math.max(0,s/r.range-.4)));
     if(parkedHit(v,t,power))break;
+    if(power&&typeof multiplayer!=='undefined'&&multiplayer.hitPlayer(v,()=>confirmHit(t)))break;
     if(pursuit.missileHit(v,t,true,true,false,power)){confirmHit(t);break}
     life.lastHit='';
     const result=life.missileHit(v,t,true,true,power);
@@ -1675,6 +1678,7 @@ function freeLife(ctx){
  }
  function surrender(){
   if(!p.wanted)return;
+  if(typeof multiplayer!=='undefined')multiplayer.abandonBag();
   heists.finish(false);
   const cost=bill('Court fine',p.wanted*350);data.rep=Math.max(-100,data.rep-p.wanted);save();
   if(inside)leave();else if(menu)close();
@@ -1696,7 +1700,7 @@ function freeLife(ctx){
   rail?.ambient(t,p);
   const arrival=portals.update(p,dt,ctx.nearby);
   if(arrival){enter(arrival.a,0,arrival);return}
-  const foot=p.mode===0&&p.health&&!p.crashed&&!p.ride&&!p.changingSeat;
+  const foot=p.mode===0&&p.health&&!p.knockdown&&!p.crashed&&!p.ride&&!p.changingSeat;
   const driving=!tow&&!p.callingTow&&p.mode===1&&p.health&&!p.crashed&&!p.ride&&!p.changingSeat;
   const available=foot||driving,canFire=foot?!!data.gear:driving&&firearms.includes(data.gear);
   if(!available)wheel.close();
@@ -1772,5 +1776,29 @@ function freeLife(ctx){
  addEventListener('blur',()=>held=queued=false);
  p.detain=surrender;p.penalty=n=>{data.local=Math.max(0,data.local-n);data.rep=Math.max(-100,data.rep-n);save()};
  models[1].userData.paint(data.colors[0]);equip();save();
- return {wheel,findCar,findAircraft,blockDoor:portals.block,hangUp:roadside.end,get room(){return room},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,atShop,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ function receiveCombatCash(receipt){
+  const life=profiles[1];
+  if(life.combatReceipts?.includes(receipt.id))return;
+  const label=receipt.amount>0?'Cash taken from player':'Cash lost to player';
+  life.combatReceipts=[...(life.combatReceipts||[]),receipt.id];
+  life.cash=Math.max(0,life.cash+receipt.amount);
+  if(data===life)post(receipt.amount,label);
+  else{
+   life.history=[[label,receipt.amount],...life.history].slice(0,15);
+   try{localStorage.setItem(lifeKey,JSON.stringify(life))}catch{}
+  }
+  say(label+' · '+money(Math.abs(receipt.amount)));
+ }
+ function receiveCrewPayout(receipt){
+  if(receipt.kind==='pvp')return receiveCombatCash(receipt);
+  if(profiles.some(profile=>profile.crewPayouts?.includes(receipt.id)))return;
+  data.crewPayouts=[...(data.crewPayouts||[]),receipt.id];
+  data.heists=(data.heists||0)+1;
+  data.bestHaul=Math.max(data.bestHaul||0,receipt.amount);
+  data.lootTotal=(data.lootTotal||0)+receipt.amount;
+  const label=(receipt.kind==='stolen-bag'?'Recovered loot · ':'Crew payout · ')+receipt.name;
+  earn(receipt.amount,data.sandbox?label+' · '+money(receipt.amount):label);
+  save();
+ }
+ return {wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,atShop,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

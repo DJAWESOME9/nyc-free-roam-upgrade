@@ -25,7 +25,8 @@ function manhattanGroundMap(buildings){
 }
 function realCity(scene,renderer,atmos){
  const {names,roads,land,parks,buildings}=manhattanData;
- const {mat,bake}=cityMaterial(atmos),casters=[];
+ const {mat,bake}=cityMaterial(atmos),casters=[],elevations=new WeakMap();
+ const shops=streetShops(scene,mat);
  mat.uniforms.groundMap.value=manhattanGroundMap(buildings);
  mat.uniforms.hasGroundMap.value=2;
  mat.fragmentShader=mat.fragmentShader.replace('if(tunnelStrip','if(false&&tunnelStrip');
@@ -100,9 +101,20 @@ function realCity(scene,renderer,atmos){
       if(random()>.34||!curbClear(x,z))continue;
       const h=6+random()*4;
       trees.push([x,z,h]);
-      M.box(x,0,z,.28,h*.7,.28,0x6a4c33);
-      M.tube(x,h*.43,z,.7,h*.28,h*.29,0x476c37,6);
-      M.tube(x,h*.71,z,h*.29,h*.32,.46,0x698942,6);
+      // Keep the simulation's random stream independent of cosmetic litter.
+      const scatter=seeded(Math.round(x*709+z*193));
+      M.flat(x,-.019,z,1.32,1.32,0x41403b,-62);
+      M.box(x,-.026,z,.28,h*.7+.026,.28,0x6a4c33);
+      for(let j=0;j<9;j++){
+       const a=scatter()*TAU,r=.72+scatter()*.55;
+       const X=x+Math.cos(a)*r,Z=z+Math.sin(a)*r;
+       const dx=.08*scatter(),dz=.04+scatter()*.06;
+       M.quad([X-dx,-.016,Z-dz],[X-dz*.5,-.016,Z+dx*.5],
+        [X+dx,-.016,Z+dz],[X+dz*.5,-.016,Z-dx*.5],
+        [0xad7633,0x75622f,0xd3a552,0x796c43][j%4],-1,1,1,[0,1,0]);
+      }
+      M.tube(x,h*.43,z,.7,h*.28,h*.29,scatter()<.5?0x425d31:0x355a3c,6,-63);
+      M.tube(x,h*.71,z,h*.29,h*.32,.46,scatter()<.5?0x688443:0x547546,6,-63);
      }
     }
     if(!r.path&&r.len>26){
@@ -125,7 +137,7 @@ function realCity(scene,renderer,atmos){
    // Derive architectural choices from the lot, preserving the shared layout seed.
    const hash=(Math.imul(x,73856093)^Math.imul(z,19349663))>>>0;
    const style=hash%7;
-   let setback=0,topWidth=w,frontage=0;
+   let setback=0,topWidth=w,frontage=0,elevation,store;
    if(empire||chrysler){
     const base=empire?294:236;
     M.box(x,0,z,w,base,w,0xf2eddd,empire?10:12);
@@ -144,7 +156,7 @@ function realCity(scene,renderer,atmos){
     const hall=style===6||style===1||h>105||(style===4&&address()>.53);
     const lobby=style===6?Math.floor(address()*4):4+Math.floor(address()*12);
     frontage=hall?32+lobby:16+shop;
-    M.box(x,-.1,z,w,5,w,0xffffff,frontage);
+    store=shops.register(M,x,-.1,z,w,5,w,frontage);
     const glass=facade<5||facade===12;
     const tint=(glass?[0x84b9ab,0xdbdbe7,0xbacafa,0x9ea4ae,0xf8ebdb,0xa9d6df,0xc1beb9]:
       [0xffceb4,0xfff7e8,0xaf9f92,0xded1c5,0xe9edee,0xc6bfb9,0xffcfac])[style];
@@ -155,6 +167,7 @@ function realCity(scene,renderer,atmos){
      const lower=style===1?11:style===4?8:style===6?7:facade;
      M.box(x,4.9,z,w,setback-4.9,w,lower===facade?tint:0xeee7da,lower,0x78716c,unit);
     }
+    elevation={unit,facade:setback?(style===1?11:style===4?8:style===6?7:facade):facade};
     const floor=setback||4.9;
     M.box(x,floor,z,topWidth,h-floor,topWidth,tint,facade,0x8a8c8e,unit);
     if(w>24)M.box(x,h,z,w*.52,3,w*.42,0x71777b);
@@ -162,6 +175,8 @@ function realCity(scene,renderer,atmos){
    const ob={style,frontage,setback,topHalf:topWidth/2,detailRoof:empire||chrysler?0:h,publicLot:true,mainStreet:(x+z)%5===0,x,z,w:w/2,d:w/2,h:h+(w>24?3:0)};
    if(ob.detailRoof>=9&&h<102&&ob.w>6&&Math.abs(Math.round(x*73+z*113))%4===0)
     ob.tank={x,z,w:2.48,d:2.48,base:ob.h,h:ob.h+8.01};
+   if(store)store.host=ob;
+   if(elevation)elevations.set(ob,elevation);
    colliders.push(ob);
    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)index(objects,x+i*100,z+j*100,ob);
   }
@@ -206,6 +221,13 @@ function realCity(scene,renderer,atmos){
   }
   return point;
  }
+ // Rendering only. The navigation and collision planes remain unchanged.
+ function soleHeight(x,z){
+  const near=closest(x,z);
+  if(!near)return 0;
+  if(near.d<=near.r.width*.5)return near.r.path?-.013:0;
+  return near.d<near.r.width*.5+2.5?-.026:0;
+ }
  function nearest(x,z,yaw,walk=false){
   let a=closest(x,z,!walk);
   if(!a||a.d>22)a=closest(x,z,!walk,true);
@@ -245,8 +267,8 @@ function realCity(scene,renderer,atmos){
   }
   return true;
  }
- return {real:true,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
-  roads:walks,bridges:[],rampPaths:routes,updates:[shadows,blockDetails(scene,{colliders,closest},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
+ return {real:true,soleHeight,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
+  roads:walks,bridges:[],rampPaths:routes,updates:[shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
 }
 
 function drawManhattan(a,city){

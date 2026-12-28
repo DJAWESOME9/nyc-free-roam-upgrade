@@ -103,8 +103,8 @@ function makeAtmosphere(scene,renderer,camera){
  const hemi=new T.HemisphereLight(0xfffaff,0xb9a799,1.69),sun=new T.DirectionalLight(0xffdcac,2.3);
  sun.position.set(-.82,.60,.56);scene.add(hemi,sun);
  const daySky=new T.Color(0xb6c8d8),nightSky=new T.Color(0x131d34),fogTint=new T.Color();
- const dayHemi=new T.Color(0xfffaff),nightHemi=new T.Color(0x909ccc);
- const dayGround=new T.Color(0xb9a799),nightGround=new T.Color(0x46577a);
+ const dayHemi=new T.Color(0xfffaff),nightHemi=new T.Color(0xa5b5df);
+ const dayGround=new T.Color(0xb9a799),nightGround=new T.Color(0x627295);
  const daySun=new T.Color(0xffdcac),duskSun=new T.Color(0xffa45e),nightSun=new T.Color(0x91a9e8);
  let cycleNight=0;
  function cycle(hour){
@@ -114,7 +114,7 @@ function makeAtmosphere(scene,renderer,camera){
   uniforms.sunDir.value.copy(sunDir);sun.position.copy(sunDir).multiplyScalar(1200);
   const edge=T.MathUtils.smoothstep(elevation,-.20,.16),dusk=1-T.MathUtils.smoothstep(Math.abs(elevation),.018,.48);
   cycleNight=1-edge;uniforms.nightT.value=cycleNight;
-  hemi.intensity=.62+1.07*edge;hemi.color.copy(nightHemi).lerp(dayHemi,edge);hemi.groundColor.copy(nightGround).lerp(dayGround,edge);
+  hemi.intensity=.86+.68*edge;hemi.color.copy(nightHemi).lerp(dayHemi,edge);hemi.groundColor.copy(nightGround).lerp(dayGround,edge);
   sun.color.copy(nightSun).lerp(daySun,edge).lerp(duskSun,dusk*(1-edge));
   sun.intensity=.21+2.215*edge+.31*dusk*(1-edge);
   fogTint.copy(nightSky).lerp(daySky,edge).lerp(duskSun,dusk*(1-edge)*.15);

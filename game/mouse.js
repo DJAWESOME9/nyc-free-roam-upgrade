@@ -4,7 +4,7 @@ function mouseLook(canvas,p,look,clear,pause,indoorExplore){
  const fine=matchMedia('(pointer:fine)');
  let alt=false,pending=false,releasing=false,retryAt=0,active=false;
  const locked=()=>document.pointerLockElement===canvas;
- const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&$('phoneShell').hidden&&!p.callingTow&&!alt&&!indoorExplore();
+ const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&$('phoneShell').hidden&&!p.callingTow&&!$('multiplayerDialog')?.open&&!alt&&!indoorExplore();
  function sync(){
   active=playing();
   document.body.classList.toggle('mousePlay',active);
@@ -45,6 +45,8 @@ function mouseLook(canvas,p,look,clear,pause,indoorExplore){
  document.addEventListener('visibilitychange',sync);
  const menus=new MutationObserver(()=>{if(!active&&playing())capture();else sync()});
  for(const id of ['shade','phoneShell','roadside','roomBar'])menus.observe($(id),{attributes:true,attributeFilter:['hidden']});
+ const multiplayerDialog=$('multiplayerDialog');
+ if(multiplayerDialog)menus.observe(multiplayerDialog,{attributes:true,attributeFilter:['open']});
  let exploring=indoorExplore();
  new MutationObserver(()=>{
   const next=indoorExplore();

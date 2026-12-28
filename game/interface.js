@@ -242,8 +242,74 @@ function makeInterface(city,p,actions){
   automatic.onchange=()=>actions.setTime(clock.minutes,automatic.checked);
   sync();
  }
+ const tutorialKey='nyc.tutorial.2';
+ const objective=$('tutorialObjective');
+ let tutorialSeen=false,practice=-1,progress=0;
+ try{tutorialSeen=localStorage.getItem(tutorialKey)==='done'}catch{}
+ function finishTutorial(){
+  if(practice===2&&p.lifeMode&&p.mode===2)actions.practiceMode(1);
+  practice=-1;
+  objective.hidden=true;
+  tutorialSeen=true;
+  try{localStorage.setItem(tutorialKey,'done')}catch{}
+ }
+ function showPractice(){
+  const touch=matchMedia('(pointer:coarse)').matches,key=controls.name;
+  const tasks=[
+   ['Walk','Move a few steps with '+(touch?'the left joystick.':key('KeyW')+' / '+key('KeyA')+' / '+key('KeyS')+' / '+key('KeyD')+'.')],
+   ['Drive','Drive forward a short distance. '+(touch?'Push the joystick up.':'Hold '+key('KeyW')+' to accelerate, '+key('KeyA')+' / '+key('KeyD')+' to steer, and '+key('KeyS')+' to brake.')],
+   ['Fly','Climb in the helicopter. Hold '+(touch?'+':key('KeyE'))+' to gain altitude.'],
+   ['Pick a destination',touch?'Open Places or the minimap and select a destination.':'Open Places with '+key('KeyL')+' and select a destination.']
+  ];
+  const [title,instruction]=tasks[practice];
+  objective.querySelector('strong').textContent=(practice+1)+' / 4 · '+title;
+  objective.querySelector('span').textContent=instruction;
+  objective.hidden=false;
+ }
+ function practiceMotion(before,moving,climbing){
+  if(practice<0||practice>2||p.mode!==practice||before.mode!==p.mode||!p.health||p.crashed)return;
+  if(practice===2){
+   if(climbing)progress+=Math.max(0,Math.min(2,p.y-before.y));
+  }else if(moving){
+   progress+=Math.min(2,Math.hypot(p.x-before.x,p.z-before.z));
+  }
+  if(progress<[3,8,5][practice])return;
+  const next=practice+1;
+  if(next<3&&!actions.practiceMode(next))return;
+  if(next===3&&p.lifeMode&&!actions.practiceMode(1))return;
+  practice=next;progress=0;
+  showPractice();
+  if(practice===3)show('map');
+ }
+ function tutorialPage(){
+  $('panelTitle').textContent='Welcome to NYC';
+  content.innerHTML='<p>Get moving on foot, behind the wheel and in a helicopter. Then pick a destination on the city map.</p><p>Explore freely or switch to Life Mode in Pause. Open Phone → Jobs when you want to earn money on a shift.</p><button id="tutorialNext" class="primary">Start practice</button><button id="tutorialSkip">Skip tutorial</button>';
+  $('tutorialNext').onclick=()=>{
+   if(!actions.practiceMode(0,true))return;
+   practice=0;progress=0;
+   show('');showPractice();
+  };
+  $('tutorialSkip').onclick=()=>{finishTutorial();show('')};
+  $('panelTitle').focus({preventScroll:true});
+ }
+ function tutorialKeyboard(e){
+  if(screen!=='tutorial')return false;
+  if(e.key==='Escape'){e.preventDefault();finishTutorial();show('')}
+  if(e.key==='Tab'){
+   const buttons=[...panel.querySelectorAll('button:not([hidden])')];
+   const index=buttons.indexOf(document.activeElement),next=index+(e.shiftKey?-1:1);
+   if(next<0||next>=buttons.length||index<0){
+    e.preventDefault();buttons[e.shiftKey?buttons.length-1:0].focus();
+   }
+  }
+  return true;
+ }
  let closeMap;
  function show(type,shop){
+  $('hud').inert=$('game').inert=type==='tutorial';
+  $('panelTitle').tabIndex=-1;
+  $('exitBtn').hidden=type==='tutorial';
+  panel.classList.toggle('tutorialPanel',type==='tutorial');
   controls.cancel();closeMap?.();closeMap=null;
   $('shade').classList.toggle('timeOpen',type==='time');
   $('shade').classList.toggle('helicopterShopOpen',type==='helicopterShop');
@@ -251,7 +317,8 @@ function makeInterface(city,p,actions){
   panel.classList.toggle('atlasPanel',type==='map');panel.scrollTop=0;
   p.paused=!!type;screen=type;$('shade').hidden=!type;actions.clear();actions.volume();
   if(!type){$('game').focus({preventScroll:true});return}
-  $('panelTitle').textContent=type=='controls'?'Controls':type=='map'?'City map':'Paused';
+  $('panelTitle').textContent=type=='controls'?'Controls':type=='map'?(practice===3?'Pick a destination':'City map'):'Paused';
+  if(type==='tutorial'){tutorialPage();return}
   if(type==='time'){
    $('panelTitle').innerHTML='Time of day <output id="timeReadout" for="timeSlider"></output>';
    showTime();
@@ -280,7 +347,11 @@ function makeInterface(city,p,actions){
    content.innerHTML='<p>Press '+controls.name('KeyY')+' to honk while driving with sound enabled. Move the mouse to look and aim. Strafe without turning on foot. Press '+controls.name('Digit2')+' away from your parked car for walking directions. At a building, press '+controls.name('KeyE')+' to open the door, then walk through. Hold Alt to use the HUD. Escape releases the mouse.</p><p>Switch between Free Mode and Life Mode in Pause. Choose a destination with L or Tab. Life Mode gives directions on the minimap. Free Mode lets you travel instantly. In Life Mode, police are always active. Press 3 to buy aircraft, then call one for free at an airport. Police respond after an officer sees you, a witness reports you, or an alarm sounds. Repeat offenses raise your level. Break sight with the blue cones or enter a green safe alley until the search ends. Hold '+controls.name('KeyQ')+' and move the mouse or scroll to choose a weapon. Release to equip. Buy weapons and ammo in Phone → Gear. Fire your equipped gun from a side window. R reloads. Holster with Z and press R, or click the condition meter. Life Mode requires stopping at a repair shop and approving the estimate. Disabled cars can be towed. Free Mode repairs are instant. The missile arrow points toward the incoming threat. Change direction or loop with B or the Loop button. Roadblocks appear from three stars. At one, two and three stars in Life Mode, stay out of sight for 4, 6 or 8 seconds to escape. Avoid yellow spike strips. Release Fire to cool aircraft machine guns. Ten seconds of continuous fire locks them for ten seconds. Police cars have 100 HP and tanks have 300 HP. Interceptors join the chase at four stars. Hold E or + to loop a plane, or tap X or Roll for a barrel roll.</p><p>Press H to use a supply. Tap your health bar to pick one or find stores. Health recovers slowly after eight seconds without damage.</p><p>Headlights come on at dusk and in tunnels. Press F or tap Headlights to override until you exit the car.</p><p>Cars have momentum, suspension, tire grip and visible crash damage. Helicopters can descend close to streets. Hard impacts trigger an explosion. Tap the clock to set the time of day. Auto cycle runs a full day in 30 minutes.</p><p>On touchscreens, tap Gear to shop or hold it and slide to a weapon. Use the joystick to move and drag the scenery to look around. Hold Boost to run or drive faster. Tap Jump on foot or Headlights while driving. Use + and − to change altitude.</p><button class="primary" data-show="">Back to game</button>';
    controls.panel(content);
   }else if(type=='pause'){
-   content.innerHTML='<button class="primary" data-show="">Resume</button><button data-show="time">Time of day</button><button data-show="map">City map</button><button data-show="controls">Controls</button><button id="reset">Return to East River</button>';
+   content.innerHTML='<button class="primary" data-show="">Resume</button><button data-show="time">Time of day</button><button data-show="map">City map</button><button data-show="controls">Controls</button><button data-show="tutorial">Tutorial</button><button id="reset">Return to East River</button>';
+   if(practice>=0){
+    const skip=document.createElement('button');skip.textContent='Skip tutorial';
+    skip.onclick=()=>{finishTutorial();show('')};content.append(skip);
+   }
    content.prepend(modeSelector(p,on=>{
     if(!actions.setPlayMode(on))return false;
     show('pause');
@@ -315,7 +386,13 @@ function makeInterface(city,p,actions){
    }
    if(p.lifeMode)$('reset').remove();else $('reset').onclick=()=>{actions.reset();show('')};
   }else{
-   if(realNY)closeMap=showManhattan(content,atlas,p,city,actions,()=>show(''),arrow);else closeMap=showPlaces(content,atlas,p,actions,()=>show(''),arrow,city);
+   const select=action=>(...args)=>{
+    const result=action(...args);
+    if(practice===3&&p.health&&!p.crashed)finishTutorial();
+    return result;
+   };
+   const mapActions={...actions,visit:select(actions.visit),travel:select(actions.travel)};
+   if(realNY)closeMap=showManhattan(content,atlas,p,city,mapActions,()=>show(''),arrow);else closeMap=showPlaces(content,atlas,p,mapActions,()=>show(''),arrow,city);
   }
   for(let b of content.querySelectorAll('[data-show]'))b.onclick=()=>show(b.dataset.show);
   $('exitBtn').focus({preventScroll:true});
@@ -324,6 +401,6 @@ function makeInterface(city,p,actions){
  $('timeBtn').onclick=()=>show('time');
  $('placesBtn').onclick=$('miniBtn').onclick=()=>show('map');$('pauseBtn').onclick=()=>show('pause');$('controlsBtn').onclick=()=>show('controls');$('exitBtn').onclick=()=>show('');
  $('audioBtn').onclick=()=>{let on=actions.sound();$('audioBtn').querySelector('use').setAttribute('href',on?'#sound':'#mute');$('audioBtn').setAttribute('aria-label','Turn sound '+(on?'off':'on'));$('game').focus({preventScroll:true})};
- $('shade').onclick=e=>{if(e.target===$('shade'))show('')};
- return {update,show,toggle(type){show(screen==type?'':type)}}
+ $('shade').onclick=e=>{if(e.target===$('shade')&&screen!=='tutorial')show('')};
+ return {update,show,tutorialKeyboard,practiceMotion,get practicing(){return practice>=0&&practice<3},firstPlay(){if(!tutorialSeen)show('tutorial')},toggle(type){show(screen==type?'':type)}}
 }

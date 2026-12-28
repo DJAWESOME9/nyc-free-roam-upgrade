@@ -11,6 +11,50 @@ function blockDetails(scene,city,material){
   cells.get(id).push(b);
  }
  const iron=0x323537,edge=0x656463;
+ // Match the atlas bays exactly. The existing wall becomes the back plane
+ // of the window reveals. Only streamed visual batches contain the trim.
+ function surround(M,b,profile){
+  const {x,z,w,frontage}=b,{unit,facade}=profile;
+  const glass=facade<5||facade===12;
+  const columns=[12,16,12,16,10,12,14,10,10,12,12,16,12,10,9,12][facade];
+  const pitch=unit/columns,story=29.6/([7,13,14,15].includes(facade)?7:8);
+  const top=Math.min(b.setback||b.detailRoof,4.9+6*story);
+  const stone=glass?0x566672:[0xa39380,0xb9ac94,0x8c8174][b.style%3];
+  const shops=Math.max(1,Math.round(w*2/14)),bay=2*w/shops;
+  for(const axis of [0,1])for(const s of [-1,1]){
+   // Atlas U follows the face winding, including the two reversed sides.
+   function trim(u,y,width,height,depth,color){
+    const a=s*(w+depth*.5-.012),t=(axis?-s:s)*u;
+    M.box(x+(axis?a:t),y,z+(axis?t:a),axis?depth:width,height,axis?width:depth,color);
+   }
+   trim(0,4.77,2*w+.38,.2,.33,stone);
+   trim(0,4.58,2*w+.18,.14,.18,iron);
+   for(let j=0;j<=shops;j++){
+    const start=j*bay-w;
+    trim(start,-.08,.34,4.84,.29,stone);
+    trim(start,-.08,.44,.59,.38,edge);
+    if(j===shops||frontage>=32)continue;
+    trim(start+bay*.5,3.36,bay,.106,.31,iron);
+    for(let t=0;t<=6;t++)trim(start+bay*(19+79*t)/512,.11,.094,3.25,.16,iron);
+    // Display sill stops either side of the entrance.
+    for(const [offset,len] of [[19,237],[335,158]])
+     trim(start+bay*(offset+len/2)/512,.08,bay*len/512,.19,.26,edge);
+   }
+   for(let j=0;j*pitch<2*w;j++){
+    const u=j*pitch-w;
+    trim(u,4.94,glass?.084:.205,top-4.94,glass?.19:.16,stone);
+   }
+   for(let y=4.9;y+story<=top+.01;y+=story){
+    trim(0,y+.014,w*2+.14,.118,glass?.18:.25,stone);
+    if(glass)continue;
+    for(let j=0;(j+1)*pitch<2*w+.01;j++){
+     const u=(j+.5)*pitch-w;
+     trim(u,y+story*.265-.134,pitch*.72,.132,.31,0xc3b498);
+     trim(u,y+story*.875,pitch*.69,.104,.195,stone);
+    }
+   }
+  }
+ }
  function* build(id){
   const M=new MeshBatch();
   // Spread dense blocks across updates. Publish only complete geometry.
@@ -20,6 +64,8 @@ function blockDetails(scene,city,material){
    const {x,z,w,detailRoof:h}=b;
    const seed=Math.abs(Math.round(x*73+z*113));
    if(h<9||w<4)continue;
+   const profile=city.elevations?.get(b);
+   if(profile)surround(M,b,profile);
    const unit=w>12?2.4:1.25;
    const top=b.topHalf||w;
    for(const s of [-1,1]){

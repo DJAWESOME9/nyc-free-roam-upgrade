@@ -94,7 +94,7 @@ function boot(){
  const streetStart=realNY?start:{...start,x:1160,y:0,z:1220.5,yaw:-PI/2,view:-PI/2,orbit:0,mode:1};
  const lifeMode=savedLifeMode();
  const p={...(lifeMode?streetStart:start),lifeMode,paused:false};
- const footHeight=(x,z)=>city.ground(x,z,p.y);
+ const footHeight=city.soleHeight||((x,z)=>city.ground(x,z,p.y));
  models.forEach((m,i)=>m.visible=i===p.mode);let t=0,first=true,drag=null,stickX=0,stickY=0,interact=0,ui;
  city.lampPosts=street.lampPosts; p.health=100;let hitUntil=0,healAt=0;
  function hurt(amount){
@@ -367,8 +367,10 @@ function boot(){
   if(runner.time>5){scene.remove(o);runner=null}
  }
  function action(){
-  if(p.paused||p.crashed||p.ride||!p.health)return;
+  if(p.paused||p.crashed||p.ride||p.knockdown||!p.health)return;
   if(p.towing||transfer)return;
+  const lootBag=!world.onHeist&&!world.job&&multiplayer.nearbyBag(cityPose());
+  if(lootBag)return ['Pick up loot bag',()=>multiplayer.pickupBag(lootBag),controls.name('KeyE')];
   if(world.onHeist)return nearCar()?['Get in',()=>switchSeat(true),controls.name('KeyE')]:jackable()?['Jack car',jack,controls.name('KeyE')]:undefined;
   if(p.lifeMode&&p.mode===1&&world.needsRepair()&&world.atShop()&&!p.windowAim)
    return [world.serviceHint(),world.repair,controls.name('KeyR')];
@@ -417,6 +419,10 @@ function boot(){
   return world.nearby();
  }
  function interactHere(){
+  if(multiplayer.ride)return true;
+  if(multiplayer.pickupNearby(cityPose())){
+   multiplayer.boardCar();return true;
+  }
   const option=action();if(!option)return false;
   option[1]();return true;
  }
@@ -503,8 +509,9 @@ function boot(){
   world.endJob();aircraft(null);Object.assign(p,start);
   p.view=realNY?p.yaw:openingHeading();p.orbit=p.view-p.yaw;restart()
  }
- function mode(n,force=false){
-  if(p.towing)return;
+ function mode(n,force=false,training=false){
+  if(!force&&multiplayer.ride)return;
+  if(p.towing||!force&&p.knockdown)return;
   if(transfer&&!force)return;
   if(!force&&!world.job&&p.health&&!p.crashed&&!p.ride){
    if(n===0&&p.mode===1)return switchSeat(false);
@@ -528,7 +535,7 @@ function boot(){
     if(allowed(x,z)&&Math.abs(city.ground(x,z)-p.y)<1){p.x=x;p.z=z;break}
    }
   }
-  if(n===2&&p.lifeMode){world.open('Aircraft');return}
+  if(n===2&&p.lifeMode&&!training){world.open('Aircraft');return}
   if(n==p.mode&&!force&&!p.plane)return;
   if(p.lifeMode&&p.ride?.ferry)return;
   if(p.ride?.ferry){ferry.skip(t);if(ferry.update(t,p))restart()}
@@ -629,7 +636,19 @@ function boot(){
  }
  const doors=cityDoors(scene,city),rail=realNY?null:metroRail(scene,city);
  city.streetLabels=street.streetLabels;
- ui=makeInterface(city,p,{pursuit,setPlayMode:on=>world.setPlayMode(on),toggleChase:()=>world.toggleChase(),cityClock,setTime,display,setDisplay,clear,mode,reset,travel,visit,clearGPS:()=>world.clearGPS(),recover,paintHelicopter,get helicopterPaint(){return helicopterPaint},sound:()=>sound.toggle(p),volume:()=>sound.volume(p)});
+ function practiceMode(n,begin=false){
+  if(p.towing||p.ride||p.crashed||!p.health||world.busy||world.job||world.room){
+   notifyPlayer('Finish your current activity before starting practice');
+   return false;
+  }
+  if(begin){
+   p.x=streetStart.x;p.z=streetStart.z;p.y=streetStart.y;p.yaw=streetStart.yaw;
+  }
+  clear();
+  mode(n,true,true);
+  return p.mode===n;
+ }
+ ui=makeInterface(city,p,{pursuit,setPlayMode:on=>world.setPlayMode(on),toggleChase:()=>world.toggleChase(),cityClock,setTime,display,setDisplay,clear,mode,practiceMode,reset,travel,visit,clearGPS:()=>world.clearGPS(),recover,paintHelicopter,get helicopterPaint(){return helicopterPaint},sound:()=>sound.toggle(p),volume:()=>sound.volume(p)});
  function size(){
   let w=innerWidth,h=innerHeight;if(p.mode==2&&p.x==start.x&&p.z==start.z&&p.yaw==start.yaw&&!drag){p.view=openingHeading();p.orbit=p.view-p.yaw}camera.aspect=w/h;camera.updateProjectionMatrix();
   const scale={high:1,medium:.78,low:.55}[display.quality];
@@ -640,6 +659,7 @@ function boot(){
  size();addEventListener('resize',size);
  function press(e,code){
   if(!code)return;
+  if(multiplayer.ride&&!["Escape","KeyP","KeyM","Look"].includes(code))return;
   if(!$('phoneShell').hidden&&e.target.closest?.('#phoneBody')&&['Tab','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))return;
   if(p.callingTow){
    if(['Escape','KeyN','KeyR'].includes(code))world.hangUp();
@@ -657,7 +677,7 @@ function boot(){
    if(!keys.has('ControlLeft')||!code||p.paused)return;
    e.preventDefault();
   }
-  if(p.restrained&&p.mode===0&&!['Escape','KeyP','KeyM'].includes(code))return;
+  if((p.restrained||p.knockdown)&&p.mode===0&&!['Escape','KeyP','KeyM'].includes(code))return;
   if(p.paused&&($('shade').classList.contains('timeOpen')||$('shade').classList.contains('helicopterShopOpen')||e.target?.classList?.contains('placeCategory')||e.target?.classList?.contains('metroSearch'))){
    if(code==='Escape')ui.show('');
    return;
@@ -710,7 +730,7 @@ function boot(){
   if(code=='KeyC'){p.close=!p.close;p.orbit=0;p.pitch=0;p.zoom=1}
   keys.add(code)
  }
- addEventListener('keydown',e=>press(e,controls.resolve(e.code)));
+ addEventListener('keydown',e=>{if(!ui.tutorialKeyboard(e))press(e,controls.resolve(e.code))});
  function release(code){
   keys.delete(code);
   if(code==='KeyQ')selector?.close(true);
@@ -831,6 +851,25 @@ function boot(){
   car(i){if(p.mode===2)return notifyPlayer('Exit the aircraft before ordering a car');const r=city.nearest(p.x,p.z,p.yaw);useCar(i,{x:r.x,z:r.z-54.5})}
  });
  selector=world.wheel;
+ function cityPose(){
+  return {x:p.x,y:p.y,z:p.z,yaw:p.yaw,mode:p.mode,speed:p.speed,indoors:!!world.inside,alive:!!p.health,wanted:p.wanted||0,dispatchPending:pursuit.dispatchPending,carriedCash:p.lifeMode?Math.max(0,Math.floor(world.data.cash)):0};
+ }
+ let forcedBagChase=false;
+ multiplayer.init(scene,cityPose,world.receiveCrewPayout,health=>{
+  p.health=Math.min(p.health,health);
+  if(!p.health)p.downUntil=t+2;
+  healAt=t+8;
+ },bag=>{
+  if(bag){
+   forcedBagChase=!p.police;
+   if(forcedBagChase)pursuit.enable(true);
+   pursuit.alarm(3,null,true);
+   notifyPlayer('Loot bag picked up · Lose the police');
+  }else if(forcedBagChase){
+   if(!p.wanted&&!pursuit.dispatchPending)pursuit.enable(false);
+   forcedBagChase=false;
+  }
+ });
  const mouse=mouseLook(canvas,p,(dx,dy)=>{
   if(selector.active){selector.move(dx,dy);return}
   const sensitivity=p.scope?.00094:.0027;
@@ -947,7 +986,7 @@ function boot(){
  let windowBlend=0,windowOffset=0;
  const windowRotation=new T.Quaternion(),windowAngles=new T.Euler();
  function positionCamera(){
-  if(!transfer)return frameCamera(p);
+  if(!transfer)return frameCamera(p.knockdown&&p.close?{...p,close:false}:p);
   const {enter,car,eye,orientation,fov,start}=transfer;
   frameCamera(enter?{...p,...car,mode:1,view:car.yaw,orbit:0,pitch:0,close:false,grounded:true}:p);
   const u=T.MathUtils.smoothstep((t-start)/.95,0,1);
@@ -1081,11 +1120,13 @@ function boot(){
  }
  const mirror=$('rearView'),mirrorContext=mirror.getContext('2d',{alpha:false});
  const rearCamera=new T.PerspectiveCamera(31,4,.15,17500);
- let mirrorTime=-1,mirrorVehicle=null;
- function rearView(active){
+ let mirrorTime=-1,mirrorVehicle=null,reflectionDeferred=false;
+ function mirrorDue(active){
   mirror.hidden=!!p.towing||p.mode===0||p.crashed||!!p.ride;
-  if(mirror.hidden){mirrorVehicle=null;return}
-  if(mirrorVehicle===active&&t-mirrorTime<1/(display.quality==='low'?10:20))return;
+  if(mirror.hidden){mirrorVehicle=null;return false}
+  return mirrorVehicle!==active||t-mirrorTime>=1/(display.quality==='low'?10:20);
+ }
+ function rearView(active){
   mirrorVehicle=active;mirrorTime=t;
   const car=p.mode===1;
   rearCamera.position.set(p.x,p.y+(car?1.55:2.4),p.z);
@@ -1104,10 +1145,25 @@ function boot(){
   active.visible=visible;
  }
  let prevT=0;
+ let previousRide;
  function render(dt){
+  multiplayer.draw(dt);
+  const ride=multiplayer.ride;
+  if(ride){
+   if(!previousRide){keys.clear();p.yaw=p.view=ride.yaw;p.orbit=0}
+   const blend=1-Math.exp(-18*dt);
+   p.x+=(ride.x-p.x)*blend;p.y+=(ride.y-p.y)*blend;p.z+=(ride.z-p.z)*blend;
+   p.yaw=ride.yaw;p.speed=0;p.vy=0;
+  }else if(previousRide){
+   p.x=previousRide.x+2.1*Math.cos(previousRide.yaw);
+   p.z=previousRide.z+2.1*Math.sin(previousRide.yaw);
+   p.y=city.ground(p.x,p.z,previousRide.y);
+   p.grounded=true;
+  }
+  previousRide=ride;
+  const practiceStart=ui.practicing&&dt>0?{x:p.x,y:p.y,z:p.z,mode:p.mode}:null;
   t+=dt;
   p.crouch=damp(p.crouch||0,p.mode===0&&p.grounded&&!transfer&&!p.ride&&!p.restrained&&p.crouchOn?1:0,13,dt);
-  p.eyeDrop=p.mode===0?.44*p.crouch+.67*(p.stagger||0):0;
   city.flights?.update(t);
   if(cityClock.automatic)cityClock.minutes=(cityClock.minutes+dt*1440/1800)%1440;
   atmosphere.cycle(cityClock.minutes/60);
@@ -1119,14 +1175,18 @@ function boot(){
   }
   if(p.health===0){
    if(p.crashed)p.recoverIn=Math.max(0,p.downUntil-t);
-   if(t>=p.downUntil)world.respawn();
+   if(t>=p.downUntil&&multiplayer.respawn())world.respawn();
   }else if(p.crashed){
    p.recoverIn-=dt;
    if(p.recoverIn<=0){
     if(p.mode!==2&&p.lifeMode)notifyPlayer('Recovery · '+world.bill('Recovery',125));
     recover();
    }
-  }else if(!p.ride&&!transfer&&!p.towing)advance(dt);
+  }else if(!ride&&!p.ride&&!transfer&&!p.towing)advance(dt);
+  if(!p.health&&p.knockdown>.46)p.knockdown=Math.max(.46,p.knockdown-dt);
+  const fall=p.knockdown?Math.min(T.MathUtils.smoothstep(trafficKnockdownTime-p.knockdown,0,.23),
+   T.MathUtils.smoothstep(p.knockdown,0,.46)):0;
+  p.eyeDrop=p.mode===0?.44*p.crouch+.67*(p.stagger||0)+.9*fall:0;
   if(p.mode===0&&!transfer)world.blockDoor(p);
   if(p.towing)world.towStep(dt);
   if(!realNY&&ferry.update(t,p))restart();
@@ -1144,9 +1204,9 @@ function boot(){
   $('rollBtn').hidden=false;$('loopBtn').hidden=!!p.plane;
   const active=models[p.mode];
   const hover=p.mode===2&&!p.plane?Math.sin(t*1.23)*.108*clamp(p.clearance/4,0,1):0;
-  active.position.set(p.x,p.y+.012+hover,p.z);
-  p.footHeight=!realNY&&p.mode===0&&p.grounded&&!p.roofWalk&&!transfer?footHeight:null;
-  active.rotation.set(p.tilt,-p.yaw,p.roll,'YXZ');active.userData.update(t,dt,p.speed,p.steer,p);
+  active.position.set(p.x,p.y+.012+hover+.22*fall,p.z);
+  p.footHeight=p.mode===0&&p.grounded&&!p.roofWalk&&!transfer&&!fall?footHeight:null;
+  active.rotation.set(p.tilt+1.53*fall,-p.yaw,p.roll,'YXZ');active.userData.update(t,dt,fall?0:p.speed,p.steer,p);
   if(parkedCar&&p.mode===1&&!transfer&&!world.job)parkedCar=null;
   if(parkedCar&&!world.job)models[1].visible=true;
   if(transfer)animateSeat();
@@ -1171,12 +1231,27 @@ function boot(){
   sight.update(dt,p.mode,camera);updateActivities();missiles.update(t,dt,down('KeyG'));world.update(dt,t);
   // Animate cloud drift and waves every frame, even at lower reflection rates.
   atmosphere.uniforms.clockT.value=t;
-  if(first||timeChanged||t-prevT>1/({high:26,medium:14,low:7}[display.quality])){atmosphere.update(t,models[p.mode],first||timeChanged);prevT=t}
+  const forceReflection=first||timeChanged;
+  const mirrorActive=models[p.mode],updateMirror=mirrorDue(mirrorActive);
+  let drewReflection=false;
+  if(forceReflection||t-prevT>1/({high:26,medium:14,low:7}[display.quality])){
+   // Give an overdue reflection the next frame even when the mirror is due again.
+   if(updateMirror&&!forceReflection&&!reflectionDeferred)reflectionDeferred=true;
+   else{
+    const before=renderer.info.render.frame;
+    atmosphere.update(t,mirrorActive,forceReflection);
+    drewReflection=renderer.info.render.frame!==before;
+    prevT=t;reflectionDeferred=false;
+   }
+  }
   $('deathScreen').hidden=p.health>0||p.paused;
-  rearView(models[p.mode]);
-  if(active===models[p.mode]&&!transfer)active.visible=!p.crashed&&!p.ride?.ferry&&!(p.mode==0&&p.close);
+  if(updateMirror&&(!drewReflection||forceReflection))rearView(mirrorActive);
+  if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&!p.knockdown);
   const before=renderer.info.render.frame;renderer.render(scene,camera);
   if(renderer.info.render.frame!==before)optics(dt);
+  if(practiceStart)ui.practiceMotion(practiceStart,
+   !!stickX||!!stickY||down('KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'),
+   down('KeyE','Space'));
   world.capture();ui.update(t,first||timeChanged);sound.update(p);first=false;timeChanged=false;
  }
  let lastFrame=performance.now();
@@ -1205,7 +1280,7 @@ function boot(){
   requestAnimationFrame(frame)
  }
  if(mouse.desktop&&!notice)notifyPlayer('Mouse to look · Hold Alt for cursor');
- render(0);$('startup').hidden=true;lastFrame=performance.now();requestAnimationFrame(frame);
+ render(0);$('startup').hidden=true;ui.firstPlay();lastFrame=performance.now();requestAnimationFrame(frame);
 }
 function reportBoot(err){console.error(err);$('startupText').textContent='Couldn’t start the 3D view. '+(err.message||err)+' Try a browser with WebGL enabled.';$('startup').hidden=false}
 requestAnimationFrame(()=>requestAnimationFrame(()=>{try{boot()}catch(err){reportBoot(err)}}));

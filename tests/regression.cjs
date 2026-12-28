@@ -82,3 +82,29 @@ jam.parkedVehicle=null;
 for(let i=0;i<42;i++)queue(.05,20,0,90,18.75+i*.05,jam,c=>{if(c.x>80)car=c});
 assert(car.z>0&&car.x>97);
 console.log('Passing, two blocked lanes and queued intersection passed.');
+
+// The same lane must allow an unavoidable bumper contact and a safe yield.
+for(const {speed,distance,contact} of [
+ {speed:13,distance:4,contact:true},
+ {speed:13,distance:25,contact:false},
+ {speed:3,distance:4,contact:false}
+]){
+ const drive=manhattanTraffic(streets.map(r=>({...r,width:7})),()=>.20,()=>({}));
+ drive(0,220,0,200,11,{},c=>{car=c});
+ car.speed=speed;
+ const x=car.x+distance,z=car.z;
+ let impactSpeed=0;
+ for(let i=1;i<=200;i++){
+  drive(.02,x,0,z,11+i*.02,{mode:0},c=>{car=c});
+  if(x-car.x<3&&x>=car.x&&Math.abs(z-car.z)<1.35){
+   impactSpeed=car.speed;
+   break;
+  }
+ }
+ if(contact)assert(impactSpeed>8,'Late crossing reaches the bumper with momentum');
+ else{
+  assert.equal(impactSpeed,0,'Traffic yields when it can stop');
+  assert(car.speed<.1,'Car remains stopped for the pedestrian');
+ }
+}
+console.log('Pedestrian yields and unavoidable traffic contact passed.');

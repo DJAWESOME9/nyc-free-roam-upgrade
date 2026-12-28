@@ -1,5 +1,6 @@
 module.exports=async(page,assert,tick)=>{
  const key=k=>page.keyboard.press(k);
+ if(await page.locator('#tutorialSkip').isVisible())await page.locator('#tutorialSkip').click();
  await key('1');await tick(1.25);
  await key('Control');await tick(.45);
  assert(await page.evaluate(()=>test.p.crouch>.98));
@@ -41,4 +42,37 @@ module.exports=async(page,assert,tick)=>{
  });
  console.log('Wall, car, flinch, bystander, ammo unchanged, injury',fear);
  assert.deepEqual(fear,[false,false,true,false,true,false]);
+ const hit=await page.evaluate(()=>{
+  const {p,life,models,keys,render,renderer}=test;
+  const original=renderer.render;
+  renderer.render=()=>{};
+  function step(){life.nearby.length=0;render(1/30)}
+  function impact(speed){
+   life.nearby.splice(0,life.nearby.length,{x:p.x,y:p.y,z:p.z+2.85,yaw:0,vx:0,vz:-speed});
+   render(1/30);
+  }
+  try{
+   impact(5);
+   const light=p.knockdown;
+   for(let i=0;i<30;i++)step();
+   const before=p.health;
+   p.close=true;
+   impact(12);
+   for(let i=0;i<12;i++)step();
+   const down={health:p.health,before,angle:models[0].rotation.x,visible:models[0].visible};
+   const position=[p.x,p.z];
+   keys.add('KeyW');
+   for(let i=0;i<15;i++)step();
+   const drift=Math.hypot(p.x-position[0],p.z-position[1]);
+   for(let i=0;i<30;i++)step();
+   return {light,down,drift,recovered:p.knockdown===0&&Math.abs(models[0].rotation.x)<.01&&Math.abs(p.speed)>1};
+  }finally{
+   keys.delete('KeyW');renderer.render=original;
+  }
+ });
+ assert.equal(hit.light,0);
+ assert(hit.down.health<hit.down.before&&hit.down.health>0);
+ assert(hit.down.angle>1.4&&hit.down.visible);
+ assert(hit.drift<.25);
+ assert(hit.recovered);
 };

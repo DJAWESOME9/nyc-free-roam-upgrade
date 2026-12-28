@@ -4,6 +4,30 @@
 
 Open **Play NYC.command** in Finder if the server has stopped. Keep its Terminal window open while playing. The server only listens on this Mac and serves the game folder. Local progress and controls are separate from the original hosted game. Use the same browser profile and address to keep local saves.
 
+## Shared city multiplayer
+
+From this folder, run `node server/city.cjs` with Node.js 20 or newer. Open [Manhattan multiplayer](http://localhost:8737/?manhattan=1) and choose **Multiplayer → Connect** (hold Alt to show the cursor on desktop) with a blank code to create a city. Friends on your local network open `http://<host LAN IP>:8737/?manhattan=1` and enter the displayed code. Everyone needs to open the same map. Keep the host running for the session.
+
+The server uses built-in Node modules and runs on your own computer without hosting fees or subscriptions. It defaults to eight players per city. Start it with `NYC_CAPACITY=32 node server/city.cjs` to try a larger session. The 32-player setting has passed admission checks and still needs a full gameplay load test. To bind only to this computer, start it with `NYC_HOST=127.0.0.1 node server/city.cjs`.
+
+Nearby players appear as cyan markers outdoors. Separate players and crews can run bank, jewelry, and pawn shop jobs at different locations at the same time.
+
+### Two-player heists
+
+1. Join the same city. In the Multiplayer menu, leave **Crew code** blank and choose **Connect to crew** to create a crew. Give your partner the displayed code.
+2. The leader starts a robbery normally and collects the loot. The partner stays outside for pickup. The crew HUD shows the shared bag total and distance to the pickup when the leader exits.
+3. The leader gets into the marked getaway car and stops for the partner. The partner walks up and selects **Board getaway car** or presses the interact key. The leader drives both players away and clears the police. The server divides the bag evenly and gives an extra dollar to the leader if the total is odd.
+
+Each crew reserves its job location until it ends. The leader runs the interior, and the other player has the passenger role. Shared indoor interactions and citywide NPC simulation are future work. Cities, crews, active jobs, and unclaimed payouts live in server memory. Claimed payouts are saved in the receiving browser's current profile.
+
+### Player combat
+
+In a shared city, on-foot firearms can hit other players outdoors. Defeated players respawn at the hospital with brief protection. A PvP kill transfers 10% of the defeated player's carried Life Mode cash, rounded down and capped at $500, to the winner's Life Mode wallet. Free Mode players carry no cash to lose. Bank balances are separate from the transfer. Seated crew passengers and airborne players are outside the current PvP hit rules.
+
+A player killed during an outdoor heist getaway drops their bag. Approach it on foot and use the interact control to pick it up. The pickup triggers three wanted stars. To cash in, clear the police and move at least 75 m from where you picked up the bag. Anyone nearby can claim a dropped bag, and a carrier killed during the chase drops it again. Unclaimed bags expire after three minutes.
+
+Run `node --test tests/multiplayer.cjs` to verify both capacity settings, nearby snapshots, concurrent job reservations, boarding, and split payouts.
+
 ## Fifth Avenue building comparison
 
 Open [the comparison in a browser](Playtests/Fifth%20Avenue%20comparison.html). Drag the divider to compare three matched camera views at West 38th. Evening shows the current build at 7:12 PM.

@@ -660,12 +660,12 @@ function createPursuit(scene,city,p,life,hurt,shootDown,blast,gunshot,line=()=>{
   if(reported&&!repeat)burst=stars===1?1.7:.75;
  }
  p.reportCrime=reportCrime;
- function reportCrime(points,alarm=false,clerk=null){
-  if(p.crashed||!p.health||(!city.real&&inHideout(p)))return false;
+ function reportCrime(points,alarm=false,clerk=null,confirmed=false){
+  if(p.crashed||!p.health||(!confirmed&&!city.real&&inHideout(p)))return false;
   // A clerk who was directly confronted witnessed the robbery inside.
   // A vehicle alarm or a gunshot alone cannot identify the player.
-  const seen=p.police&&!clerk&&scan(true);
-  const witnesses=clerk?[]:life.footTargets.filter(a=>{
+  const seen=p.police&&(confirmed||!clerk&&scan(true));
+  const witnesses=clerk||confirmed?[]:life.footTargets.filter(a=>{
    if(a.ped?.impact||a.ped?.gang)return false;
    const dx=p.x-a.x,dz=p.z-a.z,d=Math.hypot(dx,dz);
    if(d>43||Math.abs(a.y-p.y)>5)return false;
@@ -970,8 +970,8 @@ function createPursuit(scene,city,p,life,hurt,shootDown,blast,gunshot,line=()=>{
   }
   return false;
  }
- function alarm(stars,clerk=null){
-  reportCrime(Math.max(0,limits[stars-1]-(p.crimeScore||0)),true,clerk);
+ function alarm(stars,clerk=null,confirmed=false){
+  reportCrime(Math.max(0,limits[stars-1]-(p.crimeScore||0)),true,clerk,confirmed);
 
  }
  return {enable,trigger,get dispatchPending(){return !!pending},airWeaponFired,alarm,update,reset,missileHit,lockPolice,cones,aimDistance};

@@ -1,4 +1,6 @@
 'use strict';
+const pedestrianYieldSpeed=4;
+
 // Directed lane segments. Keep simulation local, and recycle only outside view.
 function manhattanTraffic(streets,random,makeCar){
  const links=new Map(),tiles=new Map(),cars=[];
@@ -57,17 +59,21 @@ function manhattanTraffic(streets,random,makeCar){
     c.exit=straight&&random()<.72?straight:e.next[Math.floor(random()*e.next.length)];
    }
    const exit=remaining>=stop-.001?c.exit:null;
-   let right=Infinity,left=Infinity,pass=false;
-   function avoid(x,z,clearance=5.8,speed=0){
+   let right=Infinity,left=Infinity,pass=false,pedestrianGap=Infinity;
+   function avoid(x,z,clearance=5.8,speed=0,onFoot=false){
+    function limitGap(distance){
+     if(onFoot)pedestrianGap=Math.min(pedestrianGap,distance);
+     else gap=Math.min(gap,distance);
+    }
     if(exit){
      const ex=x-exit.x,ez=z-exit.z,u=ex*exit.dx+ez*exit.dz;
      if(u>=0&&u<clearance+4&&Math.abs(ex*exit.dz-ez*exit.dx)<2.6&&speed<2)
-      gap=Math.min(gap,remaining-stop);
+      limitGap(remaining-stop);
     }
     const dx=x-c.x,dz=z-c.z,along=dx*e.dx+dz*e.dz;
     if(along>=35||along<=-Math.max(clearance+1,5+(speed-c.speed)*1.45))return;
     const lateral=dz*e.dx-dx*e.dz;
-    if(along>0&&Math.abs(lateral)<2.24)gap=Math.min(gap,along-clearance);
+    if(along>0&&Math.abs(lateral)<2.24)limitGap(along-clearance);
     if(!multi)return;
     const across=lateral+c.offset+(c.drift||0);
     if(Math.abs(across-lane)<2.3){
@@ -76,7 +82,7 @@ function manhattanTraffic(streets,random,makeCar){
     }
     if(Math.abs(across+lane)<2.3)left=Math.min(left,along-clearance);
    }
-   if(Math.abs(py)<2.5&&player?.mode!==2)avoid(px,pz);
+   if(Math.abs(py)<2.5&&player?.mode!==2)avoid(px,pz,5.8,0,player?.mode===0);
    const truck=player?.towTruck,parked=player?.parkedVehicle;
    if(truck&&Math.abs(truck.y??0)<2.5)avoid(truck.x,truck.z,8);
    if(parked&&Math.abs(parked.y??0)<2.5)avoid(parked.x,parked.z);
@@ -105,8 +111,11 @@ function manhattanTraffic(streets,random,makeCar){
    c.offset+=clamp((offset-c.offset)*(1-Math.exp(-dt*4)),-dt*3.4,dt*3.4);
    const flat=c.damageParts?.flat;
    if(flat)vehicleDamage.step(c,dt,c.speed,player?.weather==='Rain');
-   const target=flat||c.disabled?0:Math.min(c.top,Math.sqrt(9*Math.max(0,gap)),remaining<10?8:Infinity);
+   // Brake for pedestrians, but let a fast car carry momentum into foot contact.
+   const brakingGap=Math.min(gap,pedestrianGap);
+   const target=flat||c.disabled?0:Math.min(c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
    c.speed+=clamp(target-c.speed,-dt*(flat?c.damageParts.drag:10),dt*3.4);
+   if(c.speed<=pedestrianYieldSpeed)gap=brakingGap;
    c.u+=Math.min(dt*c.speed,Math.max(0,gap));
    c.wait=!e.next.length&&remaining<3.1?c.wait+dt:0;
    if(c.u>=e.r.len&&e.next.length){

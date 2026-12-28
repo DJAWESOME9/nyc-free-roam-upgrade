@@ -6,6 +6,7 @@ function streetEntrances(scene,city,sites,renderer,createRoom){
  view.position.set(0,1.46,-.16);
  let pending=null;
  const cube=new T.BoxGeometry(),finish=new T.MeshLambertMaterial(),local=new Map(),pool=[];
+ const doorGlass=new T.MeshBasicMaterial({color:0x81b0ca,transparent:true,opacity:.14,depthWrite:false});
  const named=new Set(sites.map(a=>a.b));
  let active=null,hold=0,amount=0;
  // One instanced draw for the jamb and one for each independently moving leaf.
@@ -17,17 +18,19 @@ function streetEntrances(scene,city,sites,renderer,createRoom){
  function build(){
   const g=new T.Group(),leaves=[],frame=new T.InstancedMesh(cube,finish,8);
   g.add(frame);frame.count=0;
-  part(frame,0,1.46,-.24,2.55,2.92,.09,0x1b2330);
+
   part(frame,0,.035,.08,2.74,.07,.88,0x93867a);
   part(frame,0,2.94,0,2.79,.14,.68,0x23333b);
   part(frame,0,2.85,0,2.32,.04,.25,0xffedb0);
   for(const s of [-1,1]){
    part(frame,s*1.32,1.45,0,.13,2.9,.68,0x263741);
    part(frame,s*1.32,1.43,.35,.052,2.84,.024,0xd1ae72);
-   const leaf=new T.InstancedMesh(cube,finish,5);leaf.count=0;g.add(leaf);leaves.push(leaf);
-   part(leaf,0,1.45,0,1.25,2.87,.08,0x172b38);
-   part(leaf,0,1.57,.046,1.12,2.41,.025,0x365567);
-   part(leaf,0,2.46,.062,1.12,.51,.014,0x4f7387);
+   const leaf=new T.InstancedMesh(cube,finish,7);leaf.count=0;g.add(leaf);leaves.push(leaf);
+   const glass=new T.Mesh(cube,doorGlass);glass.position.y=1.52;glass.scale.set(1.12,2.58,.018);leaf.add(glass);
+   for(const edge of [-1,1])part(leaf,edge*.59,1.45,0,.072,2.87,.08,0x172b38);
+   part(leaf,0,2.82,0,1.17,.1,.08,0x172b38);
+   part(leaf,0,.14,0,1.17,.26,.08,0x172b38);
+   part(leaf,0,1.08,.015,1.14,.04,.04,0x918369);
    part(leaf,-s*.48,1.24,.117,.053,.64,.087,0xffcd79);
    part(leaf,0,.19,.05,1.17,.22,.04,0xa98c5c);
   }

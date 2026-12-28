@@ -214,16 +214,27 @@ function cityMaterial(atmos){
  const matrix=new T.Matrix4(),L=new T.Vector3(-.88,.74,.55).normalize();
  atmos.uniforms.headlamp={value:new T.Vector4()};atmos.uniforms.beamDir={value:new T.Vector3()};
  const uniforms={...atmos.uniforms,facades:{value:facadeAtlas()},stores:{value:retailAtlas()},blades:{value:bladeAtlas()},sunLight:{value:atmos.uniforms.sunDir.value},shadowMapCity:{value:depth},shadowMat:{value:matrix},shadowsOn:{value:0},groundMap:{value:null},hasGroundMap:{value:0}};
+ const shopMask=new T.DataTexture(new Uint8Array(256*256*4),256,256);
+ shopMask.needsUpdate=true;uniforms.shopMask={value:shopMask};
  const mat=new T.ShaderMaterial({uniforms,side:T.DoubleSide,
  vertexShader:`attribute vec3 tint;attribute float surface;
- varying vec3 W;varying vec2 UV;varying vec3 COL;varying vec3 N;varying float S;varying vec3 SH;
- uniform mat4 shadowMat;
+ varying float furnished;varying vec3 W;varying vec2 UV;varying vec3 COL;varying vec3 N;varying float S;varying vec3 SH;
+ uniform mat4 shadowMat;uniform sampler2D shopMask;
  void main(){
   W=position;N=normal;UV=uv;S=surface;COL=tint;SH=(shadowMat*vec4(W,1.)).xyz*.5+.5;
+  furnished=0.;
+  if(surface>=64.){
+   float slot=floor(surface/64.)-1.;
+   S=mod(surface,64.);
+   float address=floor(slot*.25);
+   vec2 texel=vec2(mod(address,256.),floor(address/256.));
+   vec4 activeWalls=texture2D(shopMask,(texel+.5)/256.);
+   furnished=activeWalls[int(mod(slot,4.))];
+  }
   gl_Position=projectionMatrix*viewMatrix*vec4(W,1.);
  }`,
  fragmentShader:`
- varying vec3 W;varying vec2 UV;varying vec3 COL;varying vec3 N;varying float S;varying vec3 SH;
+ varying float furnished;varying vec3 W;varying vec2 UV;varying vec3 COL;varying vec3 N;varying float S;varying vec3 SH;
  uniform sampler2D facades,stores,blades,shadowMapCity,noiseTex;
  uniform vec3 sunLight,sunDir;
  uniform vec2 weather;uniform vec4 headlamp;uniform vec3 beamDir;
@@ -258,6 +269,30 @@ function cityMaterial(atmos){
     vec3 fa=facade.rgb;
     base*=fa;
     if(k<4.5||k==12.)glass=1.;
+    // Trace the view ray to an interior wall, floor or ceiling behind
+    // each pane. This also gives distant blocks depth beyond the mesh LOD.
+    if(dist<200.&&abs(N.y)<.1){
+     float cols=(k==1.||k==3.||k==11.)?16.:k==6.?14.:k==14.?9.:
+       (k==4.||k==7.||k==8.||k==13.)?10.:12.;
+     float rows=(k==7.||k>=13.)?7.:8.;
+     vec2 cell=fract(UV*vec2(cols,rows));
+     vec2 inset=glass>.5?vec2(.046,.097):vec2(.211,.266);
+     vec2 span=glass>.5?vec2(.91,.83):vec2(.578,.606);
+     vec2 pane=(cell-inset)/span;
+     vec2 margin=min(pane,1.-pane);
+     float mask=smoothstep(.0,.038,min(margin.x,margin.y))*(1.-smoothstep(82.,200.,dist));
+     vec2 slope=-vec2(dot(V,vec3(N.z,0.,-N.x)),V.y)/max(.035,dot(N,V));
+     slope*=vec2(1.47,1.04);
+     vec2 travel=mix(pane,1.-pane,step(vec2(0.),slope))/max(abs(slope),vec2(.001));
+     float back=min(1.,min(travel.x,travel.y));
+     vec2 hit=pane+slope*back;
+     float wall=travel.x<travel.y?.64:(slope.y>0.?1.17:.45);
+     float inside=mix(wall,.91,smoothstep(.96,1.,back));
+     inside+=.13*smoothstep(.76,.84,hit.y);
+     inside*=.72+.28*smoothstep(.0,.18,min(margin.x,margin.y));
+     base*=mix(1.,inside,mask*.78);
+     room*=mix(1.,inside,mask*.67);
+    }
     if(dist<330.){
      // Anchor runoff and chipped masonry to the wall even across UV repeats.
      vec2 wall=vec2(dot(W.xz,vec2(N.z,-N.x)),W.y)/256.;
@@ -269,7 +304,19 @@ function cityMaterial(atmos){
     }
     glow=smoothstep(.69,.94,fa.r)*smoothstep(.065,.25,fa.r-fa.b);
    }else if(k>=16.&&k<48.){
-    float id=mod(k-16.+floor(UV.x)*5.,32.);
+    float id=mod(k-16.+floor(UV.x)*5.,16.)+(k>=32.?16.:0.);
+    if(furnished>.5){
+     // Retain the fascia, masonry and arched transoms. Glass draws in
+     // the transparent pass after all shelving and street geometry.
+     float u=fract(UV.x);
+     if(k<32.){
+      if(UV.y>.052&&UV.y<.669&&u>.036&&u<.964)discard;
+     }else{
+      float arch=mod(u*512.-14.,166.);
+      bool opening=id<20.||id>=28.?arch>15.&&arch<137.:u>.04&&u<.96;
+      if(UV.y>.09&&UV.y<.597&&opening)discard;
+     }
+    }
     vec2 cell=vec2(mod(id,4.),7.-floor(id*.25)),grid=vec2(.25,.125);
     vec2 uv=(cell+mix(vec2(.004),vec2(.996),fract(UV)))*grid;
     base*=textureGrad(stores,uv,dFdx(UV)*grid,dFdy(UV)*grid).rgb;
@@ -334,7 +381,61 @@ function cityMaterial(atmos){
     if(v<.51+.15*sin(clockT+W.x*.076))discard;
     base*=.78+.24*v;
    }
-   vec3 sunlit=vec3(1.24,1.025,.77)*lit*shade;
+   // World-space aggregate, with independent slope and roughness channels.
+   // The second sample breaks up the repeat of the fine grain at street level.
+   bool paving=k==-61.||k==-2.||k==-3.||k==-4.;
+   vec3 micro=N;
+   float rough=mix(.81,.30,glass)-weather.x*.12;
+   if((paving||(k>=0.&&k<48.))&&dist<135.){
+    vec3 tangent=paving?vec3(1,0,0):vec3(N.z,0.,-N.x);
+    vec3 bitangent=paving?vec3(0,0,1):vec3(0,1,0);
+    vec2 plane=vec2(dot(W,tangent),dot(W,bitangent));
+    vec3 grit=texture2D(noiseTex,plane*.153).rgb-.5;
+    vec3 pits=texture2D(noiseTex,mat2(.017,.012,-.012,.017)*plane).rgb-.5;
+    float strength=(1.-smoothstep(28.,135.,dist))*(1.-.91*glass);
+    vec2 slope=(grit.rg+.37*pits.gb)*strength*(paving?.42:.21);
+    micro=normalize(N+tangent*slope.x+bitangent*slope.y);
+    lit=max(dot(micro,sunLight),0.);
+    rough=clamp(rough+strength*(grit.b*.23+pits.r*.15)-(paving?.23*weather.x:0.),.18,.98);
+    base*=1.+strength*(.23*grit.b+.105*pits.r);
+   }
+   if(k==-61.&&dist<95.){
+    // Ragged tar seams around irregularly spaced road repairs.
+    vec2 repairUV=W.xz/vec2(5.7,8.3);
+    float seed=texture2D(noiseTex,(floor(repairUV)+.5)/256.).r;
+    vec2 edge=abs(fract(repairUV)-.5)-vec2(.12+.19*seed,.14+.19*fract(seed*11.));
+    // Recessed utility covers with worn rims and a diamond tread.
+    vec2 cell=floor(W.xz/17.);
+    vec2 offset=texture2D(noiseTex,(cell+.5)/256.).gb;
+    vec2 lid=mod(W.xz,17.)-4.-offset*9.;
+    float radius=length(lid);
+    if(radius<.45){
+     float tread=max(cos((lid.x+lid.y)*119.),cos((lid.x-lid.y)*119.));
+     float rim=smoothstep(.351,.364,radius)*(1.-smoothstep(.386,.404,radius));
+     vec3 iron=vec3(.155,.158,.16)+.065*smoothstep(.48,.96,tread)+.155*rim;
+     iron*=1.-.55*smoothstep(.398,.414,radius);
+     base=mix(base,iron,(1.-smoothstep(.421,.45,radius))*(1.-smoothstep(14.,46.,dist)));
+     rough=mix(rough,.45,rim);
+    }
+    float seam=max(edge.x,edge.y)+.016*(texture2D(noiseTex,W.xz*.042).r-.5);
+    float fade=smoothstep(.68,.84,seed)*(1.-smoothstep(30.,95.,dist));
+    base*=1.-fade*(.105*(1.-smoothstep(-.01,.01,seam))+.16*(1.-smoothstep(.001,.006,abs(seam))));
+   }
+   if(k==-62.){
+    // Cast iron tree surrounds, dark soil and a raised outer lip.
+    vec2 q=abs(UV-.5);
+    float rim=max(q.x,q.y);
+    float slot=smoothstep(.13,.18,rim)*(1.-smoothstep(.44,.46,rim));
+    float bars=smoothstep(.32,.48,abs(fract(min(q.x,q.y)*19.)-.5));
+    base*=.64+.56*smoothstep(.46,.49,rim)+slot*(bars-.25);
+   }
+   if(k==-63.){
+    vec2 leaf=vec2(W.x+W.z*.53,W.y-W.z*.71);
+    float cluster=texture2D(noiseTex,leaf*.018).g;
+    base*=.71+.44*cluster+.32*texture2D(noiseTex,leaf*.074).b;
+    base+=vec3(.06,.047,.005)*smoothstep(.54,.86,cluster);
+   }
+   vec3 sunlit=vec3(1.19,1.025,.84)*lit*shade;
    vec3 amb=mix(vec3(.67,.748,.862)+N.y*.085,vec3(.153,.186,.274)+N.y*.043,nightT);
    vec3 c=base*(amb+.61*sunlit);
    if(N.y>.8&&k<0.&&k!=-6.&&k!=-8.&&k!=-52.){
@@ -356,11 +457,10 @@ function cityMaterial(atmos){
     c+=vec3(.38,.29,.15)*pool*nightT;
    }
    // GGX microfacet highlights. Rain smooths the outer layer.
-   if(k>=0.&&k<48.&&lit>.001&&shade>.001&&dist<650.){
-    float rough=mix(.81,.30,glass)-weather.x*.12;
+   if((paving||(k>=0.&&k<48.))&&lit>.001&&shade>.001&&dist<650.){
     float a2=pow(rough,4.);
     vec3 halfDir=normalize(V+sunDir);
-    float nh=clamp(dot(N,halfDir),0.,1.),nv=clamp(dot(N,V),.001,1.);
+    float nh=clamp(dot(micro,halfDir),0.,1.),nv=clamp(dot(micro,V),.001,1.);
     float den=nh*nh*(a2-1.)+1.;
     float distribution=a2/(3.14159*den*den);
     float masking=(rough+1.)*(rough+1.)*.125;
@@ -369,7 +469,7 @@ function cityMaterial(atmos){
     c+=sunlit*min(.62,distribution*visibility*fresnel)*(1.-nightT)*(1.-smoothstep(390.,650.,dist));
    }
    if(glass>.5){
-    vec3 R=reflect(-V,N);
+    vec3 R=reflect(-V,micro);
     float a=smoothstep(-.36,.35,R.y);
     float change=texture2D(noiseTex,vec2(W.x+W.z,W.y*.11)*.00049).b;
     // Distant buildings reflected in vertical glass, with independent pane tints.
@@ -409,6 +509,7 @@ function cityMaterial(atmos){
     c+=base*vec3(.18,.16,.13)+nightT*base*vec3(1.27,1.02,.77)*indirect;
     c+=nightT*glazing*vec3(.36,.18,.044)*smoothstep(.17,.57,UV.y);
    }
+   if(k>=0.) c*=.65+.35*smoothstep(-.08,.86,W.y);
    if(k>=0.) c*=.79+.21*smoothstep(0.,34.,W.y);
    if(k>=16.&&k<48.){
     // Storefront reveal beneath the lintel and a darker kick plate.

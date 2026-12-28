@@ -249,7 +249,7 @@ function cityDetails(scene,city){
  }
  city.fittings=stuff;
  function pool(geo,n,mat=new T.MeshStandardMaterial({roughness:.78,metalness:.04,envMapIntensity:.28})){
-  const o=new T.InstancedMesh(geo,mat,n);o.frustumCulled=false;o.count=0;scene.add(o);return o;
+  const o=new T.InstancedMesh(geo,mat,n);o.frustumCulled=false;o.count=0;o.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(o);return o;
  }
  const boxes=pool(new T.BoxGeometry(),24500),pillars=pool(new T.CylinderGeometry(1,1,1,10),4200),
   hats=pool(new T.ConeGeometry(1,1,10),820),tops=pool(new T.IcosahedronGeometry(1,0),12500),
@@ -444,8 +444,13 @@ function cityDetails(scene,city){
    else block(a,j===0||j===1&&quality!=='low');
   }
   for(const b of batches){
-   b.visible=b.count>0;b.instanceMatrix.needsUpdate=true;
-   if(b.instanceColor)b.instanceColor.needsUpdate=true;
+   b.visible=b.count>0;
+   if(!b.visible)continue;
+   for(const attribute of [b.instanceMatrix,b.instanceColor]){
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0,b.count*attribute.itemSize);
+    attribute.needsUpdate=true;
+   }
   }
  };
 }
