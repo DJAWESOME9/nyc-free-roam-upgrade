@@ -145,18 +145,27 @@ function towService(scene,city,p,quote,resume,life){
    Math.abs(x*c-z*s)-1.13-width*ac-half*as,Math.abs(z*c+x*s)-2.55-half*ac-width*as);
  }
  const hazards=[];
- let oldYaw=startYaw;
+ // Traffic can end up queued behind the car being collected while the truck
+ // queues behind that traffic. Waiting that long has to end one way or another.
+ let oldYaw=startYaw,held=0,squeeze=0;
  // Ask a stopped driver to make space. Check the whole lateral move before
  // committing, and keep the lane clear until the load has passed.
  function yieldLane(a,from,yaw){
   const car=a.car;
-  if(!car||car.disabled||car.damageParts?.flat||car.speed>1||car.towYield||(!car.e&&!car.body))return;
+  if(!car||car.speed>1||(!car.e&&!car.body))return;
+  // After a short wait the driver goes around, over the curb if need be.
+  const force=held>2;
+  if(!force&&(car.disabled||car.damageParts?.flat||car.towYield))return;
   const axis=car.e?Math.atan2(car.e.dx,-car.e.dz):car.body.yaw;
   const x=Math.cos(axis),z=Math.sin(axis),side=(a.x-from.x)*x+(a.z-from.z)*z;
-  if(Math.abs(Math.cos(yaw-axis))<.65)return;
+  if(!force&&Math.abs(Math.cos(yaw-axis))<.65)return;
   const current=car.e?car.offset:car.body.offset*(car.body.road.horiz?z:x);
   const limit=car.e?Math.max(3.55,car.e.r.width*.5-1.1):8.7;
   const sign=side<0?-1:1;
+  if(force){
+   car.towYield={offset:(current+sign*4.6-side)*(car.e?1:car.body.road.horiz?z:x)};
+   return;
+  }
   for(const dir of [sign,-sign]){
    const shift=dir*3.63-side;
    if(Math.abs(current+shift)>limit||Math.abs(shift)>4.8)continue;
@@ -202,12 +211,16 @@ function towService(scene,city,p,quote,resume,life){
    for(const a of life.wrecks.active)hazards.push(a);
    if(p.ambulance)hazards.push(p.ambulance);
   }
+  // Last resort, so a tow can never lock the game: ease on through.
+  if(held>6){squeeze=5;held=0}
+  if(squeeze>0){squeeze-=dt;hazards.length=0}
   // Sweep in short increments even during accelerated transport.
   const steps=Math.max(1,Math.ceil(dt*(fast?4:1)*40));
   for(let i=0;i<steps;i++){
    if(move(dt/steps,fast))return true;
    if(state.waiting)break;
   }
+  held=state.waiting?held+dt:Math.max(0,held-dt*.5);
   return false;
  }
  function move(dt,fast){
