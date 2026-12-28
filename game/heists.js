@@ -339,7 +339,19 @@ function heistSystem(api){
    save();earn(value,'Armored truck');goal.hidden=true;
    result(true,'TRUCK ROBBED','Sentinel will not forget you',[['Bags',bags+' of 3'],['Guards down',String(guards)],['Trucks robbed',String(d.trucks)]],'Your take '+money(value));
   }});
- goal.lastChild.onclick=()=>{const s=score();if(turf.active)api.mark(turf.spot);else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
+ let tale=null;
+ const story=storySystem({data:()=>api.data,save,money,radio:(who,line)=>radio(who,line),result:(...a)=>result(...a),
+  pay(amount){if(!p.lifeMode)api.data.lootTotal=(api.data.lootTotal||0)+amount;earn(amount,'Story bonus')},
+  // Each chapter starts the same job the phone would.
+  start:{
+   car(){if(api.job)return busy();endRace();startBoost()},
+   race(){if(api.job)return busy();startRace()},
+   turf(){if(api.job)return busy();if(!api.arm())return false;endRace();boost=null;truck.cancel();turf.start()},
+   truck(){if(api.job)return busy();if(!api.arm())return false;endRace();boost=null;turf.cancel();truck.start()},
+   score(){if(api.job)return busy();if(score())return api.mark(steps[score().step](score()).a);startScore()}
+  }});
+ function busy(){api.say('End your work shift first');return false}
+ goal.lastChild.onclick=()=>{const s=score();if(tale)story.begin();else if(turf.active)api.mark(turf.spot);else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
  // Street races: beams mark the checkpoints and the clock starts when you first roll.
  let beams=null;
  function showBeams(){
@@ -384,7 +396,7 @@ function heistSystem(api){
   if(!r.started||p.mode!==1||distance(at)>16)return;
   if(++r.next<r.points.length){api.mark(r.points[r.next]);showBeams();return}
   const time=r.limit-r.left,gold=r.left>r.limit*.25,pay=gold?5000:3000,d=api.data,best=d.raceBest;
-  d.raceBest=Math.min(best||Infinity,time);save();
+  d.raceBest=Math.min(best||Infinity,time);d.races=(d.races||0)+1;save();
   endRace();earn(pay,'Street race');
   result(true,gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],['Target',r.limit+'s']],'Your take '+money(pay));
  }
@@ -428,9 +440,14 @@ function heistSystem(api){
   if(heist){put(goal.firstChild,heist[0]);put(goal.children[1],heist[1])}
   const war=dt?turf.tick(dt):null;
   if(war){put(goal.firstChild,war[0]);put(goal.children[1],war[1])}
-  goal.hidden=!(valid||boost||race||turf.active||truck.active)||!!run||!p.health;
-  goal.lastChild.hidden=truck.active;
+  if(dt)story.tick(dt);
   const other=race||boost||turf.active||truck.active;
+  let seen=false;try{seen=localStorage.getItem('nyc.tutorial.2')==='done'}catch{}
+  tale=other||valid||run?null:story.hud(seen);
+  goal.hidden=!(valid||other||tale)||!!run||!p.health;
+  goal.lastChild.hidden=truck.active;
+  put(goal.lastChild,tale?tale[2]:'GPS');
+  if(tale){put(goal.firstChild,tale[0]);put(goal.children[1],tale[1])}
   if(race){if(!run&&dt)raceTick(dt)}
   else if(boost){if(!run&&dt)boostTick(dt)}
   if(!valid)return;
@@ -461,6 +478,7 @@ function heistSystem(api){
  function directory(){
   const d=api.data;
   if(!run&&!api.job){
+   story.directory(row,note,close);
    const s=score();
    note('THE BIG SCORE · Three steps, one very fat vault'+(d.scores?' · Pulled off '+d.scores:''));
    if(s)row('Call it off','Step '+s.step+' of 3 in progress','Cancel',()=>{delete api.data.score;save();goal.hidden=true;close()});
