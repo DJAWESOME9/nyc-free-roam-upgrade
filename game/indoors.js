@@ -181,7 +181,7 @@ function roomScene(place,floor,style){
    for(let i=0;i<items;i++)box(x+((i+.5)/items-.5)*width,y+.55*j+.21,z,width/items*.74,.16+.29*random(),depth*.73,colors[Math.floor(random()*6)]);
   }
  }
- const kit={scene,walls,wall:block,box,orb,drum,beam,sign,stop,guest,plant,chair,table,shelf,random,motion,white,ink,brass,wood};
+ const kit={scene,walls,wall:block,box,orb,drum,beam,sign,stop,guest,plant,chair,table,shelf,random,motion,white,ink,brass,wood,fit:!!place.embed&&!floor};
  const layout=mall?shoppingHall(kit,mall,place):buildingRooms(kit,place,floor,style);
  const D=layout.depth,door=layout.store?.response.door||roomDoor(kit,D);
  for(const {shape,items,finish} of batches.values()){
@@ -251,7 +251,9 @@ function roomScene(place,floor,style){
   // Pull in before walls, cabinets, mezzanines and low ceilings.
   for(let i=1;i<=24;i++){
    const f=i/24,X=x+dx*f,Z=z+dz*f,Y=base+dy*f;
-   const outside=layout.cameraBlocked?layout.cameraBlocked(X,Z,Y):layout.height(X,Z,y)===null;
+   // A walk-in venue's camera may trail out through its open front.
+   const street=api.compose&&Z>0&&Z<D+3&&Math.abs(X)<1.55&&Z>D-.7;
+   const outside=!street&&(layout.cameraBlocked?layout.cameraBlocked(X,Z,Y):layout.height(X,Z,y)===null);
    if(outside||Y<y+.45||Y>y+3.28||walls.some(([cx,cz,w,d,lo,hi])=>Y>lo-.17&&Y<hi+.17&&Math.abs(X-cx)<w&&Math.abs(Z-cz)<d)){
     free=(i-1)/24;break;
    }
@@ -274,7 +276,7 @@ function roomScene(place,floor,style){
   try{renderer.setRenderTarget(target);renderer.render(scene,lens)}
   finally{renderer.setRenderTarget(previous)}
  }
- return {directory,go,here,arrive,nearExit,openExit,preview,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+ const api={compose:null,scene,directory,go,here,arrive,nearExit,openExit,preview,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
   render(camera,renderer,t,dt,dir,turn,drag,lift,run=false,weapon=null,avatar,crouch=0){
    const strafe=matchMedia('(pointer:fine)').matches?turn:0;
    yaw+=(turn-strafe)*dt*2.06+drag;pitch=clamp(pitch+lift,-.98,.98);
@@ -289,11 +291,13 @@ function roomScene(place,floor,style){
     const b=walkHeight(x,Z);if(b!==null){z=Z;y=b}
    }
    if(!weapon){
+    // Walking at the door of a walk-in venue opens it.
+    if(api.compose&&dir&&nearExit()&&Math.sign(dir)*Math.cos(yaw)<-.6)openExit();
     openTime=Math.max(0,openTime-dt);
     if(!openTime&&!nearExit())exiting=false;
     opening=clamp(opening+(openTime||exiting?1:-1)*dt*2.65,0,1);
     door(T.MathUtils.smoothstep(opening,0,1));
-    if(exiting&&opening>.82&&nearExit()&&Math.abs(x)<.94&&z>D-.84&&z>=oz)return true;
+    if(exiting&&(opening>.82||api.compose)&&nearExit()&&Math.abs(x)<.94&&z>D-.84&&z>=oz&&(!api.compose||dir))return true;
    }
    for(const update of motion)update(t,dt);
    follow(camera,dt,!!weapon,crouch);
@@ -308,7 +312,7 @@ function roomScene(place,floor,style){
    avatar.visible=true;
    // The city owns this avatar and its attachments even when the room is disposed.
    scene.add(avatar);
-   try{renderer.render(scene,camera)}finally{owner.add(avatar);avatar.visible=visible}
+   try{if(api.compose)api.compose(scene,camera);else renderer.render(scene,camera)}finally{owner.add(avatar);avatar.visible=visible}
    return false;
   },
   dispose(){
@@ -321,4 +325,5 @@ function roomScene(place,floor,style){
    for(const resource of resources)resource.dispose();scene.clear();
   }
  };
+ return api;
 }

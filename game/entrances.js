@@ -97,8 +97,9 @@ function streetEntrances(scene,city,sites,renderer,createRoom){
   reset();active=a;hold=5;
   if(!a.frame)mount(a);
   pending=createRoom(a);
-  pending.preview(renderer,target);
-  a.frame.add(view);
+  if(!a.embed)pending.preview(renderer,target);
+  // A walk-in venue is already there behind the doors.
+  if(!a.embed)a.frame.add(view);
  }
  // The wall collision plane sits behind the doors. Keep the walker outside
  // until there is enough clearance between the moving leaves.

@@ -69,18 +69,30 @@ function buildingRooms(k,place,floor,style){
  const tile=club?0x383347:cinema?0x532830:café?0x8e593f:workshop?0x626e73:medical?0xbbd1ca:home?0xb68a65:0xdedbd4;
  const light=club?0xb485ff:workshop||medical?0xd3f5ff:0xfff1cd;
  const H=café?3.85:home?3.65:transit?7.5:workshop?6.7:museum?6.5:view?5.8:5;
- const W=café?10.5:home?12:transit?21:view?19:workshop?15:17.5;
+ // A walk-in venue is built to the size of its own building, so the room seen
+ // through its windows is the room you stand in.
+ const fit=!!place.embed&&!floor;
+ let W=café?10.5:home?12:transit?21:view?19:workshop?15:17.5;
+ if(fit)W=Math.min(W,place.b.w-.35);
  const A=home?2.4:café?2.8:transit||view?5.9:4.25;
  const robbery=!floor&&heistTypes[kind];
- const N=plan.length/2,U=home||café?8:workshop||museum?12:10,D=U*N/2+4,half=(W-A)/2;
+ const N=plan.length/2;let U=home||café?8:workshop||museum?12:10,D=U*N/2+4;
+ if(fit&&D>place.b.d-.35){D=place.b.d-.35;U=2*(D-4)/N}
+ const half=(W-A)/2;
  const partition=openPlan?.36:2*half;
- const windows=!club&&kind!=='Cinema';
+ const windows=!fit&&!club&&kind!=='Cinema';
  stop(home?'Foyer':transit?'Main concourse':'Entrance',0,D-2.4);
  box(0,-.2,0,W*2,.2,D*2,tile);
  box(0,H,0,W*2,.15,D*2,club?0x241734:white);
  for(let i=-D;i<=D;i+=home?.46:2)box(0,.003,i,W*2,.007,.014,home?0x966f50:0xaaa099);
  if(!home)for(let i=-W;i<W;i+=2)box(i,.003,0,.013,.007,D*2,0xaba6a1);
- for(const s of [-1,1])box(s*(W+1.62)/2,0,D,W-1.62,H,.16,wallColor);
+ for(const s of [-1,1]){
+  const x=s*(W+1.62)/2,w=W-1.62;
+  if(!fit){box(x,0,D,w,H,.16,wallColor);continue}
+  // Shop windows onto the street.
+  box(x,0,D,w,.42,.18,wood);box(x,3.25,D,w,H-3.25,.16,wallColor);box(x,.42,D,w,2.83,.02,0xa8dcff,false,2);
+  for(let i=0;i<=3;i++)box(s*(1.66+(w-.08)*i/3),.42,D,.08,2.83,.12,ink);
+ }
  box(0,2.74,D,3.26,H-2.74,.16,wallColor);
  sign('EXIT',0,3,D-.36,2.4,.46,'#16604c','#fffdf2',PI);
  for(const s of [-1,1]){
@@ -95,7 +107,7 @@ function buildingRooms(k,place,floor,style){
    box(s*A,0,z,.51,.23,.56,brass);
    if(!home)box(s*A,H-.8,z,.6,.4,.66,brass);
   }
-  if(!home&&!openPlan)for(let i=-1;i<=1;i++){
+  if(!home&&!openPlan&&!fit)for(let i=-1;i<=1;i++){
    const x=s*(A+half)+i*2.85;
    box(x,1.05,D-4+.13,2.3,1.66,.12,wood);
    box(x,1.14,D-4+.21,2.12,1.48,.09,accent);
@@ -120,7 +132,7 @@ function buildingRooms(k,place,floor,style){
   for(let x=-W;x<=W;x+=2.55)box(x,0,-D,.1,H,.22,ink);
   box(0,.84,-D,W*2,.085,.24,ink);
   box(0,0,-D,W*2,.43,.28,accent);
- }else box(0,0,-D,W*2,H,.3,ink);
+ }else box(0,0,-D,W*2,H,.3,fit?wallColor:ink);
  for(let z=-D+2;z<D;z+=4)box(0,H-.14,z,A,.14,.26,light,false,1);
  if(!home){
   const h=Math.min(4.65,H-.77);
