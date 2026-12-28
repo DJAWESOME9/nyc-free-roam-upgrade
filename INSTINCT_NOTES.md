@@ -36,11 +36,13 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 - Regional-map tunnels (`buildTunnel` in `game/city.js`, surface codes -101 to -103 in the city shader): textured road, tile and concrete, open ramps with parapets and a portal. Regional street traffic stops short of the mouths (`clearOfTunnels` in `game/ground.js`). The Manhattan map has no drivable tunnels.
 - Arrest freeze fix: `liftButtons` in `game/living.js` read the room after custody ended and threw, which stopped the frame loop. `frame` in `game/game.js` now books the next frame first.
 
+- Story chain (`game/story.js`): five chapters for Vince, Dez and Rosa built on the existing car order, street race, turf war, armored truck and Big Score. A chapter passes when that job's success counter in the profile goes up (`orders`, `races`, `turf`, `trucks`, `scores`). The card sits where the job objective does; the phone's Heists page has start and hide rows.
+
 ## Working on next
 
 More GTA-style content.
 
-More GTA-style content. Next candidate: a story job chain that ties the contacts (Vince, Dez, Rosa) together.
+More GTA-style content. Next candidates: elevator sound, elevators in jewelry, pawn and bank, more story chapters.
 
 Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/living.js`, `game/index.html`. Leave a note here if you are editing any of these.
 
