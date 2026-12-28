@@ -87,8 +87,53 @@ function streetShops(scene,material){
    if(flags[id]!==Number(visible)*255){flags[id]=visible?255:0;mask.needsUpdate=true}
   }
  }
- return {register,update};
+ // Walking. The rooms behind the glass are the rooms you walk into: same meshes,
+ // with their furniture as obstacles and a sliding door in each front bay.
+ let walking=false,clock=0;
+ const local=(room,x,z)=>{
+  const {nx,nz}=room.userData.walk,dx=x-room.position.x,dz=z-room.position.z;
+  return [dx*nz-dz*nx,-(dx*nx+dz*nz)];
+ };
+ function fits(room,x,z,r){
+  const {doors,solids,depth,width}=room.userData.walk,[s,d]=local(room,x,z);
+  if(!doors.length||d<-r-.02||d>depth-r*.8||Math.abs(s)>width/2-Math.max(0,d)-r*.6)return false;
+  if(d<r*.8+.1)return doors.some(a=>Math.abs(s-a.s)<a.half-r*.5);
+  return !solids.some(([X,D,hx,hl])=>Math.abs(s-X)<hx+r*.6&&Math.abs(d-D)<hl+r*.6);
+ }
+ // True when this spot, inside the given building, is open shop floor.
+ function free(host,x,z,r){
+  if(!walking||r>.7)return false;
+  for(const room of live.values())if(room.userData.site.host===host&&room.visible&&fits(room,x,z,r))return true;
+  return false;
+ }
+ function occupied(p){
+  for(const room of live.values()){
+   const {doors,depth,width}=room.userData.walk,[s,d]=local(room,p.x,p.z);
+   if(doors.length&&d>.05&&d<depth+.1&&Math.abs(s)<=width/2-d+.2&&Math.abs(p.y-room.position.y)<3)return room;
+  }
+  return null;
+ }
+ // Step back out to the pavement, for anything that cannot happen indoors.
+ function leave(p){
+  const room=occupied(p);if(!room)return;
+  const {doors,nx,nz}=room.userData.walk,[s]=local(room,p.x,p.z);
+  const door=doors.reduce((a,b)=>Math.abs(b.s-s)<Math.abs(a.s-s)?b:a);
+  p.x=door.x+nx*1.6;p.z=door.z+nz*1.6;
+ }
+ function walk(t,p){
+  const dt=clamp(t-clock,0,.1);clock=t;
+  walking=p.mode===0&&!p.ride&&!p.roofWalk&&p.y<3;
+  for(const room of live.values())for(const door of room.userData.walk.doors){
+   const want=walking&&Math.hypot(p.x-door.x,p.z-door.z)<2.6?1:0;
+   if(door.open===want)continue;
+   door.open=clamp(door.open+(want?dt:-dt)*3.5,0,1);
+   door.leaves.forEach((leaf,i)=>leaf.position.x=door.s+(i?1:-1)*door.half*(.5+door.open*.92));
+  }
+ }
+ return {register,update(t,p){update(t,p);walk(t,p)},free,inside:p=>!!occupied(p),leave};
 }
+
+let shopMetal;
 
 // Small printed signs on physical boards, independent of the window glass.
 function shopSigns(){
@@ -105,6 +150,7 @@ function shopSigns(){
  const tex=new T.CanvasTexture(canvas);tex.flipY=false;tex.anisotropy=4;return tex;
 }
 function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
+ const portalOnly=!!b.host?.portalOnly,metal=shopMetal||(shopMetal=new T.MeshBasicMaterial({color:0x6f5a3c}));
  const bays=Math.max(1,Math.round(width/14)),bay=width/bays;
  const depth=Math.min(4.8,length*.46,width*.34),ceiling=b.height*.696-.15;
  const random=seeded(1057+id),offset=[],span=[],paint=[],finish=[];
@@ -112,7 +158,9 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
  const floor=document.createElement('canvas');floor.width=256;floor.height=64;
  const ctx=floor.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,256,64);
  ctx.scale(256/width,64/depth);ctx.translate(width*.5,0);
+ const solids=[];
  function box(x,y,d,w,h,l,color,type=0,angle=0){
+  if(y<.5&&h>.3&&type!==1&&!angle&&d>.12)solids.push([x,d,w/2,l/2]);
   offset.push(x,y+h/2,-d);span.push(w,h,l);
   paint.push(...channels(color));finish.push(type,angle);
   if(y<.02&&type!==1&&h>.08){
@@ -257,6 +305,22 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
    }
   }
  }
+ // A doorway in the middle of each bay, as wide as the furniture beside it allows.
+ const doors=[];
+ if(!portalOnly&&depth>=2.8)for(let i=0;i<bays;i++){
+  // Where the facade's sill already leaves a gap; lobbies use the middle arch.
+  let s,half=0;
+  for(const at of b.kind>=32?[.5]:[.577,.423]){
+   s=(i+at)*bay-width/2;half=Math.min(.85,bay*.064);
+   for(const [X,D,hx,hl] of solids)if(D-hl<1.7)half=Math.min(half,Math.abs(X-s)-hx);
+   if(half>=.45)break;
+  }
+  if(half<.45)continue;
+  for(const k of [-1,1])box(s+k*(half+.045),0,.042,.09,ceiling,.12,brass);
+  box(s,2.62,.042,half*2,.09,.12,brass);
+  box(s,.012,.4,half*1.9,.018,.7,0x5a2e2a);
+  doors.push({s,half,open:0,leaves:[]});
+ }
  const geo=new T.InstancedBufferGeometry();
  geo.index=cube.index.clone();geo.setAttribute('position',cube.attributes.position.clone());
  geo.setAttribute('normal',cube.attributes.normal.clone());
@@ -270,8 +334,26 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
  const room=new T.Mesh(geo,mat);room.name='Furnished storefront';
  const nx=side<2?0:sign,nz=side<2?sign:0;
  room.position.set(b.x+nx*b.width/2,b.y+.15,b.z+nz*b.length/2);room.rotation.y=Math.atan2(nx,nz);
- const window=new T.Mesh(pane,glass);window.name='Shop glazing';
- window.position.set(0,ceiling/2,.003);window.scale.set(width-.04,ceiling,1);room.add(window);
+ function sheet(x,w,y=ceiling/2,h=ceiling,z=.003){
+  const window=new T.Mesh(pane,glass);window.name='Shop glazing';
+  window.position.set(x,y,z);window.scale.set(w,h,1);room.add(window);return window;
+ }
+ let from=-width/2+.02;
+ for(const door of doors){
+  sheet((from+door.s-door.half)/2,door.s-door.half-from);
+  sheet(door.s,door.half*2,(2.62+ceiling)/2,ceiling-2.62);
+  for(const k of [-1,1]){
+   const leaf=sheet(door.s+k*door.half*.5,door.half,1.31,2.62,.02);
+   for(const [x,y,w,h] of [[-k*.47,0,.06,1],[0,.488,1,.024],[0,-.48,1,.04]]){
+    const rail=new T.Mesh(cube,metal);rail.position.set(x,y,0);rail.scale.set(w,h,.04);leaf.add(rail);
+   }
+   door.leaves.push(leaf);
+  }
+  from=door.s+door.half;
+  door.x=room.position.x+nz*door.s;door.z=room.position.z-nx*door.s;
+ }
+ sheet((from+width/2-.02)/2,width/2-.02-from);
+ room.userData.walk={doors,solids,depth,width,nx,nz};
  return room;
 }
 

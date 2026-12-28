@@ -510,6 +510,8 @@ function boot(){
   p.view=realNY?p.yaw:openingHeading();p.orbit=p.view-p.yaw;restart()
  }
  function mode(n,force=false,training=false){
+  // Vehicles cannot be summoned indoors.
+  if(n!==0&&p.health&&!p.crashed)city.leaveShop?.(p);
   if(!force&&multiplayer.ride)return;
   if(p.towing||!force&&p.knockdown)return;
   if(transfer&&!force)return;
@@ -1041,6 +1043,8 @@ function boot(){
   let dist=p.chute?13:(air?p.plane?planeTypes[p.jetSize].camera:p.close?13.8:18.7:car?p.close?5.84:8.35:p.close?2.53:4.7)*p.zoom;
   if(p.towing)dist=15*p.zoom;
   if(car&&p.workRig){dist=Math.max(dist,p.workRig==='tow'?18:13);}
+  const indoors=!air&&!car&&!!city.inShop?.(p);
+  if(indoors)dist=Math.min(dist,2.3);
   let fov=(air?50:car?62:59)+Math.min(7,Math.abs(p.speed)*.11);
   if(camera.aspect<1.3)dist*=Math.min(1.85,Math.pow(1.3/camera.aspect,.68));
   if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -1102,8 +1106,9 @@ function boot(){
   let len=dist*Math.cos(elev);
   v.set(centerX-sx*len,base+Math.sin(elev)*dist,centerZ+cz*len);
   v.y=Math.max(v.y,p.y+(air?1.65:.47));
+  if(indoors)v.y=Math.min(v.y,p.y+2.75);
   for(let f=.12;f<1;f+=.055){
-   let x=mix(centerX,v.x,f),z=mix(centerZ,v.z,f),h=city.obstacle(x,z,.42);
+   let x=mix(centerX,v.x,f),z=mix(centerZ,v.z,f),h=city.obstacle(x,z,indoors?.16:.42);
    if(h!==-4&&h>mix(base,v.y,f)-.5){v.lerpVectors(aim.set(centerX,base,centerZ),v,Math.max(.12,f-.08));break}
   }
   if(aiming){
@@ -1220,7 +1225,7 @@ function boot(){
   p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t);positionCamera();weather(dt,p,display.quality);
   // A fixed pedestrian near plane loses centimetre-scale road layers at altitude.
   // Keep the nearest part of the aircraft in view when zoomed or pushed by walls.
-  const near=p.mode===2&&!p.crashed?clamp(Math.min(p.clearance*.012,camera.position.distanceTo(p)*.26),.19,6):.19;
+  const near=p.mode===2&&!p.crashed?clamp(Math.min(p.clearance*.02,camera.position.distanceTo(p)*.42),.19,8):.19;
   if(Math.abs(near-camera.near)>.005||near===.19&&near!==camera.near){
    camera.near=near;camera.updateProjectionMatrix();
   }

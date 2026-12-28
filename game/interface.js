@@ -247,46 +247,59 @@ function makeInterface(city,p,actions){
  let tutorialSeen=false,practice=-1,progress=0;
  try{tutorialSeen=localStorage.getItem(tutorialKey)==='done'}catch{}
  function finishTutorial(){
-  if(practice===2&&p.lifeMode&&p.mode===2)actions.practiceMode(1);
-  practice=-1;
+  practice=-1;waiting=false;run++;
   objective.hidden=true;
   tutorialSeen=true;
   try{localStorage.setItem(tutorialKey,'done')}catch{}
  }
- function showPractice(){
-  const touch=matchMedia('(pointer:coarse)').matches,key=controls.name;
-  const tasks=[
-   ['Walk','Move a few steps with '+(touch?'the left joystick.':key('KeyW')+' / '+key('KeyA')+' / '+key('KeyS')+' / '+key('KeyD')+'.')],
-   ['Drive','Drive forward a short distance. '+(touch?'Push the joystick up.':'Hold '+key('KeyW')+' to accelerate, '+key('KeyA')+' / '+key('KeyD')+' to steer, and '+key('KeyS')+' to brake.')],
-   ['Fly','Climb in the helicopter. Hold '+(touch?'+':key('KeyE'))+' to gain altitude.'],
-   ['Pick a destination',touch?'Open Places or the minimap and select a destination.':'Open Places with '+key('KeyL')+' and select a destination.']
-  ];
-  const [title,instruction]=tasks[practice];
-  objective.querySelector('strong').textContent=(practice+1)+' / 4 · '+title;
+ // Each part waits for the player: they change vehicles the same way as in
+ // normal play, and a finished part stays on screen before the next begins.
+ const goals=[15,120,40],pause=3000;
+ let waiting=false,run=0;
+ function card(title,instruction){
+  objective.querySelector('strong').textContent=title;
   objective.querySelector('span').textContent=instruction;
   objective.hidden=false;
  }
+ function showPractice(){
+  const touch=matchMedia('(pointer:coarse)').matches,key=controls.name;
+  const move=key('KeyW')+' / '+key('KeyA')+' / '+key('KeyS')+' / '+key('KeyD');
+  const [title,instruction]=[
+   ['Walk','Walk around with '+(touch?'the left joystick.':move+'.')],
+   p.mode===1?['Drive',touch?'Push the joystick up and drive down the street.':'Hold '+key('KeyW')+' to accelerate, '+key('KeyA')+' / '+key('KeyD')+' to steer, '+key('KeyS')+' to brake.']
+    :['Get in a car',touch?'Tap Drive, or walk up to a car and enter it.':'Press 2, or walk up to a car and press '+key('KeyE')+'.'],
+   p.mode===2?['Fly','Hold '+(touch?'+':key('KeyE'))+' to climb.']
+    :['Get in the helicopter',touch?'Tap Fly.':'Press 3 when you are ready.'],
+   ['Pick a destination',touch?'Open Places or the minimap and select a destination.':'Open Places with '+key('KeyL')+' and select a destination.']
+  ][practice];
+  card((practice+1)+' / 4 · '+title,instruction);
+ }
+ let shownMode=-1;
  function practiceMotion(before,moving,climbing){
-  if(practice<0||practice>2||p.mode!==practice||before.mode!==p.mode||!p.health||p.crashed)return;
+  if(practice<0||practice>2||waiting||!p.health||p.crashed)return;
+  if(shownMode!==p.mode){shownMode=p.mode;showPractice()}
+  if(p.mode!==practice||before.mode!==p.mode)return;
   if(practice===2){
    if(climbing)progress+=Math.max(0,Math.min(2,p.y-before.y));
   }else if(moving){
    progress+=Math.min(2,Math.hypot(p.x-before.x,p.z-before.z));
   }
-  if(progress<[3,8,5][practice])return;
-  const next=practice+1;
-  if(next<3&&!actions.practiceMode(next))return;
-  if(next===3&&p.lifeMode&&!actions.practiceMode(1))return;
-  practice=next;progress=0;
-  showPractice();
-  if(practice===3)show('map');
+  if(progress<goals[practice])return;
+  waiting=true;
+  card('✓ '+['Walking','Driving','Flying'][practice]+' done',practice===2?'Stay up as long as you like. Next: pick a destination.':'Take your time. The next part is coming up.');
+  const token=++run;
+  setTimeout(()=>{
+   if(token!==run||practice<0)return;
+   practice+=practice===1&&p.lifeMode?2:1;progress=0;waiting=false;shownMode=p.mode;
+   showPractice();
+  },pause);
  }
  function tutorialPage(){
   $('panelTitle').textContent='Welcome to NYC';
   content.innerHTML='<p>Get moving on foot, behind the wheel and in a helicopter. Then pick a destination on the city map.</p><p>Explore freely or switch to Life Mode in Pause. Open Phone → Jobs when you want to earn money on a shift.</p><button id="tutorialNext" class="primary">Start practice</button><button id="tutorialSkip">Skip tutorial</button>';
   $('tutorialNext').onclick=()=>{
    if(!actions.practiceMode(0,true))return;
-   practice=0;progress=0;
+   practice=0;progress=0;waiting=false;shownMode=p.mode;run++;
    show('');showPractice();
   };
   $('tutorialSkip').onclick=()=>{finishTutorial();show('')};

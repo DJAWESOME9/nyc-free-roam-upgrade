@@ -8,6 +8,8 @@ function streetEntrances(scene,city,sites,renderer,createRoom){
  const cube=new T.BoxGeometry(),finish=new T.MeshLambertMaterial(),local=new Map(),pool=[];
  const doorGlass=new T.MeshBasicMaterial({color:0x81b0ca,transparent:true,opacity:.14,depthWrite:false});
  const named=new Set(sites.map(a=>a.b));
+ // Named venues keep their own doors and rooms, so their windows stay shut.
+ named.forEach(b=>b.portalOnly=true);
  let active=null,hold=0,amount=0;
  // One instanced draw for the jamb and one for each independently moving leaf.
  const dummy=new T.Object3D(),color=new T.Color();
@@ -69,7 +71,7 @@ function streetEntrances(scene,city,sites,renderer,createRoom){
    local.delete(b);
   }
   if(walking)for(const b of near(p.x,p.z)){
-   if(!b.publicLot||b.w<5||b.d<5||b.h-p.y<5||named.has(b)||local.has(b)||Math.abs(p.x-b.x)>b.w+30||Math.abs(p.z-b.z)>b.d+30)continue;
+   if(!b.publicLot||b.w<5||b.d<5||b.h-p.y<5||named.has(b)||local.has(b)||b.storefront||Math.abs(p.x-b.x)>b.w+30||Math.abs(p.z-b.z)>b.d+30)continue;
    const a=frontage(b);local.set(b,a);if(a)mount(a);
   }
   if(!active)return;

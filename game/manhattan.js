@@ -175,7 +175,7 @@ function realCity(scene,renderer,atmos){
    const ob={style,frontage,setback,topHalf:topWidth/2,detailRoof:empire||chrysler?0:h,publicLot:true,mainStreet:(x+z)%5===0,x,z,w:w/2,d:w/2,h:h+(w>24?3:0)};
    if(ob.detailRoof>=9&&h<102&&ob.w>6&&Math.abs(Math.round(x*73+z*113))%4===0)
     ob.tank={x,z,w:2.48,d:2.48,base:ob.h,h:ob.h+8.01};
-   if(store)store.host=ob;
+   if(store){store.host=ob;ob.storefront=true}
    if(elevation)elevations.set(ob,elevation);
    colliders.push(ob);
    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)index(objects,x+i*100,z+j*100,ob);
@@ -243,6 +243,7 @@ function realCity(scene,renderer,atmos){
  function obstacle(x,z,radius=0){
   let h=-4;
   for(const b of objects.get(key(x,z))||[])if(Math.abs(b.x-x)<b.w+radius&&Math.abs(b.z-z)<b.d+radius){
+   if(b.storefront&&shops.free(b,x,z,radius))continue;
    if(b.setback&&(Math.abs(b.x-x)>=b.topHalf+radius||Math.abs(b.z-z)>=b.topHalf+radius)){
     h=Math.max(h,b.setback);continue;
    }
@@ -267,7 +268,7 @@ function realCity(scene,renderer,atmos){
   }
   return true;
  }
- return {real:true,soleHeight,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
+ return {real:true,soleHeight,inShop:shops.inside,leaveShop:shops.leave,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
   roads:walks,bridges:[],rampPaths:routes,updates:[shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
 }
 
