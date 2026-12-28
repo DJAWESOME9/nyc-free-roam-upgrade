@@ -1166,7 +1166,7 @@ function freeLife(ctx){
  }
  // Floor buttons appear while you stand in the car.
  function liftButtons(){
-  const show=!!room.lift&&room.aboard()&&!room.lift.busy&&!p.wanted,old=bar.querySelector('.liftKeys');
+  const show=!!room?.lift&&room.aboard()&&!room.lift.busy&&!p.wanted,old=bar.querySelector('.liftKeys');
   if(!show){old?.remove();return}
   if(old)return;
   const keys=document.createElement('span');keys.className='liftKeys';bar.append(keys);

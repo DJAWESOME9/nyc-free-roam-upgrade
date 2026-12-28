@@ -1263,9 +1263,11 @@ function boot(){
  let lastFrame=performance.now();
  let nextFrame=0;
  function frame(now){
+  // Book the next frame first, so one bad frame can never freeze the game.
+  requestAnimationFrame(frame);
   if(display.fps){
    const interval=1000/display.fps;
-   if(now+.4<nextFrame){requestAnimationFrame(frame);return}
+   if(now+.4<nextFrame)return;
    nextFrame=now+interval-((Math.max(0,now-nextFrame))%interval);
   }else nextFrame=now;
   let dt=clamp((now-lastFrame)*.001,0,.09);lastFrame=now;
@@ -1283,7 +1285,6 @@ function boot(){
     timeChanged=false;
    }
   }
-  requestAnimationFrame(frame)
  }
  if(mouse.desktop&&!notice)notifyPlayer('Mouse to look · Hold Alt for cursor');
  render(0);$('startup').hidden=true;ui.firstPlay();lastFrame=performance.now();requestAnimationFrame(frame);
