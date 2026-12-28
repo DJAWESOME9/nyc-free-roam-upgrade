@@ -1,7 +1,7 @@
 module.exports=async(page,assert)=>{
  await page.keyboard.press('1');
  const result=await page.evaluate(()=>{
-  const {world:w,p,doors,render,pursuit}=test;
+  const {world:w,p,doors,render,pursuit,keys}=test;
   const step=n=>{for(let i=0;i<n;i++)render(1/30)};
   step(50);pursuit.enable(true);
   w.open('Gear');document.querySelector('[data-gear="2"]').click();w.close();step(35);
@@ -10,44 +10,52 @@ module.exports=async(page,assert)=>{
    Object.assign(p,{x:door.x,z:door.z,y:door.y||0});w.enter(door);
    const room=w.room,c=room.store.clerk.position;
    if(!room.go({level:0,x:c.x-.66,z:c.z+3,yaw:0,pitch:0}))throw Error('unwalkable');
-   if(kind!=='Pawn'){
-    w.open('Robbery');document.querySelector('[data-loot="3"]').click();w.close();
-   }
    w.key('KeyZ');step(160);
-   if(!room.store.points[0].taken)throw Error(kind+' '+document.querySelector('#heist').textContent+' '+p.mode+' '+p.wanted);
-   return room;
+   const h=w.heists.run;
+   if(!h||!room.store.points[0].taken)throw Error(kind+' holdup failed '+document.querySelector('#heist').textContent);
+   return {room,h};
   }
-  const bank=start('Bank'),panel=document.querySelector('#heist .instruction');
-  step(30);const first=panel.textContent;w.key('KeyT');step(2);const second=panel.textContent;
-  w.key('KeyT');w.key('KeyT');
-  const vault=bank.store.points[3];
-  if(!bank.go({level:0,x:vault.x,z:vault.z+2,yaw:0,pitch:0}))throw Error('Vault inaccessible');
-  for(let i=0;i<160&&!vault.open;i++){
-   step(1);
-   const dial=document.querySelector('#heist .dial');
-   const offset=parseFloat(dial.lastChild.style.left)-parseFloat(dial.firstChild.style.left);
-   if(offset>4&&offset<22)w.key('KeyJ');
-  }
-  w.key('KeyJ');step(120);
-  if(!vault.taken)throw Error('Vault reward lost '+panel.textContent);
-  bank.go({level:0,x:0,z:bank.store.exit.z,yaw:Math.PI,pitch:0});w.key('KeyE');
-  p.x+=100;w.heists.street();
-  const pending=pursuit.dispatchPending&&w.onHeist;
+  w.data.crew=['driver'];
+  const bank=start('Bank'),vault=bank.room.store.points[3];
+  const scared=bank.room.store.hostages.every(o=>o.userData.held);
+  // A hero nobody aims at trips the alarm and shortens the clock.
+  bank.h.heroAt=bank.h.clock;step(2);const before=bank.h.time;step(120);
+  const tripped=bank.h.trips,lost=before-bank.h.time;
+  bank.h.heroAt=1e9;bank.h.time=60;
+  if(!bank.room.go({level:0,x:vault.x,z:vault.z+2.4,yaw:0,pitch:0}))throw Error('Vault inaccessible');
+  // Holding the drill forever overheats it.
+  keys.add('KeyJ');let jammed=false;for(let i=0;i<150;i++){step(1);jammed||=bank.h.jam>0}
+  for(let i=0;i<900&&!vault.open;i++){if(bank.h.heat>.75)keys.delete('KeyJ');if(bank.h.heat<.2)keys.add('KeyJ');step(1)}
+  keys.delete('KeyJ');
+  const opened=!!vault.open;
+  w.key('KeyJ');keys.delete('KeyJ');step(30);
+  const partial=bank.h.value>0&&!vault.taken;
+  step(200);if(!vault.taken)throw Error('Vault reward lost');
+  const loot=bank.h.value;
+  bank.room.go({level:0,x:0,z:bank.h.store.exit.z,yaw:Math.PI,pitch:0});w.key('KeyE');
+  // The driver leaves the car at the curb and it can be boarded mid-getaway.
+  const car={...bank.h.car},curb=Math.hypot(car.x-p.x,car.z-p.z);
+  Object.assign(p,{x:car.x+2*Math.cos(car.yaw),z:car.z+2*Math.sin(car.yaw),y:car.y});test.mode(1);step(45);
+  const boarded=p.mode===1&&w.onHeist;test.mode(0,true);
+  p.x=car.x+70;w.heists.street();const pending=pursuit.dispatchPending&&w.onHeist;
   step(140);const wanted=p.wanted;
   pursuit.reset();w.heists.street();w.heists.street();
-  const paid=w.data.heists;
-  const shop=start('Jewelry'),item=shop.store.points[3];
-  if(!shop.go({level:0,x:item.x,z:item.z+2,yaw:0,pitch:0}))throw Error('Display inaccessible');
-  w.key('KeyJ');step(2);
-  if(item.cover.visible||item.taken)throw Error('Case failed');
-  w.key('KeyJ');step(85);
+  const paid=w.data.heists,take=w.data.bestHaul,title=document.querySelector('#heistResult h2').textContent;
+  const shop=start('Jewelry'),item=shop.room.store.points[3];shop.h.heroAt=1e9;
+  if(!shop.room.go({level:0,x:item.x,z:item.z+2,yaw:0,pitch:0}))throw Error('Display inaccessible');
+  step(100);w.key('KeyJ');keys.delete('KeyJ');step(2);
+  const smashed=!item.cover.visible&&!item.taken;
+  w.key('KeyJ');keys.delete('KeyJ');step(110);
   if(!item.taken)throw Error('Could not pack diamonds');
-  shop.go({level:0,x:0,z:shop.store.exit.z,yaw:Math.PI,pitch:0});w.key('KeyE');
-  w.heists.finish(false);pursuit.reset();
-  start('Pawn');for(let i=0;i<1300&&w.onHeist;i++)step(1);
-  return {first,second,pending,wanted,paid,after:w.data.heists,caught:!w.onHeist&&!!w.room&&!w.room.store};
+  w.heists.finish(false);pursuit.reset();const failed=document.querySelector('#heistResult h2').textContent;w.key('Escape');
+  const pawn=start('Pawn');pawn.h.heroAt=1e9;for(let i=0;i<1600&&w.onHeist;i++)step(1);
+  return {curb,boarded,scared,tripped,lost,jammed,opened,partial,loot,pending,wanted,paid,take,title,smashed,failed,caught:!w.onHeist};
  });
  console.log(result);
- assert.match(result.first,/Vault/);assert.notEqual(result.first,result.second);assert(result.pending&&result.wanted>=3);
- assert.equal(result.paid,1);assert.equal(result.after,1);assert(result.caught);
+ assert(result.scared&&result.tripped===1&&result.lost>5);
+ assert(result.jammed&&result.opened&&result.partial&&result.smashed);
+ assert(result.pending&&result.wanted>=3);
+ assert(result.boarded&&result.curb<40);
+ assert.equal(result.paid,1);assert.equal(result.title,'HEIST PASSED');assert.equal(result.failed,'BUSTED');
+ assert(result.take<result.loot);assert(result.caught);
 };

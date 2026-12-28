@@ -142,6 +142,8 @@ function roomScene(place,floor,style){
   scene.add(person);const phase=random()*6.28;
   person.position.set(x,y,z);person.rotation.y=yaw;
   motion.push((t,dt)=>{
+   if(person.userData.held){person.userData.update(t,dt,0);return}
+   if(person.userData.held){person.userData.update(t,dt,0);return}
    if(person.userData.flee){
     person.rotation.y=PI;person.position.z+=dt*4.8;
     person.visible=person.position.z<person.userData.flee;person.userData.update(t,dt,5);return;

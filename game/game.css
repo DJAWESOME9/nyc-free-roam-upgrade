@@ -569,3 +569,68 @@ body.onCall button:not(#roadside button){pointer-events:none!important}
 #heist .space .planned{background:#ffc35542;box-shadow:inset 0 0 0 1px #ffc355}
 .rowBtn[data-loot][aria-pressed=true]{background:#164355;box-shadow:inset 0 0 0 1px #63ebbf}
 .rowBtn[data-loot][aria-pressed=true] em{color:#63ebbf}
+
+/* Heist rework: crowd meter, drill gauge, radio lines and the job results card. */
+#heist .crowd{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11px;letter-spacing:1.2px;color:#9fe8c8}
+#heist .crowd[hidden]{display:none}
+#heist .crowd em{font-style:normal;min-width:104px}
+#heist .crowd u{flex:1;height:6px;border-radius:3px;background:#ffffff1f;overflow:hidden;text-decoration:none}
+#heist .crowd i{display:block;height:100%;background:#ff4d45}
+#heist.hero .crowd{color:#ff8a7e}
+#heist.hero .crowd em{font-size:14px;font-weight:900}
+#heist .dial.drilling i{background:linear-gradient(90deg,#2fbf8a,#63ebbf)}
+#heist .dial.drilling b{width:7px;background:#ffd36b}
+#heist .dial.drilling.hot b,#heist .dial.drilling.jammed b{background:#ff4d45;box-shadow:0 0 12px #ff4d45}
+#heist .dial.drilling.jammed{background:#6b2b30}
+#heist button{touch-action:none;user-select:none;-webkit-user-select:none}
+#heist button[hidden]{display:none}
+.rowBtn[data-crew][aria-pressed=true]{background:#164355;box-shadow:inset 0 0 0 1px #63ebbf}
+.rowBtn[data-crew][aria-pressed=true] em{color:#63ebbf}
+#heistRadio{position:fixed;z-index:9;left:50%;top:18%;transform:translateX(-50%);max-width:min(520px,90vw);width:max-content;padding:8px 14px;border-radius:10px;background:#06090eD9;color:#fff;font:650 15px DM,Arial,sans-serif;text-align:center;pointer-events:none}
+#heistRadio b{color:#ffc355;margin-right:8px;letter-spacing:1px;font-size:12px}
+#heistResult{position:fixed;z-index:12;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(#0000 0,#000c 100%);font:650 15px DM,Arial,sans-serif;color:#fff;animation:heistIn .35s ease-out}
+#heistResult[hidden],#heistRadio[hidden]{display:none}
+#heistResult>div{width:min(420px,92vw);max-height:94vh;overflow:auto;text-align:center;padding:18px 22px;background:#05080df2;border-top:3px solid #ffc355;border-bottom:3px solid #ffc355}
+#heistResult h2{margin:0;font:900 38px Speed,DM,Impact,sans-serif;letter-spacing:2px;color:#ffc355;font-style:italic}
+#heistResult.failed h2{color:#ff4d45}
+#heistResult.failed>div{border-color:#ff4d45}
+#heistResult p{margin:4px 0 10px;color:#b9c9d6}
+#heistResult ul{list-style:none;margin:0 0 10px;padding:0}
+#heistResult li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #ffffff1c}
+#heistResult strong{display:block;font-size:24px;color:#63ebbf;margin-bottom:10px}
+#heistResult.failed strong{color:#ff8a7e}
+#heistResult button{min-height:42px;padding:8px 28px;border-radius:10px;background:#ffc355;color:#132235;font-weight:850}
+@keyframes heistIn{from{opacity:0;transform:scale(1.08)}to{opacity:1;transform:none}}
+@media(max-height:420px){#heistResult h2{font-size:26px}#heistResult li{padding:2px 0}#heistResult p{margin:2px 0 6px}}
+/* On wide screens the job HUD sits to the right so the room stays in view. */
+@media(min-width:900px) and (min-height:501px) and (pointer:fine){#heist:not(.getaway){left:auto;right:18px;transform:none;bottom:18px;width:330px}}
+/* Phones keep the job HUD at the top, so crew lines sit low instead of covering it. */
+@media(max-width:650px),(pointer:coarse){#heistRadio{top:auto;bottom:calc(150px + env(safe-area-inset-bottom));font-size:14px}}
+/* The Big Score objective. */
+#heistGoal{position:fixed;z-index:7;left:var(--pad);top:calc(var(--pad) + 170px);width:min(280px,60vw);display:grid;gap:5px;padding:11px 14px;border-radius:14px;border-left:4px solid #ffc355;background:#08141fe8;color:#fff;font:650 14px DM,Arial,sans-serif;line-height:1.35}
+#heistGoal[hidden]{display:none}
+#heistGoal em{font-style:normal;font-weight:900;font-size:11px;letter-spacing:1.3px;color:#ffc355}
+#heistGoal button{justify-self:start;min-height:32px;padding:4px 14px;border-radius:8px;background:#ffc355;color:#132235;font-weight:850}
+body:has(#shade:not([hidden])) #heistGoal{display:none}
+@media(max-width:650px){#heistGoal{top:345px;left:10px;width:190px;font-size:12px;padding:8px 10px}}
+/* Sideways phones: the minimap owns the left edge, so the objective moves right. */
+@media(max-height:500px){#heistGoal{top:62px;left:auto;right:10px;width:200px;font-size:12px;padding:8px 10px}}
+/* Keep crew lines clear of the thumb buttons and the sideways-phone objective. */
+@media(max-width:650px){#heistRadio{top:auto;bottom:calc(235px + env(safe-area-inset-bottom))}}
+@media(max-height:500px){#heistRadio{top:auto;bottom:74px;font-size:13px;max-width:min(420px,60vw)}}
+
+/* Cash and wanted stars */
+#gtaHud{position:absolute;right:var(--pad);top:calc(var(--pad)*.86 + 98px);text-align:right;font-family:'Speed',DM,Arial,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;line-height:1.1}
+#gtaHud strong{display:block;font-size:26px;letter-spacing:.5px;color:#8ef08a;-webkit-text-stroke:3px #07140a;paint-order:stroke fill}
+#gtaHud.free strong::before{content:'TAKE ';font-size:12px;color:#fff;letter-spacing:1px}
+#gtaHud em{display:block;min-height:19px;font-style:normal;font-size:17px;font-weight:700;-webkit-text-stroke:3px #07140a;paint-order:stroke fill}
+#gtaHud em.up{color:#8ef08a}#gtaHud em.down{color:#ff7a6e}
+#gtaHud div{font-size:22px;letter-spacing:2px;text-shadow:0 1px 6px #07111c}
+#gtaHud i{font-style:normal;color:#ffffff40}
+#gtaHud i.on{color:#ffd24a}
+#gtaHud .hot i.on{animation:starFlash .9s steps(2) infinite}
+@keyframes starFlash{50%{color:#fff}}
+@media (max-width:700px),(max-height:500px){#gtaHud strong{font-size:19px}#gtaHud div{font-size:16px}#gtaHud em{font-size:13px;min-height:15px}}
+#gtaHud strong[hidden]{display:none}
+#gtaHud{padding:5px 10px 6px;border-radius:12px;background:#0a1220b8}
+@media (max-height:500px){#gtaHud{top:156px}}

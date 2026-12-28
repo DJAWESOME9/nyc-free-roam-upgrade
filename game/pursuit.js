@@ -666,7 +666,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,blast,gunshot,line=()=>{
   // A vehicle alarm or a gunshot alone cannot identify the player.
   const seen=p.police&&!clerk&&scan(true);
   const witnesses=clerk?[]:life.footTargets.filter(a=>{
-   if(a.ped?.impact)return false;
+   if(a.ped?.impact||a.ped?.gang)return false;
    const dx=p.x-a.x,dz=p.z-a.z,d=Math.hypot(dx,dz);
    if(d>43||Math.abs(a.y-p.y)>5)return false;
    if(a.fx!=null&&dx*a.fx+dz*a.fz<d*.26)return false;
