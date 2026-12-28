@@ -30,7 +30,7 @@ function turfSystem(api){
  }
  function clear(){
   for(const m of members)scene.remove(m.model,m.tracer);
-  members=[];
+  members=[];p.blips=null;
   for(let i=life.footTargets.length-1;i>=0;i--)if(life.footTargets[i].ped.gang)life.footTargets.splice(i,1);
   if(beam)beam.visible=false;
  }
@@ -105,8 +105,9 @@ function turfSystem(api){
    // Backup runs in from down the street, then the boss shows himself.
    if(war.wave===1){war.wave=2;spawn(5,false,20);api.radio('KINGS','Backup! Get down here!');return tick(0)}
    if(war.wave===2){war.wave=3;spawn(4,true);api.radio('KINGS','You want the corner? Come take it from me.');return tick(0)}
-   const pay=7500;war=null;api.clearGPS();beam.visible=false;api.win(pay,members.length);return null;
+   const pay=7500;war=null;p.blips=null;api.clearGPS();beam.visible=false;api.win(pay,members.length);return null;
   }
+  p.blips=members.filter(m=>!m.impact).map(m=>({x:m.model.position.x,z:m.model.position.z,boss:m.boss}));
   const near=far<60;
   const boss=members.find(m=>m.boss&&!m.impact);
   return ['TURF WAR · '+['Lookouts','Backup','The boss'][war.wave-1]+' · '+left+' left',
