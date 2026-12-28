@@ -92,7 +92,7 @@ function cityDoors(scene,city){
  return places;
 }
 // Build only the room being visited. Static furnishings share geometry by finish.
-function roomScene(place,floor,style){
+function roomScene(place,floor,style,top=0){
  const scene=new T.Scene(),walls=[],directory=[],motion=[],batches=new Map(),signs=new Map();
  const color=new T.Color(),matrix=new T.Object3D(),random=seeded(371+Math.round(Math.abs(place.x*17+place.z*7)));
  const mall=place.kind==='Mall'&&shoppingCenters[place.name];
@@ -181,9 +181,11 @@ function roomScene(place,floor,style){
    for(let i=0;i<items;i++)box(x+((i+.5)/items-.5)*width,y+.55*j+.21,z,width/items*.74,.16+.29*random(),depth*.73,colors[Math.floor(random()*6)]);
   }
  }
- const kit={scene,walls,wall:block,box,orb,drum,beam,sign,stop,guest,plant,chair,table,shelf,random,motion,white,ink,brass,wood,fit:!!place.embed&&!floor};
+ const kit={scene,walls,wall:block,box,orb,drum,beam,sign,stop,guest,plant,chair,table,shelf,random,motion,white,ink,brass,wood,fit:!!place.embed&&!floor,upper:floor>0&&!mall};
  const layout=mall?shoppingHall(kit,mall,place):buildingRooms(kit,place,floor,style);
  const D=layout.depth,door=layout.store?.response.door||roomDoor(kit,D);
+ const elevator=top>0&&!mall&&!layout.store&&!['Airport','Station','Observation deck'].includes(place.kind)?roomLift(kit,D,floor,top):null;
+ if(elevator)directory.push({name:'Elevator',x:0,z:elevator.front+1.3,yaw:0,level:0,action:'',pitch:0});
  for(const {shape,items,finish} of batches.values()){
   const geometry=shape==='box'?new T.BoxGeometry():shape==='round'?new T.CylinderGeometry(1,1,1,16):new T.SphereGeometry(1,10,7);
   const mat=finish===1?new T.MeshBasicMaterial():finish===2?new T.MeshBasicMaterial({transparent:true,opacity:.19,depthWrite:false}):new T.MeshStandardMaterial({roughness:shape==='box'?.76:.52,metalness:shape==='round'?.11:0});
@@ -284,7 +286,7 @@ function roomScene(place,floor,style){
   try{renderer.setRenderTarget(target);renderer.render(scene,lens)}
   finally{renderer.setRenderTarget(previous)}
  }
- const api={compose:null,scene,directory,go,here,arrive,nearExit,openExit,preview,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+ const api={compose:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
   render(camera,renderer,t,dt,dir,turn,drag,lift,run=false,weapon=null,avatar,crouch=0){
    const strafe=matchMedia('(pointer:fine)').matches?turn:0;
    yaw+=(turn-strafe)*dt*2.06+drag;pitch=clamp(pitch+lift,-.98,.98);
@@ -308,7 +310,13 @@ function roomScene(place,floor,style){
     if(exiting&&(opening>.82||api.compose)&&nearExit()&&Math.abs(x)<.94&&z>D-.84&&z>=oz&&(!api.compose||dir))return true;
    }
    for(const update of motion)update(t,dt);
-   follow(camera,dt,!!weapon,crouch);
+   let ride=null,riding=false;
+   if(elevator){
+    ride=elevator.update(x,z,dt);riding=elevator.inside(x,z);
+    // Once aboard and standing still, turn to face the doors.
+    if(riding&&!dir&&!turn&&!weapon){const gap=Math.atan2(Math.sin(PI-yaw),Math.cos(PI-yaw));yaw+=gap*(1-Math.exp(-7*dt));pitch=0}
+   }
+   if(riding&&!weapon)elevator.view(camera,x,y,ride.shake||0);else follow(camera,dt,!!weapon,crouch);
    const owner=avatar.parent,visible=avatar.visible;
    const dx=(x-ox)/Math.max(dt,.0001),dz=(z-oz)/Math.max(dt,.0001);
    walkSpeed=Math.hypot(dx,dz);
@@ -321,7 +329,7 @@ function roomScene(place,floor,style){
    // The city owns this avatar and its attachments even when the room is disposed.
    scene.add(avatar);
    try{if(api.compose)api.compose(scene,camera);else renderer.render(scene,camera)}finally{owner.add(avatar);avatar.visible=visible}
-   return false;
+   return ride?.swap!==undefined?{floor:ride.swap}:false;
   },
   dispose(){
    const resources=new Set();

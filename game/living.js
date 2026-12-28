@@ -696,7 +696,7 @@ function freeLife(ctx){
  function venueRoom(a){
   if(shown?.a===a)return shown.room;
   shown?.room.dispose();
-  const room=roomScene(a,0,data.decor[a.name]??data.style),free=room.dispose;
+  const room=roomScene(a,0,data.decor[a.name]??data.style,topFloor(a)),free=room.dispose;
   room.dispose=()=>{free();if(shown?.room===room)shown=null};
   shown={a,room};return room;
  }
@@ -724,7 +724,7 @@ function freeLife(ctx){
   place(best).invert();
   overlay(room.scene,follow(camera,placed));
  }
- const portals=streetEntrances(scene,city,doors,renderer,a=>a.embed?venueRoom(a):roomScene(a,0,data.decor[a.name]??data.style));
+ const portals=streetEntrances(scene,city,doors,renderer,a=>a.embed?venueRoom(a):roomScene(a,0,data.decor[a.name]??data.style,topFloor(a)));
  function hideCity(on,walking=false){
   document.body.classList.toggle('inRoom',on);
   if(!walking)ctx.clear();
@@ -776,7 +776,7 @@ function freeLife(ctx){
  function enter(a,n=0,arrival=null){
   if(menu)close();
   if(room)room.dispose();
-  inside=a;floor=n;search=0;room=arrival?.room??(a.embed&&!n?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style));
+  inside=a;floor=n;search=0;room=arrival?.room??(a.embed&&!n?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a)));
   // The street is only drawn behind the room for someone who walked in from it.
   room.compose=a.embed&&!n&&(arrival||Math.hypot(p.x-a.x,p.z-a.z)<8)?composeFor(a):null;
   if(arrival)room.arrive(arrival.side);
@@ -784,6 +784,11 @@ function freeLife(ctx){
   barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open('Inside')],['Exit',leave]]);
   bar.children[1].append(Object.assign(document.createElement('kbd'),{textContent:controls.name('KeyL')}));
   if(room.store&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw gun',()=>heists.draw());
+ }
+ // The lift has shut its doors: swap floors underneath it and carry on riding.
+ function rideTo(n){
+  const from=floor,pose=room.pose();
+  enter(inside,n);room.board(pose,from);
  }
  function leave(walkOut=false){
   if(menu)close();
@@ -1142,14 +1147,31 @@ function freeLife(ctx){
    if(search>=12){surrender();return true}
   }
   const crossed=room?.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),null,models[0],p.crouch);
+  if(crossed?.floor!==undefined){if(!jail)rideTo(crossed.floor);return true}
   if(crossed&&!jail){leave(true);return true}
+  liftButtons();
   if(room&&!jail&&!p.wanted){
    const level=inside.kind==='Mall'?'L'+(room.level+1)+' · ':floor?'Floor '+floor+' · ':'';
    const label=room.nearExit()&&Math.cos(room.location.yaw)<-.32?
     (room.exiting?'Walk outside':controls.name('KeyE')+' · Open exit'):(innerWidth>760?inside.name+' · ':'')+level+room.here().name;
-   if(bar.firstChild.textContent!==label)bar.firstChild.textContent=label;
+   const car=room.lift;
+   const text=car?.busy?'Elevator · '+(car.floor?'Floor '+car.floor:'Ground floor'):room.aboard()?controls.name('KeyE')+' · Up · Q · Down':label;
+   if(bar.firstChild.textContent!==text)bar.firstChild.textContent=text;
   }
   dragX=dragY=0;return true;
+ }
+ function liftStep(by){
+  const car=room.lift;if(!room.aboard()||car.busy||jail||p.wanted)return;
+  if(!car.call(by))say(by>car.floor?'Top floor':'Already on the ground floor');
+ }
+ // Floor buttons appear while you stand in the car.
+ function liftButtons(){
+  const show=!!room.lift&&room.aboard()&&!room.lift.busy&&!p.wanted,old=bar.querySelector('.liftKeys');
+  if(!show){old?.remove();return}
+  if(old)return;
+  const keys=document.createElement('span');keys.className='liftKeys';bar.append(keys);
+  const car=()=>room.lift;
+  for(const [name,to] of [['▲ Up',()=>car().floor+1],['▼ Down',()=>car().floor-1],['Top '+room.lift.top,()=>car().top],['Lobby',()=>0]])btn(keys,name,()=>liftStep(to()));
  }
  function nearby(){
   if(p.mode!==0||p.roofWalk||!p.grounded||heists.active)return;
@@ -1798,6 +1820,9 @@ function freeLife(ctx){
    return true;
   }
   if(inside&&k==='KeyE'&&room.nearExit()&&Math.cos(room.location.yaw)<-.32){room.openExit();return true}
+  if(inside&&room.lift&&room.aboard()&&(k==='KeyE'||k==='KeyQ')){
+   const car=room.lift;liftStep(k==='KeyQ'?car.floor-1:car.floor<car.top?car.floor+1:0);return true;
+  }
   if(inside){if(k==='Escape')leave();else if(k==='KeyL'||k==='Tab')open('Directory');else if(k==='KeyE'||k==='KeyN')open('Inside');else ctx.keys.add(k);return true}
   if(job&&['KeyJ','KeyK','KeyU'].includes(k)){job.control.choose(['KeyJ','KeyK','KeyU'].indexOf(k));return true}
   if(k==='KeyN'){open();return true}
