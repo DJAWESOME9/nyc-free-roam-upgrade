@@ -32,7 +32,11 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 - Elevators (`game/lift.js`): a car at the back of every non-heist, non-transit room with upper floors. `roomScene(place,floor,style,top)` builds it; `render` returns `{floor}` once the doors have shut and `rideTo` in `game/living.js` swaps floors behind them. E/Q or the bar buttons pick floors. Jewelry, pawn and bank ground floors have none, to leave heist layouts alone.
 - Building styles (`game/styles.js`): Manhattan lots get cornices, mansards, art deco crowns, slant roofs, spires, billboards, roof gardens and a wider palette, all from the lot hash (the layout seed is untouched). Venue rooms have per-address colours and ceiling fittings (`roomLooks` in `game/rooms.js`) and taller, open-plan walk-in floors.
 
+- Money animation (`walletTick`/`fly` in `game/heists.js`): gains pop mid-screen and fly into the total, losses peel off it, the total counts up or down. It shows indoors while animating.
+
 ## Working on next
+
+In progress: regional-map tunnels (textures in `game/city.js` and `game/architecture.js`, cars clipping at the mouths).
 
 More GTA-style content. Next candidate: a story job chain that ties the contacts (Vince, Dez, Rosa) together.
 
