@@ -49,3 +49,30 @@ for(const ped of [true,false]){
  assert.equal(tow.phase,'Unloading');tow.dispose();
 }
 console.log('Tow stops for pedestrians and crossing cars at 4x, resumes under bridge');
+{
+ // A car that never moves cannot lock the tow: the truck gets through.
+ const actor={x:0,y:.8,z:-40,yaw:Math.PI/2,car:{}};
+ const life={targets:new Map([[1,[actor]]]),footTargets:[],nearby:[],wrecks:{active:[]},towTime:0};
+ const q={shop:{x:0,y:0,z:-120},points:[new T.Vector3(),new T.Vector3(0,0,-120)],winch:false};
+ const tow=ctx.towService(new T.Scene(),{ground:()=>0,obstacle:()=>-4},{x:0,y:0,z:0,yaw:0},q,{phase:'Transport',travel:1,speed:14,startYaw:0},life);
+ let done=false;for(let i=0;i<900&&!done;i++)done=tow.update(.05,false);
+ assert(done,'tow finished past a parked blocker');tow.dispose();
+ console.log('Tow gets past a car that never moves');
+}
+{
+ // A one-lane street with a stopped car: the driver behind goes around it.
+ const c2=vm.createContext({T,PI:Math.PI,clamp:ctx.clamp,mix:ctx.mix,vehicleDamage:{step(){}}});
+ vm.runInContext(fs.readFileSync(__dirname+'/../game/traffic.js','utf8'),c2);
+ const street={x1:0,z1:0,x2:400,z2:0,dx:400,dz:0,len:400,kind:1,width:6,dir:1,name:1};
+ const next={x1:400,z1:0,x2:800,z2:0,dx:400,dz:0,len:400,kind:1,width:6,dir:1,name:1};
+ for(const player of [{mode:1,speed:0},{mode:0,speed:0,parkedVehicle:{x:200,y:0,z:0}}]){
+  let n=0;const made=[];
+  const run=c2.manhattanTraffic([street,next],()=>.3,()=>{const car={};made.push(car);return car});
+  run(.05,420,0,0,1,player,()=>{});
+  const car=made[0];assert(car,'a car spawned');car.u=180;car.x=180;car.speed=0;
+  let passed=false;
+  for(let i=0;i<600&&!passed;i++){run(.05,200,0,0,1,player,()=>{});passed=car.x>212||car.e.x>=400}
+  assert(passed,'car passed the stopped vehicle, at x='+car.x.toFixed(1)+' offset '+car.offset.toFixed(1));
+ }
+ console.log('Traffic goes around a stopped car');
+}
