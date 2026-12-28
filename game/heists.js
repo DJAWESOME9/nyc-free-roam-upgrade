@@ -264,6 +264,23 @@ function heistSystem(api){
  const aim=make('div','cashierAim','');
  // The Big Score: case a bank, collect the gear, then take the vault for four times the money.
  const goal=make('div','heistGoal','<em></em><span></span><button>GPS</button>');
+ // Cash and wanted stars, top right. Free Mode has no wallet, so it shows what you have stolen.
+ const wallet=make('div','gtaHud','<strong></strong><em></em><div>★★★★★</div>');
+ document.getElementById('hud').append(wallet);wallet.hidden=false;
+ const [cash,delta,starRow]=wallet.children;
+ starRow.replaceChildren(...Array.from({length:5},()=>Object.assign(document.createElement('i'),{textContent:'★'})));
+ let shown=null,shownLife=null,shownStars=-1,deltaTimer=0;
+ function walletTick(dt){
+  const life=!!p.lifeMode,value=life?api.data.cash+api.data.bank:api.data.lootTotal||0;
+  if(value!==shown||life!==shownLife){
+   const change=life===shownLife?value-shown:0;shown=value;shownLife=life;
+   put(cash,money(value));cash.hidden=!life&&!value;wallet.classList.toggle('free',!life);
+   if(change){put(delta,(change>0?'+':'−')+money(Math.abs(change)));delta.className=change>0?'up':'down';deltaTimer=2.6}
+  }
+  if(deltaTimer&&(deltaTimer=Math.max(0,deltaTimer-dt))===0){put(delta,'');delta.className=''}
+  const level=p.wanted||0;
+  if(level!==shownStars){shownStars=level;[...starRow.children].forEach((el,i)=>el.className=i>=5-level?'on':'');starRow.className=level?'hot':''}
+ }
  const scoreDoor=id=>doors.find(a=>kindOf(a)&&key(a)===id);
  const score=()=>api.data.score;
  const steps={
@@ -354,13 +371,15 @@ function heistSystem(api){
   api.mark(bank);
  }
  function scoreTick(dt=0){
+  walletTick(dt);
   const s=score(),valid=s&&scoreDoor(s.bank)&&scoreDoor(s.pawn);
   goal.hidden=!(valid||boost||race)||!!run||!p.health;
-  if(race){if(!run&&dt)raceTick(dt);return}
-  if(boost){if(!run&&dt)boostTick(dt);return}
+  const other=race||boost;
+  if(race){if(!run&&dt)raceTick(dt)}
+  else if(boost){if(!run&&dt)boostTick(dt)}
   if(!valid)return;
   const now=steps[s.step](s);
-  put(goal.firstChild,'THE BIG SCORE · '+s.step+'/3');put(goal.children[1],now.text);
+  if(!other){put(goal.firstChild,'THE BIG SCORE · '+s.step+'/3');put(goal.children[1],now.text)}
   const room=api.room;
   if(run||!room?.store||!api.inside||key(api.inside)!==key(now.a)||s.step>2)return;
   const spot=room.store.points[s.step===1?3:0],{x,z}=room.location;

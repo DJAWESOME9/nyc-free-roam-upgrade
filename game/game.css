@@ -618,3 +618,19 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 /* Keep crew lines clear of the thumb buttons and the sideways-phone objective. */
 @media(max-width:650px){#heistRadio{top:auto;bottom:calc(235px + env(safe-area-inset-bottom))}}
 @media(max-height:500px){#heistRadio{top:auto;bottom:74px;font-size:13px;max-width:min(420px,60vw)}}
+
+/* Cash and wanted stars */
+#gtaHud{position:absolute;right:var(--pad);top:calc(var(--pad)*.86 + 98px);text-align:right;font-family:'Speed',DM,Arial,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;line-height:1.1}
+#gtaHud strong{display:block;font-size:26px;letter-spacing:.5px;color:#8ef08a;-webkit-text-stroke:3px #07140a;paint-order:stroke fill}
+#gtaHud.free strong::before{content:'TAKE ';font-size:12px;color:#fff;letter-spacing:1px}
+#gtaHud em{display:block;min-height:19px;font-style:normal;font-size:17px;font-weight:700;-webkit-text-stroke:3px #07140a;paint-order:stroke fill}
+#gtaHud em.up{color:#8ef08a}#gtaHud em.down{color:#ff7a6e}
+#gtaHud div{font-size:22px;letter-spacing:2px;text-shadow:0 1px 6px #07111c}
+#gtaHud i{font-style:normal;color:#ffffff40}
+#gtaHud i.on{color:#ffd24a}
+#gtaHud .hot i.on{animation:starFlash .9s steps(2) infinite}
+@keyframes starFlash{50%{color:#fff}}
+@media (max-width:700px),(max-height:500px){#gtaHud strong{font-size:19px}#gtaHud div{font-size:16px}#gtaHud em{font-size:13px;min-height:15px}}
+#gtaHud strong[hidden]{display:none}
+#gtaHud{padding:5px 10px 6px;border-radius:12px;background:#0a1220b8}
+@media (max-height:500px){#gtaHud{top:156px}}
