@@ -163,7 +163,7 @@ function makeInterface(city,p,actions){
   // Red radar blips for anyone who is after you. Ones off the map sit on its rim.
   for(const b of p.blips||[]){
    let x=(b.x-p.x)*210/radius,y=(b.z-p.z)*210/radius;const k=Math.min(1,188/(Math.hypot(x,y)||1));x=210+x*k;y=210+y*k;
-   map.beginPath();map.arc(x,y,b.boss?18:13,0,TAU);map.fillStyle='#ff3b4f';map.fill();map.lineWidth=4;map.strokeStyle=b.boss?'#ffd24a':'#fff';map.stroke();
+   map.beginPath();map.arc(x,y,b.boss?18:13,0,TAU);map.fillStyle=b.color||'#ff3b4f';map.fill();map.lineWidth=4;map.strokeStyle=b.boss?'#ffd24a':'#fff';map.stroke();
   }
  }
  function compass(){

@@ -298,6 +298,15 @@ function heistSystem(api){
    save();earn(pay,'Turf war');goal.hidden=true;
    result(true,'CORNER TAKEN','The Harbor Kings are done here',[['Kings down',String(bodies)],['Corners taken',String(d.turf)]],'Your take '+money(pay));
   }});
+ const truck=armoredSystem({p,city:api.city,scene:api.scene,life:api.life,doors,road:api.road,say:api.say,hurt:api.hurt,gunshot:api.gunshot,ammo:api.ammo,money,
+  radio:(who,line)=>radio(who,line),result:(...a)=>result(...a),blast:api.crash,
+  chase:()=>pursuit.enable(true),calm:()=>pursuit.enable(false),alarm:n=>pursuit.alarm(n,{}),pending:()=>p.police&&pursuit.dispatchPending,
+  win(value,bags,guards){
+   const d=api.data;d.trucks=(d.trucks||0)+1;
+   if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+value;
+   save();earn(value,'Armored truck');goal.hidden=true;
+   result(true,'TRUCK ROBBED','Sentinel will not forget you',[['Bags',bags+' of 3'],['Guards down',String(guards)],['Trucks robbed',String(d.trucks)]],'Your take '+money(value));
+  }});
  goal.lastChild.onclick=()=>{const s=score();if(turf.active)api.mark(turf.spot);else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
  // Street races: beams mark the checkpoints and the clock starts when you first roll.
  let beams=null;
@@ -381,11 +390,15 @@ function heistSystem(api){
  function scoreTick(dt=0){
   walletTick(dt);
   const s=score(),valid=s&&scoreDoor(s.bank)&&scoreDoor(s.pawn);
-  if(turf.active&&(run||race||boost))turf.cancel();
+  if(turf.active&&(run||race||boost||truck.active))turf.cancel();
+  if(truck.active&&(run||race||boost))truck.cancel();
+  const heist=dt?truck.tick(dt):null;
+  if(heist){put(goal.firstChild,heist[0]);put(goal.children[1],heist[1])}
   const war=dt?turf.tick(dt):null;
   if(war){put(goal.firstChild,war[0]);put(goal.children[1],war[1])}
-  goal.hidden=!(valid||boost||race||turf.active)||!!run||!p.health;
-  const other=race||boost||turf.active;
+  goal.hidden=!(valid||boost||race||turf.active||truck.active)||!!run||!p.health;
+  goal.lastChild.hidden=truck.active;
+  const other=race||boost||turf.active||truck.active;
   if(race){if(!run&&dt)raceTick(dt)}
   else if(boost){if(!run&&dt)boostTick(dt)}
   if(!valid)return;
@@ -420,6 +433,8 @@ function heistSystem(api){
    note('THE BIG SCORE · Three steps, one very fat vault'+(d.scores?' · Pulled off '+d.scores:''));
    if(s)row('Call it off','Step '+s.step+' of 3 in progress','Cancel',()=>{delete api.data.score;save();goal.hidden=true;close()});
    else row('Call Vince','Case a bank, get the gear, take four times the vault money','Start',()=>{close();startScore()});
+   if(truck.active)row('Let the truck go','Call off the armored truck job','Cancel',()=>{truck.cancel();goal.hidden=true;close()});
+   else row('Armored truck','Run down a cash truck and crack it open · Up to '+money(20000),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.cancel();truck.start()});
    if(turf.active)row('Back off the corner','Leave the Harbor Kings for later','Cancel',()=>{turf.cancel();goal.hidden=true;close()});
    else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.start()});
    if(boost)row('Cancel the car order','Vince is waiting on '+(boost.suv?'an SUV':'a sedan'),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
@@ -658,6 +673,8 @@ function heistSystem(api){
   street();
  }
  function finish(success,settled=false){
+  // Arrest and hospital both end here, so a truck job in progress is lost too.
+  if(!success&&truck.active)truck.fail(p.health?'BUSTED':'WASTED','The Sentinel job went bad');
   if(!run)return;
   const h=run;run=null;panel.hidden=aim.hidden=true;holding=false;
   if(!settled&&typeof multiplayer!=='undefined')multiplayer.phase('end');
@@ -827,5 +844,5 @@ function heistSystem(api){
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {turf,tick:scoreTick,directory,offer,plan,draw:()=>begin(false),get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {truck,turf,tick:scoreTick,directory,offer,plan,draw:()=>begin(false),get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get indoors(){return !!run&&run.phase!=='escape'}};
 }
