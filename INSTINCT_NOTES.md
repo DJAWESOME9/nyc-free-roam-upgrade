@@ -25,6 +25,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 - Tutorial (`game/interface.js`): the player changes vehicles the normal way (2, E, 3), and each part pauses before the next.
 - Flying: ground layers are kept in depth order in the city shader, and the helicopter near plane is further out, to stop ground flicker.
 
+- Tow soft lock (`game/towing.js`, `game/traffic.js`): Manhattan drivers pull around a stopped car; a waiting tow truck moves cars over after 2 s and eases through after 6 s. Regional map storefronts are now walkable too (`game/city.js`).
+
 ## Working on next
 
 More GTA-style content. Next candidate: a story job chain that ties the contacts (Vince, Dez, Rosa) together.
