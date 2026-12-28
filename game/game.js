@@ -1253,6 +1253,7 @@ function boot(){
   if(updateMirror&&(!drewReflection||forceReflection))rearView(mirrorActive);
   if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&!p.knockdown);
   const before=renderer.info.render.frame;renderer.render(scene,camera);
+  world.drawVenue?.();
   if(renderer.info.render.frame!==before)optics(dt);
   if(practiceStart)ui.practiceMotion(practiceStart,
    !!stickX||!!stickY||down('KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'),

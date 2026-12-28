@@ -689,7 +689,42 @@ function freeLife(ctx){
   const span=document.createElement('span');span.textContent=label;bar.append(span);
   for(const [name,fn] of actions)btn(bar,name,fn);
  }
- const portals=streetEntrances(scene,city,doors,renderer,a=>roomScene(a,0,data.decor[a.name]??data.style));
+ // Heist stores on the Manhattan map are built inside their own buildings.
+ const venues=realNY?doors.filter(a=>a.b&&(a.kind==='Jewelry'||a.kind==='Pawn'||a.kind==='Bank')):[];
+ for(const a of venues){a.embed=true;a.b.venue={x:a.u,z:a.v}}
+ let shown=null;
+ function venueRoom(a){
+  if(shown?.a===a)return shown.room;
+  shown?.room.dispose();
+  const room=roomScene(a,0,data.decor[a.name]??data.style),free=room.dispose;
+  room.dispose=()=>{free();if(shown?.room===room)shown=null};
+  shown={a,room};return room;
+ }
+ const placed=new T.Matrix4(),lens=new T.PerspectiveCamera(),view=new T.Matrix4(),one=new T.Vector3(1,1,1);
+ const place=a=>placed.compose(new T.Vector3(a.b.x,a.y+.03,a.b.z),new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.atan2(a.u,a.v)),one);
+ // Draw the room over the city with a shared depth buffer. Each keeps its own lights.
+ function overlay(roomView,cam){
+  const auto=renderer.autoClear,back=roomView.background;
+  renderer.autoClear=false;roomView.background=null;
+  try{renderer.render(roomView,cam)}finally{renderer.autoClear=auto;roomView.background=back}
+ }
+ function follow(cam,matrix){
+  cam.updateMatrixWorld();view.multiplyMatrices(matrix,cam.matrixWorld);
+  lens.fov=cam.fov;lens.aspect=cam.aspect;lens.near=cam.near;lens.far=cam.far;lens.updateProjectionMatrix();
+  view.decompose(lens.position,lens.quaternion,lens.scale);return lens;
+ }
+ const composeFor=a=>(roomView,cam)=>{a.frame?.slide(room?.nearExit()?1:0);renderer.render(scene,follow(cam,place(a)));overlay(roomView,cam)};
+ // From the pavement: the nearest venue's room, seen through its front.
+ function drawVenue(){
+  if(inside||!venues.length)return;
+  let best=null,range=70;
+  for(const a of venues){const d=Math.hypot(p.x-a.x,p.z-a.z);if(d<range){range=d;best=a}}
+  if(!best||p.y>40)return;
+  const room=venueRoom(best);
+  place(best).invert();
+  overlay(room.scene,follow(camera,placed));
+ }
+ const portals=streetEntrances(scene,city,doors,renderer,a=>a.embed?venueRoom(a):roomScene(a,0,data.decor[a.name]??data.style));
  function hideCity(on,walking=false){
   document.body.classList.toggle('inRoom',on);
   if(!walking)ctx.clear();
@@ -741,7 +776,9 @@ function freeLife(ctx){
  function enter(a,n=0,arrival=null){
   if(menu)close();
   if(room)room.dispose();
-  inside=a;floor=n;search=0;room=arrival?.room??roomScene(a,n,data.decor[a.name]??data.style);
+  inside=a;floor=n;search=0;room=arrival?.room??(a.embed&&!n?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style));
+  // The street is only drawn behind the room for someone who walked in from it.
+  room.compose=a.embed&&!n&&(arrival||Math.hypot(p.x-a.x,p.z-a.z)<8)?composeFor(a):null;
   if(arrival)room.arrive(arrival.side);
   hideCity(true,!!arrival);
   barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open('Inside')],['Exit',leave]]);
@@ -1802,5 +1839,5 @@ function freeLife(ctx){
   earn(receipt.amount,data.sandbox?label+' · '+money(receipt.amount):label);
   save();
  }
- return {wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,atShop,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ return {drawVenue,wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,atShop,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

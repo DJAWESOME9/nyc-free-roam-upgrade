@@ -62,14 +62,18 @@ function roomDoor(k,D){
  // Sliding entrance with a short vestibule outside the playable floor.
  for(const s of [-1,1]){
   for(const [x,y,z,w,h,d,c] of [[.81,1.37,0,1.61,2.74,.1,ink],[.81,1.65,-.07,1.32,1.71,.05,0x46677e],[.17,1.15,-.13,.06,.56,.08,0xd8b76e]]){
+   // A walk-in venue uses the street doors instead, with no vestibule.
+   if(k.fit)continue;
    const part=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshLambertMaterial({color:c}));
    part.position.set(x*s,y,D-.2+z);
    doors.push({part,x:x*s,s});scene.add(part);
   }
-  box(s*1.73,0,D+1.5,.18,3.1,3.5,ink);
+  if(!k.fit)box(s*1.73,0,D+1.5,.18,3.1,3.5,ink);
  }
- box(0,-.15,D+1.5,3.6,.15,3.6,0x77828b);
- box(0,0,D+3.4,3.6,3.1,.1,0x12283e);
+ if(!k.fit){
+  box(0,-.15,D+1.5,3.6,.15,3.6,0x77828b);
+  box(0,0,D+3.4,3.6,3.1,.1,0x12283e);
+ }
  return fraction=>{for(const {part,x,s} of doors)part.position.x=x+s*fraction*1.62};
 }
 function storeResponse(k,D){

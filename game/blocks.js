@@ -24,6 +24,8 @@ function blockDetails(scene,city,material){
   for(const axis of [0,1])for(const s of [-1,1]){
    // Atlas U follows the face winding, including the two reversed sides.
    function trim(u,y,width,height,depth,color){
+    // Keep a walk-in venue's doorway clear of mullions.
+    if(b.venue&&b.venue.x===(axis?s:0)&&b.venue.z===(axis?0:s)&&y<3&&width<1&&Math.abs(u)<1.6)return;
     const a=s*(w+depth*.5-.012),t=(axis?-s:s)*u;
     M.box(x+(axis?a:t),y,z+(axis?t:a),axis?depth:width,height,axis?width:depth,color);
    }

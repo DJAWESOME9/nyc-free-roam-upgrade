@@ -69,8 +69,8 @@ function streetShops(scene,material){
    queue.sort((a,b)=>b.range-a.range);
    for(const [id,room] of live)if(!wanted.has(id)){
     flags[id]=0;mask.needsUpdate=true;live.delete(id);
-    room.removeFromParent();room.material.uniforms.contact.value.dispose();
-    room.geometry.dispose();room.material.dispose();
+    room.removeFromParent();
+    if(room.material){room.material.uniforms.contact.value.dispose();room.geometry.dispose();room.material.dispose()}
    }
   }
   // Limit uploads when travelling quickly or teleporting to another district.
@@ -82,7 +82,7 @@ function streetShops(scene,material){
   // A damaged tower can disappear and be rebuilt while the player stands still.
   for(const [id,room] of live){
    const {host,y,height}=room.userData.site;
-   const visible=!host||host.h>=y+height;
+   const visible=(!host||host.h>=y+height)&&room.userData.open!==false;
    room.visible=visible;
    if(flags[id]!==Number(visible)*255){flags[id]=visible?255:0;mask.needsUpdate=true}
   }
@@ -150,6 +150,12 @@ function shopSigns(){
  const tex=new T.CanvasTexture(canvas);tex.flipY=false;tex.anisotropy=4;return tex;
 }
 function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
+ const nx=side<2?0:sign,nz=side<2?sign:0;
+ if(b.host?.venue){
+  // The venue draws its own room; only its front wall opens.
+  const empty=new T.Group();empty.userData.walk={doors:[],solids:[],depth:0,width:0,nx,nz};
+  empty.userData.open=b.host.venue.x===nx&&b.host.venue.z===nz;return empty;
+ }
  const portalOnly=!b.host||!!b.host.portalOnly,metal=shopMetal||(shopMetal=new T.MeshBasicMaterial({color:0x6f5a3c}));
  const bays=Math.max(1,Math.round(width/14)),bay=width/bays;
  const depth=Math.min(4.8,length*.46,width*.34),ceiling=b.height*.696-.15;
@@ -332,7 +338,6 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
  const mat=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{nightT,signs:{value:signs},contact:{value:contact},roomSize:{value:new T.Vector3(width,depth,bay)}},
   vertexShader:shopVertex,fragmentShader:shopFragment});
  const room=new T.Mesh(geo,mat);room.name='Furnished storefront';
- const nx=side<2?0:sign,nz=side<2?sign:0;
  room.position.set(b.x+nx*b.width/2,b.y+.15,b.z+nz*b.length/2);room.rotation.y=Math.atan2(nx,nz);
  function sheet(x,w,y=ceiling/2,h=ceiling,z=.003){
   const window=new T.Mesh(pane,glass);window.name='Shop glazing';
