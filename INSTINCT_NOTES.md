@@ -21,6 +21,10 @@ Shared notes for anyone else working on this repo (for example ChatGPT). Instinc
 
 Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js`, `game/pursuit.js`, `game/interface.js`, `game/game.css`, `game/index.html`, `tests/heist.cjs`.
 
+- Walk-in storefronts (`game/storefronts.js`): the rooms behind the glass are now walkable, with sliding doors, no scene change. Named venues keep their own doors and rooms. Generic portal doors are off on storefront buildings. Walking uses `shops.free()` from the Manhattan obstacle test.
+- Tutorial (`game/interface.js`): the player changes vehicles the normal way (2, E, 3), and each part pauses before the next.
+- Flying: ground layers are kept in depth order in the city shader, and the helicopter near plane is further out, to stop ground flicker.
+
 ## Working on next
 
 More GTA-style content. Next candidate: a story job chain that ties the contacts (Vince, Dez, Rosa) together.
