@@ -219,9 +219,17 @@ function roomScene(place,floor,style){
  }
  function go(point){
   const h=point.level*6;
-  if(walkHeight(point.x,point.z,h)===null)return false;
+  let X=point.x,Z=point.z;
+  // A narrower walk-in room can leave furniture on the spot: stand beside it.
+  search:for(let r=.25;walkHeight(X,Z,h)===null;r+=.25){
+   if(r>2.5)return false;
+   for(let i=0;i<16;i++){
+    X=point.x+Math.cos(i*PI/8)*r;Z=point.z+Math.sin(i*PI/8)*r;
+    if(walkHeight(X,Z,h)!==null)break search;
+   }
+  }
   forward=side=0;arm=1;
-  x=point.x;z=point.z;y=h;yaw=point.yaw;pitch=point.pitch;return true;
+  x=X;z=Z;y=h;yaw=point.yaw;pitch=point.pitch;return true;
  }
  go(directory[0]);
  function here(){
