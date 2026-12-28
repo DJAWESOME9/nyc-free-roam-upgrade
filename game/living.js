@@ -704,6 +704,7 @@ function freeLife(ctx){
  const heists=heistSystem({p,doors,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},
+  scene:ctx.scene,road:(x,z,yaw)=>({...ctx.city.nearest(x,z,yaw),y:ctx.city.ground(x,z,0)}),
   caught(level){
    // The clerk and arriving officers have already witnessed this incident.
    p.wanted=Math.max(p.wanted||0,level);surrender();

@@ -272,8 +272,56 @@ function heistSystem(api){
   3:s=>({a:scoreDoor(s.bank),text:'Hit '+scoreDoor(s.bank)?.name+'. Draw on the cashier when you are ready.'})
  };
  // Car orders: jack the body style Vince asks for and drive it to his garage before the clock runs out.
- let boost=null;
- goal.lastChild.onclick=()=>{const s=score();if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
+ let boost=null,race=null;
+ goal.lastChild.onclick=()=>{const s=score();if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
+ // Street races: beams mark the checkpoints and the clock starts when you first roll.
+ let beams=null;
+ function showBeams(){
+  beams??=[0,1].map(i=>{
+   const m=new T.Mesh(new T.CylinderGeometry(i?3:7,i?3:7,i?28:60,24,1,true),new T.MeshBasicMaterial({color:i?0x63ebbf:0xffc02e,transparent:true,opacity:i?.22:.38,side:T.DoubleSide,depthWrite:false,fog:false}));
+   api.scene.add(m);return m;
+  });
+  beams.forEach((m,i)=>{
+   const at=race?.points[race.next+i];m.visible=!!at;
+   if(at)m.position.set(at.x,at.y+m.geometry.parameters.height/2,at.z);
+  });
+ }
+ function startRace(){
+  const points=[];
+  let from={x:p.x,z:p.z},length=0;
+  // A lap of the surrounding blocks, snapped to real roads.
+  for(const [dx,dz] of [[0,-230],[210,-250],[230,-30],[210,190],[0,200],[0,0]]){
+   const at=api.road(p.x+dx,p.z+dz,p.yaw);
+   if(Math.hypot(at.x-from.x,at.z-from.z)<60)continue;
+   length+=Math.hypot(at.x-from.x,at.z-from.z);from=at;
+   points.push({...at,name:'Checkpoint '+(points.length+1)});
+  }
+  if(points.length<3)return api.say('No room for a race here · Move closer to the middle of town');
+  const limit=Math.round(18+length/13);
+  boost=null;race={points,next:0,limit,left:limit,started:false};
+  radio('DEZ','Loop the blocks. Beat '+limit+' seconds and the money is yours. Clock starts when you roll.');
+  // On foot, your car is brought round to the curb.
+  if(p.mode===0){if(api.inside)api.mark(points[0]);api.getaway();radio('DEZ','Your car is at the curb. Beat '+limit+' seconds round the blocks. Clock starts when you roll.')}
+  api.mark(points[0]);showBeams();
+ }
+ function endRace(){race=null;api.clearGPS();showBeams();goal.hidden=true}
+ function raceTick(dt){
+  const r=race;
+  r.started||=p.mode===1&&Math.abs(p.speed)>2;
+  if(r.started)r.left-=dt;
+  if(!p.health||r.left<=0){
+   const got=r.next;endRace();result(false,'RACE LOST','Dez keeps the money',[['Checkpoints',got+' of '+r.points.length]],'$0');return;
+  }
+  const at=r.points[r.next];
+  put(goal.firstChild,'STREET RACE · '+Math.ceil(r.left)+'s · '+(r.next+1)+'/'+r.points.length);
+  put(goal.children[1],p.mode!==1?'Get in a car. Any car, even a borrowed one.':!r.started?'Drive to the gold beam. The clock starts when you move.':Math.round(distance(at))+' m to the gold beam.');
+  if(!r.started||p.mode!==1||distance(at)>16)return;
+  if(++r.next<r.points.length){api.mark(r.points[r.next]);showBeams();return}
+  const time=r.limit-r.left,gold=r.left>r.limit*.25,pay=gold?5000:3000,d=api.data,best=d.raceBest;
+  d.raceBest=Math.min(best||Infinity,time);save();
+  endRace();earn(pay,'Street race');
+  result(true,gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],['Target',r.limit+'s']],'Your take '+money(pay));
+ }
  function startBoost(){
   const garages=doors.filter(a=>a.kind==='Garage'&&distance(a)>500).sort((a,b)=>distance(a)-distance(b));
   if(!garages.length)return api.say('No buyer on this map');
@@ -307,7 +355,8 @@ function heistSystem(api){
  }
  function scoreTick(dt=0){
   const s=score(),valid=s&&scoreDoor(s.bank)&&scoreDoor(s.pawn);
-  goal.hidden=!(valid||boost)||!!run||!p.health;
+  goal.hidden=!(valid||boost||race)||!!run||!p.health;
+  if(race){if(!run&&dt)raceTick(dt);return}
   if(boost){if(!run&&dt)boostTick(dt);return}
   if(!valid)return;
   const now=steps[s.step](s);
@@ -342,7 +391,9 @@ function heistSystem(api){
    if(s)row('Call it off','Step '+s.step+' of 3 in progress','Cancel',()=>{delete api.data.score;save();goal.hidden=true;close()});
    else row('Call Vince','Case a bank, get the gear, take four times the vault money','Start',()=>{close();startScore()});
    if(boost)row('Cancel the car order','Vince is waiting on '+(boost.suv?'an SUV':'a sedan'),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
-   else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();startBoost()});
+   else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();endRace();startBoost()});
+   if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
+   else row('Street race','Dez sets a lap of the blocks · Gold pays '+money(5000)+(d.raceBest?' · Best '+d.raceBest.toFixed(1)+'s':''),'Start',()=>{close();startRace()});
   }
   note('Successful escapes '+(d.heists||0)+' · Best haul '+money(d.bestHaul||0)+' · Total '+money(d.lootTotal||0));
   if(run)return note('Get away with the bag to secure '+money(run.value)+'.');
