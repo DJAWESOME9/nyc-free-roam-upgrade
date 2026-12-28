@@ -95,7 +95,7 @@ function createCity(scene,renderer,atmos) {
  }
  for(const a of airports)buildAirport(context,a);
  function obstacle(x,z,radius=0){
-  let h=-4;const list=hitGrid.get(idx(x,z));if(list)for(let o of list)if(Math.abs(x-o.x)<o.w+radius&&Math.abs(z-o.z)<o.d+radius)h=Math.max(h,o.h);return h
+  let h=-4;const list=hitGrid.get(idx(x,z));if(list)for(let o of list)if(Math.abs(x-o.x)<o.w+radius&&Math.abs(z-o.z)<o.d+radius&&!(o.storefront&&shops.free(o,x,z,radius)))h=Math.max(h,o.h);return h
  }
  function roof(x,z,w,d,h,big){
   const c=choose([0xaba8a0,0x959493,0x7d8689,0xb9b4a7,0x898476]);
@@ -122,7 +122,7 @@ function createCity(scene,renderer,atmos) {
   if(main){
    const shop=Math.floor(r()*16),hall=h>85||Math.abs(Math.floor(x*7+z*13))%3===1;
    const store=shops.register(M,x,.19,z,w,4.31,d,(hall?32:16)+shop,rc);
-   if(store)store.host=host;
+   if(store){store.host=host;host.storefront=true}
   }
   let y=front;
   if(h>99&&r()<.66){
@@ -660,5 +660,5 @@ function createCity(scene,renderer,atmos) {
   if(z>-3468&&Math.abs(x)<308)return 'Central Park';return z<-3520?'Harlem':x<0?'Upper West Side':'Upper East Side'
  }
  updates.push(shops.update,bronxLife(scene),cityBirds(scene,streets,ground,obstacle));
- return {shore,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,nearest,obstacle,onLand,crossing,district,colliders};
+ return {shore,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,nearest,obstacle,onLand,crossing,district,colliders,inShop:shops.inside,leaveShop:shops.leave};
 }

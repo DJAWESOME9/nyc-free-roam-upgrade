@@ -60,7 +60,17 @@ function manhattanTraffic(streets,random,makeCar){
    }
    const exit=remaining>=stop-.001?c.exit:null;
    let right=Infinity,left=Infinity,pass=false,pedestrianGap=Infinity;
-   function avoid(x,z,clearance=5.8,speed=0,onFoot=false){
+   let behindStopped=null;
+   function avoid(x,z,clearance=5.8,speed=0,onFoot=false,stopped=false){
+    // A driver already going around a stopped car no longer queues for it.
+    if(stopped&&c.around){
+     if((x-c.x)*e.dx+(z-c.z)*e.dz>-7)c.passing=true;
+     return;
+    }
+    if(stopped){
+     const along=(x-c.x)*e.dx+(z-c.z)*e.dz,side=(z-c.z)*e.dx-(x-c.x)*e.dz;
+     if(along>0&&along<clearance+3.5&&Math.abs(side)<2.24)behindStopped=side+c.offset+(c.drift||0);
+    }
     function limitGap(distance){
      if(onFoot)pedestrianGap=Math.min(pedestrianGap,distance);
      else gap=Math.min(gap,distance);
@@ -82,10 +92,11 @@ function manhattanTraffic(streets,random,makeCar){
     }
     if(Math.abs(across+lane)<2.3)left=Math.min(left,along-clearance);
    }
-   if(Math.abs(py)<2.5&&player?.mode!==2)avoid(px,pz,5.8,0,player?.mode===0);
+   c.passing=false;
+   if(Math.abs(py)<2.5&&player?.mode!==2)avoid(px,pz,5.8,0,player?.mode===0,player?.mode===1&&Math.abs(player.speed||0)<1);
    const truck=player?.towTruck,parked=player?.parkedVehicle;
    if(truck&&Math.abs(truck.y??0)<2.5)avoid(truck.x,truck.z,8);
-   if(parked&&Math.abs(parked.y??0)<2.5)avoid(parked.x,parked.z);
+   if(parked&&Math.abs(parked.y??0)<2.5)avoid(parked.x,parked.z,5.8,0,false,true);
    if(d2<250**2)for(const w of player?.wrecks||[])if(Math.abs(w.y)<2)avoid(w.x,w.z);
    function yieldTo(unit){
     if(!unit||Math.abs(unit.y??0)>2.5||Math.hypot(unit.x-c.x,unit.z-c.z)>=28)return;
@@ -107,13 +118,17 @@ function manhattanTraffic(streets,random,makeCar){
    }
    if(c.towYield&&(!truck||Math.hypot(c.x-truck.x,c.z-truck.z)>18))c.towYield=null;
    if(c.towYield)gap=0;
-   const offset=c.towYield?.offset??(center+(c.lane?-lane:lane))*Math.min(1,remaining/9,c.u/9);
+   // Stuck behind a stopped car on a green light: pull out and pass it.
+   c.held=behindStopped!==null&&!red&&c.speed<1&&!c.disabled&&!c.damageParts?.flat?(c.held||0)+dt:0;
+   if(c.held>2.5){c.around={offset:behindStopped+(behindStopped<-.5?3.2:-3.2)};c.held=0}
+   else if(c.around&&!c.passing)c.around=null;
+   const offset=c.towYield?.offset??c.around?.offset??(center+(c.lane?-lane:lane))*Math.min(1,remaining/9,c.u/9);
    c.offset+=clamp((offset-c.offset)*(1-Math.exp(-dt*4)),-dt*3.4,dt*3.4);
    const flat=c.damageParts?.flat;
    if(flat)vehicleDamage.step(c,dt,c.speed,player?.weather==='Rain');
    // Brake for pedestrians, but let a fast car carry momentum into foot contact.
    const brakingGap=Math.min(gap,pedestrianGap);
-   const target=flat||c.disabled?0:Math.min(c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
+   const target=flat||c.disabled?0:Math.min(c.around?(Math.abs(c.offset-c.around.offset)>.9?1.2:5):c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
    c.speed+=clamp(target-c.speed,-dt*(flat?c.damageParts.drag:10),dt*3.4);
    if(c.speed<=pedestrianYieldSpeed)gap=brakingGap;
    c.u+=Math.min(dt*c.speed,Math.max(0,gap));
