@@ -150,7 +150,7 @@ function shopSigns(){
  const tex=new T.CanvasTexture(canvas);tex.flipY=false;tex.anisotropy=4;return tex;
 }
 function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
- const portalOnly=!!b.host?.portalOnly,metal=shopMetal||(shopMetal=new T.MeshBasicMaterial({color:0x6f5a3c}));
+ const portalOnly=!b.host||!!b.host.portalOnly,metal=shopMetal||(shopMetal=new T.MeshBasicMaterial({color:0x6f5a3c}));
  const bays=Math.max(1,Math.round(width/14)),bay=width/bays;
  const depth=Math.min(4.8,length*.46,width*.34),ceiling=b.height*.696-.15;
  const random=seeded(1057+id),offset=[],span=[],paint=[],finish=[];

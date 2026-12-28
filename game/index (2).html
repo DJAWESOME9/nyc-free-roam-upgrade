@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#142638"><title>NYC Free Roam</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ffba32'/%3E%3Cpath d='m16 4 11 24-11-6-11 6Z' fill='%23101a24'/%3E%3C/svg%3E"><link rel="stylesheet" href="game.css?v=walk1">
+</head><body>
+<canvas id="game" tabindex="0" aria-label="New York City free-roam game"></canvas>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+<symbol id="foldMap" viewBox="0 0 24 24"><path d="m2 5 6-2.5 8 3 6-2v15l-6 2.8-8-3-6 2.3ZM8 2.5v15.8m8-12.8v15.8"/></symbol>
+<symbol id="walk" viewBox="0 0 24 24"><circle cx="13.7" cy="4" r="1.75"/><path d="m4.5 13 2-4.3 5-1.4 3.1 4.2 4.5 1.9M12 8l-2 6.3 4.1 2.8 1.8 5M10.2 14l-2 4.9L4 21.4"/></symbol>
+<symbol id="car" viewBox="0 0 24 24"><path d="m3.5 10 2.1-5.1c.2-.6.9-.9 1.5-.9H17c.7 0 1.3.3 1.5.9l2 5.1M3.5 10h17l1.5 2v6H2v-6zM2 10H1m21 0h1M5 14h2.4m9.2 0H19M3 18v2h3v-2m12 0v2h3v-2"/></symbol>
+<symbol id="helicopter" viewBox="0 0 28 24"><path d="M1.5 5.5 4 11l8.4 1.2c.7-3.4 3.5-5.1 7.1-4.4 3.6.7 6.1 4.1 6.4 6.9.1 1.1-.9 2-2 2H16c-2.3 0-3.1-1.1-3.9-2.8L4.2 13m14.3-5.5V4M10 3.5h16M20 8l.8 5h4.4m-8.6 4.1-.8 3.5m6.2-3.5.5 3.3m-9.8.4h12l1.9-1.4M2 10.4l3.7 3.9m-.1-3.9-3.7 4"/></symbol>
+<symbol id="pad" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="3"/><path d="M5.2 9h.3m3 0h.3m3 0h.3m3 0h.3m3 0h.3M5.2 12.1h.3m3 0h.3m3 0h.3m3 0h.3m3 0h.3M8 15.4h8"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5zM15.5 8a6 6 0 0 1 0 8m3.5-11a10 10 0 0 1 0 14"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M6.5 5h3v14h-3zM15 5h3v14h-3z" fill="currentColor"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 23S3.7 14 3.7 9.5a8.3 8.3 0 1 1 16.6 0C20.3 14 12 23 12 23Zm0-10.1A3.4 3.4 0 1 0 12 6a3.4 3.4 0 0 0 0 6.9Z"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M6 6L18 18M18 6 6 18"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="speed" viewBox="0 0 24 24"><path d="M3 19a10.3 10.3 0 1 1 18 0H3ZM12 15l5-6M5 12l1 .5M9 7l.5 1.5"/></symbol>
+<symbol id="alt" viewBox="0 0 24 24"><path d="m2 19 8-14 5.1 8L18 9l5 10H2ZM7.3 10l3.4 1.5L13 10"/></symbol>
+</svg>
+<div id="amberTint" aria-hidden="true"></div>
+<div id="deathScreen" role="status" hidden><strong>WASTED</strong></div>
+<div id="hud"><div id="missileAim" hidden></div>
+ <aside id="tutorialObjective" role="status" hidden><strong></strong><span></span></aside>
+ <button id="ferryView" class="glass" hidden>Deck view</button>
+ <div class="brand" aria-label="NYC Free Roam"><div class="logo">NYC<span class="slashes"><i></i><i></i><i></i></span></div><div class="sub">FREE ROAM</div></div>
+ <div id="daylight">
+  <button id="timeBtn" class="glass" title="Time of day" aria-haspopup="dialog">
+   <span id="dayGlyph" aria-hidden="true">☀</span><span id="dayTime">10:30 AM</span>
+  </button>
+  <button type="button" id="lampIndicator" class="glass" aria-label="Headlights" aria-keyshortcuts="F" aria-pressed="false" hidden><svg viewBox="0 0 24 18" aria-hidden="true"><path d="M11 2Q7 9 11 16Q23 16 23 9Q23 2 11 2ZM1 5L7 3M1 10L7 8M1 15L7 13"/></svg><kbd>F</kbd></button><button class="glass" id="health" title="Quick heal (H) · Click to manage supplies" aria-label="Health and supplies"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 3 12C-3 5 6 -2 12 5 18 -2 27 5 21 12Z"/></svg><span class="vitalTrack"><em></em><i></i></span></button>
+ </div>
+ <div id="jumpResult" role="status" hidden><b id="jumpTitle"></b><div id="jumpStats"></div></div>
+ <div id="bearing"><canvas id="rearView" width="384" height="96" aria-label="Rear-view mirror" hidden></canvas><canvas id="compass"></canvas><i></i></div>
+ <div id="actions">
+  <div id="jumpBest" hidden></div>
+  <button class="glass" id="placesBtn" title="Places (L)" aria-label="Places"><svg><use href="#foldMap"/></svg><span>Places</span></button>
+  <button class="glass" id="controlsBtn" title="Controls (?)" aria-label="Controls"><svg><use href="#pad"/></svg><span>Controls</span></button>
+  <button class="glass" id="audioBtn" title="Sound (M)" aria-label="Turn sound on"><svg><use href="#mute"/></svg></button>
+  <button class="glass" id="pauseBtn" title="Pause (P)" aria-label="Pause"><svg><use href="#pause"/></svg></button>
+ </div>
+ <div id="nav"><button id="miniBtn" aria-label="Open city map" title="City map (Tab)"><canvas id="minimap" width="420" height="420"></canvas><span class="north">N</span><span class="mapOpen"><svg><use href="#expand"/></svg></span></button>
+  <div id="local"><svg><use href="#pin"/></svg><span id="place">East River</span></div>
+ </div>
+ <div id="center">
+  <div id="modes" class="glass">
+   <button data-mode="0"><svg><use href="#walk"/></svg><span>Walk</span><kbd>1</kbd></button>
+   <button data-mode="1"><svg><use href="#car"/></svg><span>Drive</span><kbd>2</kbd></button>
+   <button class="active" data-mode="2"><svg><use href="#helicopter"/></svg><span>Fly</span><kbd>3</kbd></button>
+  </div>
+ </div>
+ <div class="stats">
+  <div class="stat"><div><span id="speedNum">0</span><b>MPH</b></div><div class="meter"><i id="speedBar"></i></div><small><svg><use href="#speed"/></svg>SPEED</small></div>
+  <div class="stat" id="condition" hidden><div><span id="conditionText">Vehicle</span></div><div class="meter"><i id="conditionBar"></i></div><small id="conditionHint">R to repair</small></div>
+  <div class="stat" id="altitude"><div><span id="altNum">670</span><b>FT</b></div><div class="meter"><i id="altBar"></i></div><small><svg><use href="#alt"/></svg>ALTITUDE</small></div>
+ </div>
+<div id="touch"><div id="stick"><div></div></div>
+ <div id="groundActions" hidden>
+
+  <button type="button" id="headlightBtn" class="glass" aria-pressed="false" hidden>Headlights</button>
+  <button type="button" class="glass" data-key="ShiftLeft">Boost</button>
+  <button type="button" id="footAction" class="glass" data-key="Space">Jump</button>
+ </div>
+ <div id="rise"><button id="fireBtn" type="button" data-key="KeyG" hidden>Fire</button><button type="button" id="rollBtn" class="glass">Roll</button><button id="loopBtn" type="button" class="glass" aria-label="Helicopter loop">↻ Loop</button><button type="button" id="airBoost" class="glass" data-key="ShiftLeft">Boost</button><button class="glass" data-key="KeyE" aria-label="Fly up">+</button><button class="glass" data-key="KeyQ" aria-label="Fly down">−</button></div></div>
+</div>
+<div id="shade" hidden><section id="panel" class="glass" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+ <button id="exitBtn" aria-label="Close"><svg><use href="#close"/></svg></button><h1 id="panelTitle"></h1><div id="content"></div>
+</section></div>
+<div id="startup"><div class="logo">NYC<span class="slashes"><i></i><i></i><i></i></span></div><span id="startupText">Building the skyline…</span></div>
+<script src="three.min.js?v=garage35"></script><script src="atmosphere.js?v=city62"></script><script src="architecture.js?v=walk1"></script><script src="storefronts.js?v=walk3"></script><script src="bridges.js?v=garage35"></script><script src="greens.js?v=streetsurface57"></script><script src="classics.js?v=garage35"></script><script src="dumbo.js?v=garage35"></script><script src="times.js?v=garage35"></script><script src="districts.js?v=garage35"></script><script src="regional.js?v=garage35"></script><script src="riverside.js?v=garage35"></script><script src="midtown.js?v=garage35"></script><script src="sports.js?v=garage35"></script><script src="east.js?v=garage35"></script><script src="venues.js?v=garage35"></script><script src="waterfront.js?v=garage35"></script><script src="airports.js?v=garage35"></script><script src="park.js?v=garage35"></script><script src="ferry.js?v=garage35"></script><script src="bronx.js?v=garage35"></script><script src="leisure.js?v=garage35"></script><script src="north.js?v=garage35"></script><script src="metro.js?v=garage35"></script><script src="metro-build.js?v=garage35"></script><script src="malls.js?v=garage35"></script><script src="place-categories.js?v=garage35"></script><script src="staten.js?v=garage35"></script><script src="highways.js?v=garage35"></script><script src="neighborhoods.js?v=garage35"></script><script src="scenery.js?v=city62"></script><script src="city.js?v=walk3"></script><script src="wrecks.js"></script><script src="traffic.js?v=unstick1"></script><script src="medical.js?v=parts51"></script><script src="ground.js?v=city62"></script><script src="heli.js?v=garage35"></script><script src="street.js?v=city62"></script><script src="harbor.js?v=garage35"></script><script src="liberty.js?v=garage35"></script><script src="impact.js?v=garage35"></script><script src="repairs.js?v=garage35"></script><script src="physics.js?v=knockdown1"></script><script src="interface.js?v=walk1"></script><script src="sound.js?v=street47"></script><script src="pursuit.js?v=loot1"></script><script src="real-roads.js?v=garage35"></script><script src="blocks.js?v=city62"></script><script src="manhattan.js?v=walk1"></script><script src="missiles.js?v=street55"></script><script src="rail.js?v=garage35"></script><script src="concourse.js?v=street46"></script><script src="rooms.js?v=interiors60"></script><script src="response.js?v=garage35"></script><script src="turf.js"></script><script src="armored.js"></script><script src="heists.js?v=city62"></script><script src="entrances.js?v=walk1"></script><script src="indoors.js?v=heist2"></script><script src="navigation.js?v=garage35"></script><script src="depots.js?v=garage35"></script><script src="shifts.js?v=garage35"></script><script src="roadside.js"></script><script src="towing.js?v=unstick1"></script><script src="wheel.js?v=ownedguns1"></script><script src="living.js?v=city62"></script><script src="weather.js"></script><script src="mouse.js?v=multiplayer1"></script><script src="controls.js?v=interiors60"></script><script src="optics.js?v=city62"></script><script src="multiplayer.js?v=city62"></script><script src="game.js?v=walk1"></script>
+</body></html>
