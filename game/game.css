@@ -309,7 +309,7 @@ body:has(#rearView:not([hidden])) #pursuitStatus{top:128px}
 @media(pointer:coarse),(max-width:650px){#ammoHUD kbd{display:none}#ammoHUD button{padding:5px 8px}}
 @media(max-width:650px) and (orientation:portrait){#ammoHUD{bottom:32%}#ammoHUD svg{width:28px}}
 @media(max-height:520px){#ammoHUD{bottom:70px}#ammoHUD button{min-height:35px}#ammoHUD svg{width:32px}}
-body.inRoom #hud>:not(#touch),body.inRoom #groundActions,body.inRoom #rise,body.inRoom #cityPhone,body.inRoom #pursuitStatus,body.inRoom #chaseBest,body.inRoom #jumpBest,body.inRoom #weaponSwitch,body.inRoom #planePicker,body.inRoom #targetArmor{display:none!important}
+body.inRoom #hud>:not(#touch):not(#gtaHud.live),body.inRoom #groundActions,body.inRoom #rise,body.inRoom #cityPhone,body.inRoom #pursuitStatus,body.inRoom #chaseBest,body.inRoom #jumpBest,body.inRoom #weaponSwitch,body.inRoom #planePicker,body.inRoom #targetArmor{display:none!important}
 @media(max-width:780px),(max-height:520px){
  #cityPhone,#gearKey{font-size:11px;left:10px;padding:8px 10px}#cityPhone{top:58px}#gearKey{top:98px}
  #roomBar{font-size:11px;padding:6px;gap:5px}#roomBar button{padding:8px}
@@ -645,3 +645,6 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 
 /* The dialog title takes focus for screen readers; it needs no box. */
 #panelTitle:focus{outline:none}
+#gtaHud strong{transform-origin:right center}
+.moneyFly{position:fixed;left:0;top:0;z-index:40;pointer-events:none;white-space:nowrap;font:800 34px/1 'Speed',DM,Arial,sans-serif;font-variant-numeric:tabular-nums;-webkit-text-stroke:5px #07140a;paint-order:stroke fill;opacity:0;text-shadow:0 4px 18px #0008}
+.moneyFly.up{color:#8ef08a}.moneyFly.down{color:#ff7a6e}

@@ -269,13 +269,45 @@ function heistSystem(api){
  document.getElementById('hud').append(wallet);wallet.hidden=false;
  const [cash,delta,starRow]=wallet.children;
  starRow.replaceChildren(...Array.from({length:5},()=>Object.assign(document.createElement('i'),{textContent:'★'})));
- let shown=null,shownLife=null,shownStars=-1,deltaTimer=0;
+ let shown=null,shownLife=null,shownStars=-1,deltaTimer=0,painted=0,rolling=0,liveTimer=0;
+ // Count the total from what is on screen to the new balance.
+ function roll(){
+  cancelAnimationFrame(rolling);
+  const from=painted,to=shown,start=performance.now();
+  const step=now=>{
+   const f=Math.max(0,Math.min(1,(now-start)/900));painted=from+(to-from)*(1-(1-f)**3);
+   put(cash,money(painted));if(f<1)rolling=requestAnimationFrame(step);
+  };
+  rolling=requestAnimationFrame(step);
+ }
+ // Gains pop up mid-screen and fly into the total. Losses peel off it and drop away.
+ function fly(change){
+  const up=change>0,chip=document.createElement('b');
+  chip.className='moneyFly '+(up?'up':'down');chip.textContent=(up?'+':'−')+money(Math.abs(change));
+  document.body.append(chip);
+  wallet.classList.add('live');clearTimeout(liveTimer);liveTimer=setTimeout(()=>{wallet.classList.remove('live');deltaTimer=0;put(delta,'');delta.className=''},3200);
+  cash.hidden=false;
+  const box=cash.getBoundingClientRect(),x=box.width?box.left+box.width/2:innerWidth-90,y=box.width?box.top+box.height/2:130;
+  const at=(px,py,size)=>'translate('+px+'px,'+py+'px) translate(-50%,-50%) scale('+size+')';
+  const mx=innerWidth/2,my=innerHeight*.36,time=up?1150:1000,land=up?time-60:0;
+  chip.animate(up?[
+   {transform:at(mx,my+26,.4),opacity:0},{transform:at(mx,my,1.35),opacity:1,offset:.2},
+   {transform:at(mx,my-8,1.15),opacity:1,offset:.55,easing:'cubic-bezier(.55,0,.85,.4)'},{transform:at(x,y,.55),opacity:.9}
+  ]:[
+   {transform:at(x,y,.6),opacity:0},{transform:at(x-24,y+44,1.2),opacity:1,offset:.25},{transform:at(x-44,y+150,.9),opacity:0}
+  ],{duration:time,fill:'forwards'}).onfinish=()=>chip.remove();
+  setTimeout(()=>{
+   roll();
+   cash.animate([{transform:'scale(1)',filter:'brightness(1)'},{transform:'scale(1.4)',filter:'brightness(1.8)',color:up?'#d8ffd6':'#ff7a6e',offset:.4},{transform:'scale(1)',filter:'brightness(1)'}],{duration:520});
+  },land);
+ }
  function walletTick(dt){
   const life=!!p.lifeMode,value=life?api.data.cash+api.data.bank:api.data.lootTotal||0;
   if(value!==shown||life!==shownLife){
    const change=life===shownLife?value-shown:0;shown=value;shownLife=life;
-   put(cash,money(value));cash.hidden=!life&&!value;wallet.classList.toggle('free',!life);
-   if(change){put(delta,(change>0?'+':'−')+money(Math.abs(change)));delta.className=change>0?'up':'down';deltaTimer=2.6}
+   wallet.classList.toggle('free',!life);
+   if(change){put(delta,(change>0?'+':'−')+money(Math.abs(change)));delta.className=change>0?'up':'down';deltaTimer=3.2;fly(change)}
+   else{cancelAnimationFrame(rolling);painted=value;put(cash,money(value));cash.hidden=!life&&!value}
   }
   if(deltaTimer&&(deltaTimer=Math.max(0,deltaTimer-dt))===0){put(delta,'');delta.className=''}
   const level=p.wanted||0;
