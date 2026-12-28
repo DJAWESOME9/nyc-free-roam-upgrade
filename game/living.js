@@ -689,8 +689,8 @@ function freeLife(ctx){
   const span=document.createElement('span');span.textContent=label;bar.append(span);
   for(const [name,fn] of actions)btn(bar,name,fn);
  }
- // Shops, food, hotels and homes on the Manhattan map are built inside their own buildings.
- const venues=realNY?doors.filter(a=>a.b&&['Jewelry','Pawn','Bank','Café','Restaurant','Hotel','Home'].includes(a.kind)):[];
+ // Shops, food, hotels, homes, gyms, garages and hospitals on the Manhattan map are built inside their own buildings.
+ const venues=realNY?doors.filter(a=>a.b&&['Jewelry','Pawn','Bank','Café','Restaurant','Hotel','Home','Gym','Garage','Hospital'].includes(a.kind)):[];
  for(const a of venues){a.embed=true;a.b.venue={x:a.u,z:a.v}}
  let shown=null;
  function venueRoom(a){
