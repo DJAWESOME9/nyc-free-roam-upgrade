@@ -76,3 +76,17 @@ console.log('Tow stops for pedestrians and crossing cars at 4x, resumes under br
  }
  console.log('Traffic goes around a stopped car');
 }
+for(const sign of [-1,1]){
+ const lane=2.1,edge={lane};
+ ctx.navigationNetwork=()=>dest=>()=>[{x:0,y:0,z:0,e:edge},{...dest,e:edge}];
+ const city={ground:()=>0,obstacle:()=>-4};
+ const p={x:0,y:0,z:0,yaw:sign>0?0:Math.PI,zoom:1};
+ const shop={x:0,y:0,z:-sign*120};
+ const quote=ctx.towQuote(city,p,[shop]);
+ const tow=ctx.towService(new T.Scene(),city,p,quote);
+ for(let i=0;i<500&&-sign*tow.truck.position.z<55;i++)tow.update(.05,true);
+ assert.equal(tow.phase,'Transport');
+ assert(Math.abs(tow.truck.position.x-sign*lane)<.01,'Tow follows the right lane in either direction');
+ tow.dispose();
+}
+console.log('Tow transport follows the right lane in both directions');

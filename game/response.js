@@ -56,9 +56,9 @@ function storeRoutes(walkable,D){
  return {track,aim,clear};
 }
 
-function roomDoor(k,D){
+function roomDoor(k,D,garage=false){
  const {scene,box,ink}=k;
- const doors=[];
+ const doors=[],wide=garage?3/1.62:1,tall=garage?4.2/2.74:1;
  if(k.upper){
   // Upper floors end in a picture window rather than a street door.
   box(0,0,D,3.26,.55,.16,ink);box(0,.55,D+.03,3.26,2.19,.02,0x9fd5ed,false,1);
@@ -71,16 +71,14 @@ function roomDoor(k,D){
    // A walk-in venue uses the street doors instead, with no vestibule.
    if(k.fit)continue;
    const part=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshLambertMaterial({color:c}));
-   part.position.set(x*s,y,D-.2+z);
-   doors.push({part,x:x*s,s});scene.add(part);
+   part.position.set(x*s*wide,y*tall,D-.2+z);part.scale.set(wide,tall,1);
+   doors.push({part,x:x*s*wide,s});scene.add(part);
   }
-  if(!k.fit)box(s*1.73,0,D+1.5,.18,3.1,3.5,ink);
+  if(!k.fit)box(s*1.73*wide,0,D+1.5,.18,3.1*tall,3.5,ink);
  }
- if(!k.fit){
-  box(0,-.15,D+1.5,3.6,.15,3.6,0x77828b);
-  box(0,0,D+3.4,3.6,3.1,.1,0x12283e);
- }
- return fraction=>{for(const {part,x,s} of doors)part.position.x=x+s*fraction*1.62};
+ if(!k.fit)box(0,-.15,D+1.5,3.6*wide,.15,3.6,0x77828b);
+ if(!k.fit)box(0,0,D+3.4,3.6*wide,3.1*tall,.1,0x12283e);
+ return fraction=>{for(const {part,x,s} of doors)part.position.x=x+s*fraction*1.62*wide};
 }
 function storeResponse(k,D){
  const {scene}=k,door=roomDoor(k,D),squad=[];

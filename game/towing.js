@@ -24,9 +24,11 @@ function towQuote(city,p,shops){
   const path=navigationNetwork(city)(shop,false)?.(p);
   if(!path)continue;
   const points=[new T.Vector3(p.x,p.y,p.z)];
+  const roadPoints=new Map();
   for(const a of [...path,shop]){
    const v=new T.Vector3(a.x,a.y??0,a.z);
    if(v.distanceTo(points.at(-1))>.15)points.push(v);
+   roadPoints.set(a,points.at(-1));
   }
   if(points.length<2)continue;
   const winch=points.length>2&&Math.hypot(path[0].x-p.x,path[0].z-p.z)>2.5;
@@ -36,8 +38,42 @@ function towQuote(city,p,shops){
    points[1]=access;
   }
   const distance=points.slice(1).reduce((n,v,i)=>n+v.distanceTo(points[i]),0);
+  // The GPS follows road centerlines. Put the tow in the right-hand lane
+  // between the pickup, intersections, and the shop entrance.
+  if(winch)roadPoints.set(path[0],points[1]);
+  for(let i=path.length-1;i>0;i--){
+   const a=path[i-1],b=path[i],from=roadPoints.get(a),to=roadPoints.get(b);
+   if(!from||!to||from===to)continue;
+   const edge=a.links?.find(e=>e.a===b||e.b===b)??a.e??b.e;
+   if(!edge?.lane)continue;
+   const dx=to.x-from.x,dz=to.z-from.z,len=Math.hypot(dx,dz);
+   const inset=i===1?16:6;
+   if(len<inset+9)continue;
+   const lane=[inset,len-6].map(d=>{
+    const v=from.clone().lerp(to,d/len);
+    v.x-=dz/len*edge.lane;v.z+=dx/len*edge.lane;
+    return v;
+   });
+   const samples=Math.ceil(lane[0].distanceTo(lane[1])/4);
+   const probe=new T.Vector3();
+   let clear=true;
+   for(let j=0;j<=samples&&clear;j++){
+    probe.lerpVectors(lane[0],lane[1],j/samples);
+    clear=city.obstacle(probe.x,probe.z,1.45)<probe.y+.45&&
+     Math.abs(city.ground(probe.x,probe.z,probe.y)-probe.y)<1.6;
+   }
+   if(clear)points.splice(points.indexOf(to),0,...lane);
+  }
   return {shop,points,winch,distance,fare:100+Math.round(distance*.05)};
  }
+}
+const towBayDuration=6;
+function towBayPose(time){
+ const backing=T.MathUtils.smoothstep(time,0,3.2);
+ const lift=1-T.MathUtils.smoothstep(time,3.2,4.65);
+ const departure=T.MathUtils.smoothstep(time,4.65,towBayDuration);
+ return {carOffset:6*(1-backing),truckOffset:5.65+6*(1-backing)+5.5*departure,
+  lift,extension:.8*departure};
 }
 function towService(scene,city,p,quote,resume,life){
  const {shop,winch}=quote;
@@ -127,7 +163,7 @@ function towService(scene,city,p,quote,resume,life){
  function snapshot(){
   return {clock,travel,speed,phase,age,startYaw,orbit:p.orbit,pitch:p.pitch,zoom:p.zoom};
  }
- const state={shop,phase,remaining:length-travel,truck,update,dispose,snapshot};
+ const state={shop,phase,remaining:length-travel,truck,update,dispose,snapshot,poseLift,rollWheels};
  Object.assign(p,{speed:0,vx:0,vz:0,throttle:0,steer:0,orbit:resume?.orbit??.82,pitch:resume?.pitch??0,zoom:resume?.zoom??p.zoom,close:false,windowAim:false});
  function enter(name){phase=state.phase=name;age=0}
  // Test both halves of the rig, including the rear swinging through turns.
@@ -234,7 +270,10 @@ function towService(scene,city,p,quote,resume,life){
     front=approach.getPointAt(u);truckYaw=angle(front,approach.getPointAt(Math.min(1,u+.015)));
    }else{
     const d=mix(Math.min(56,Math.max(15,length)),14,u);
-    front=sample(d);truckYaw=angle(front,sample(d+2));
+    const merge=smooth((d-14)/9);
+    front=offset(origin,heading,d).lerp(sample(d),merge);
+    const ahead=offset(origin,heading,d+2).lerp(sample(d+2),smooth((d+2-14)/9));
+    truckYaw=angle(front,ahead);
    }
    if(u>.99)truckYaw=heading;
    yaw=startYaw;
@@ -304,8 +343,16 @@ function towService(scene,city,p,quote,resume,life){
   truck.position.copy(front);
   const grade=lift?Math.atan2(front.y-car.y,hitch):0;
   truck.rotation.set(grade,-truckYaw,0,'YXZ');
-  for(const wheel of wheels)wheel.rotation.x+=(phase==='Backing up'?1:-1)*moved/.46;
+  rollWheels(phase==='Backing up'?-moved:moved);
   lamps.forEach((m,i)=>m.visible=Math.floor(clock*6)%2===i);
+  poseLift(lift,extension);
+  Object.assign(p,{x:car.x,y:car.y+lift*.34,z:car.z,yaw,view:yaw+p.orbit,tilt:.158*lift+grade,roll:0,speed,grounded:!lift});
+  return phase==='Unloading'&&age>=5.5;
+ }
+ function rollWheels(distance){
+  for(const wheel of wheels)wheel.rotation.x-=distance/.46;
+ }
+ function poseLift(lift,extension){
   const forkZ=4.2+extension;
   fork.position.set(0,.15+lift*.64,forkZ);
   boom.position.set(0,.32+lift*.3,(forkZ+2.64)/2);
@@ -313,8 +360,6 @@ function towService(scene,city,p,quote,resume,life){
   cable.position.set(0,(2.6+fork.position.y)/2,(2.42+forkZ)/2);
   cable.scale.z=Math.hypot(2.6-fork.position.y,forkZ-2.42);
   cable.rotation.x=Math.atan2(2.6-fork.position.y,forkZ-2.42);
-  Object.assign(p,{x:car.x,y:car.y+lift*.34,z:car.z,yaw,view:yaw+p.orbit,tilt:.158*lift+grade,roll:0,speed,grounded:!lift});
-  return phase==='Unloading'&&age>=5.5;
  }
  function dispose(){
   truck.removeFromParent();cube.dispose();tire.dispose();

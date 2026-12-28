@@ -3,7 +3,7 @@ module.exports=async(page,assert)=>{
  const tick=()=>page.evaluate(()=>test.render(.03));
  const read=()=>page.evaluate(()=>{
   const {p,world,models}=test;
-  return {life:p.lifeMode,damage:p.damage,flat:p.flatTires,disabled:p.disabled,shop:world.atShop()?.name,cash:world.data.cash,log:models[1].userData.dentsLog.length};
+  return {life:p.lifeMode,damage:p.damage,flat:p.flatTires,disabled:p.disabled,shop:world.atShop()?.name,interior:world.inside?.name,cash:world.data.cash,log:models[1].userData.dentsLog.length};
  });
  await page.evaluate(()=>{
   const {world,p,models,render}=test;
@@ -91,26 +91,57 @@ module.exports=async(page,assert)=>{
  }
  await page.keyboard.down('Space');
  const stages=await page.evaluate(()=>{
-  const {world,p,render,scene}=test,stages=[],truck=world.tow.truck;
-  let maxMove=0,maxLift=0,prev=p.x,z=p.z;
+  const {world,p,render,renderer,models}=test,stages=[],truck=world.tow.truck,car=models[1];
+  let sawRaisedCar=false,sawCarLowered=false;
+  let maxMove=0,maxLift=0,boostDistance=0,prev=p.x,z=p.z;
   for(let j=0;j<6000&&world.tow;j++){
-   const phase=world.tow.phase;
-   if(stages.at(-1)!==phase){stages.push(phase);render(.05)}else world.towStep(.05);
+   const {phase,remaining}=world.tow;
+   const phaseChanged=stages.at(-1)!==phase;
+   if(phaseChanged)stages.push(phase);
+   if(phase==='Unloading'){
+    const draw=renderer.render;
+    renderer.render=(roomScene,camera)=>{
+     if(truck.parent===roomScene&&car.parent===roomScene){
+      if(car.position.y>.3)sawRaisedCar=true;
+      if(car.position.y<.02)sawCarLowered=true;
+     }
+     draw.call(renderer,roomScene,camera);
+    };
+    try{render(.05)}finally{renderer.render=draw}
+   }else if(phaseChanged)render(.05);
+   else world.towStep(.05);
+   if(phase==='Unloading'&&world.tow){
+    if(!world.inside||!document.querySelector('#phoneShell').hidden)throw Error('Tow must unload inside before opening the repair estimate');
+   }
+   if(phase==='Transport')boostDistance+=remaining-world.tow.remaining;
    maxMove=Math.max(maxMove,Math.hypot(p.x-prev,p.z-z));prev=p.x;z=p.z;
    maxLift=Math.max(maxLift,p.tilt);
    if(p.mode!==1||!p.disabled)throw Error('Lost disabled vehicle');
   }
-  return {stages,maxMove,maxLift,removed:!truck.parent,paid:world.data.history.filter(a=>a[0]==='Tow truck').length};
+  return {stages,maxMove,maxLift,boostDistance,sawRaisedCar,sawCarLowered,removed:!truck.parent,paid:world.data.history.filter(a=>a[0]==='Tow truck').length};
  });
  await page.keyboard.up('Space');console.log('Trip',stages);
  assert.deepEqual(stages.stages,process.env.REGIONAL?['Transport','Unloading']:process.env.RESUME?['Unloading']:['Dispatch','Backing up','Hooking up','Transport','Unloading']);
+ assert(stages.sawRaisedCar&&stages.sawCarLowered);
  assert(stages.removed&&stages.maxMove<=4.01&&stages.maxLift>.08&&stages.paid===1);
- const towed=await read();console.log('Towed',towed);assert(towed.disabled&&towed.shop&&towed.cash===fixed.cash-fare);
+ const towed=await read();console.log('Towed',towed);assert(towed.disabled&&towed.shop===towed.interior+' · Repairs'&&towed.cash===fixed.cash-fare-3*Math.floor(stages.boostDistance/100));
+ assert.equal(await page.evaluate(()=>test.world.room.here().name),'Service bay');
  if(process.env.RESUME){
   await page.reload();await page.waitForFunction(()=>window.test);
   assert.deepEqual(await read(),towed);
  }
- await page.getByText('Repair bodywork, engine and tires').click();assert(!(await read()).disabled);
+ await page.getByText('Repair bodywork, engine and tires').click();
+ const repaired=await read();assert(!repaired.disabled&&repaired.interior===towed.interior);
+ await page.getByRole('button',{name:'Get in car'}).click();
+ await page.evaluate(()=>{for(let i=0;i<40;i++)test.render(.05)});
+ assert.equal((await read()).interior,towed.interior);
+ await page.keyboard.down('w');
+ const droveOut=await page.evaluate(()=>{
+  for(let i=0;i<300&&test.world.inside;i++)test.render(.05);
+  return !test.world.inside&&test.p.mode===1&&test.p.grounded;
+ });
+ await page.keyboard.up('w');
+ assert(droveOut);
  assert(await page.evaluate(()=>!test.world.data.manhattanTow&&!test.world.data.regionalTow));
  await page.evaluate(()=>{test.world.setPlayMode(false);Object.assign(test.p,{damage:.7,flatTires:true});test.world.repair()});
  const free=await read();assert(!free.life&&!free.damage&&!free.flat);

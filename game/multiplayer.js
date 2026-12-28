@@ -3,7 +3,8 @@
 const multiplayer = (() => {
  let session, stream, timer, posePending=false;
  let currentJob, pending=Promise.resolve();
- let scene, readPose, status, roster, jobs, join, leave, combatHandler;
+ let scene, readPose, status, roster, jobs, join, leave, combatHandler, voiceHandler, shotHandler, pendingVoice;
+ let audioPeers=[],shotTimes=[],hornUntil=0;
  let combatRevision=0, combatDead=false, respawnPending=false;
  let crew, sharedJob, ride, rideModel, receiptHandler, crewPanel, crewForm, crewLeave, crewInfo, board, crewHud;
  const acknowledged=new Set();
@@ -31,6 +32,7 @@ const multiplayer = (() => {
  function disconnect(message){
   const previous=session;
   session=null;currentJob=null;crew=sharedJob=ride=null;
+  pendingVoice=undefined;audioPeers=[];shotTimes=[];hornUntil=0;voiceHandler?.(null);
   boardNoticeUntil=0;combatRevision=0;combatDead=false;respawnPending=false;
   updateCrew();
   updateBags([],null);
@@ -45,8 +47,8 @@ const multiplayer = (() => {
   if(previous)post('leave',{},previous).catch(()=>{});
  }
 
- function init(world, getPose, receive, receiveCombat, receiveBag){
-  scene=world;readPose=getPose;receiptHandler=receive;combatHandler=receiveCombat;bagHandler=receiveBag;
+ function init(world, getPose, receive, receiveCombat, receiveBag, receiveVoice, receiveShot){
+  scene=world;readPose=getPose;receiptHandler=receive;combatHandler=receiveCombat;bagHandler=receiveBag;voiceHandler=receiveVoice;shotHandler=receiveShot;
   bagHud=document.createElement('aside');
   bagHud.className='glass';
   bagHud.hidden=true;
@@ -115,14 +117,24 @@ const multiplayer = (() => {
     const target=session;
     stream=new EventSource('multiplayer/events?ticket='+encodeURIComponent(target.ticket));
     stream.onerror=()=>{
-     if(session===target)status.textContent='Reconnecting to city '+target.code+'…';
+     if(session===target){audioPeers=[];status.textContent='Reconnecting to city '+target.code+'…'}
     };
     stream.onopen=()=>{
      if(session===target)status.textContent='City code '+target.code;
     };
+    stream.addEventListener('voice',event=>{
+     if(session===target)voiceHandler(JSON.parse(event.data));
+    });
+    stream.addEventListener('shot',event=>{
+     if(session===target)shotHandler('shot',JSON.parse(event.data));
+    });
+    stream.addEventListener('horn',event=>{
+     if(session===target)shotHandler('horn',JSON.parse(event.data));
+    });
     stream.onmessage=event=>{
      if(session!==target)return;
      const snapshot=JSON.parse(event.data);
+     audioPeers=snapshot.audioPeers??[];
      roster.textContent=snapshot.count+' / '+target.capacity+' players';
      const labels=snapshot.jobs.map(job=>job.name+' · '+{
       approach:'Approaching',collect:'Collecting loot',escape:'Getaway'
@@ -156,6 +168,13 @@ const multiplayer = (() => {
      posePending=true;
      try{
       const pose=readPose();
+      if(pendingVoice){
+       if(performance.now()<pendingVoice.until)pose.voice=pendingVoice.take;
+       pendingVoice=undefined;
+      }
+      pose.shots=shotTimes.filter(time=>performance.now()-time<350).length;
+      shotTimes=[];
+      if(hornUntil){pose.horn=performance.now()<hornUntil;hornUntil=0}
       await post('pose',pose,target);failures=0;
       if(session===target)tryCash(pose);
       const job=currentJob;
@@ -437,6 +456,11 @@ const multiplayer = (() => {
   return false;
  }
  return {init,draw,reserve,phase,settle,boardCar,pickupNearby,hitPlayer,respawn,nearbyBag,pickupBag,abandonBag,claimSolo,
+  speak(take){if(session)pendingVoice={take,until:performance.now()+500}},
+  fireSound(){if(session){if(shotTimes.length===2)shotTimes.shift();shotTimes.push(performance.now())}},
+  hornSound(){if(session)hornUntil=performance.now()+350},
+  get soundPeers(){return audioPeers},
+  voiceSource(id){return peers.get(id)?.model.position??(ride?.id===id?ride:null)},
   get hasBag(){return !!carriedBag},
   loot(value){if(currentJob)currentJob.loot=value},
   get canSettle(){return !!sharedJob?.passenger&&!currentJob?.settling},

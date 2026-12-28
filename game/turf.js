@@ -88,7 +88,7 @@ function turfSystem(api){
     }
     if(!aim)m.fireAt=clock+1.1+Math.random();
     else if(clock>=m.fireAt){
-     m.fireAt=clock+(m.boss?.8:1.7)+Math.random()*1.1;m.shot=clock;api.gunshot();
+     m.fireAt=clock+(m.boss?.8:1.7)+Math.random()*1.1;m.shot=clock;api.gunshot(v);
      const hit=Math.random()<Math.max(.15,.7-d*.017)*(p.mode===1?.5:1);
      if(hit)api.hurt(m.boss?7:5);
      const from=new T.Vector3(v.x,v.y+1.35,v.z),to=new T.Vector3(p.x+(hit?0:(Math.random()-.5)*4),p.y+1,p.z+(hit?0:(Math.random()-.5)*4));
@@ -99,7 +99,7 @@ function turfSystem(api){
    m.gun.visible=m.model.userData.armed=war.hot;
    m.model.userData.aimPitch=aim?Math.atan2(v.y-p.y+.2,d):0;
    m.model.userData.update(clock,dt,pace);
-   life.footTargets.push({x:v.x,y:v.y,z:v.z,ped:m,fx:-Math.sin(m.model.rotation.y),fz:-Math.cos(m.model.rotation.y)});
+   life.footTargets.push({x:v.x,y:v.y,z:v.z,ped:m,speed:pace,fx:-Math.sin(m.model.rotation.y),fz:-Math.cos(m.model.rotation.y)});
   }
   if(!left){
    // Backup runs in from down the street, then the boss shows himself.

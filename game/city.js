@@ -44,7 +44,7 @@ function createCity(scene,renderer,atmos) {
  const {mat,bake}=cityMaterial(atmos),shops=streetShops(scene,mat);
  const regional=buildRegionalBlocks(),midtown=buildMidtownBlocks();
  let M=new MeshBatch(),skipCollider=false;
- const updates=[],context={scene,M,collider,trees,updates};
+ const updates=[],groundPaths=[],context={scene,M,collider,trees,updates,groundPaths};
  function flush(){for(let n=0;n<M.v.length;n+=12)M.v[n+1]+=upland(M.v[n],M.v[n+2]);let m=M.finish(scene,mat);if(m){cast.push(m);chunks.push(m)}}
  function cell(i,j,area,park=false){const c={i,j,x:i*DX,z:j*DZ,area,park};cells.set(i+','+j,c);blocks.push(c)}
  function has(i,j){return cells.has(i+','+j)}
@@ -681,5 +681,18 @@ function createCity(scene,renderer,atmos) {
   if(z>-3468&&Math.abs(x)<308)return 'Central Park';return z<-3520?'Harlem':x<0?'Upper West Side':'Upper East Side'
  }
  updates.push(shops.update,bronxLife(scene),cityBirds(scene,streets,ground,obstacle));
- return {shore,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,nearest,obstacle,onLand,crossing,district,colliders,inShop:shops.inside,leaveShop:shops.leave};
+ function groundSurface(x,y,z){
+  const i=Math.floor(x/DX),j=Math.floor(z/DZ),bx=x-i*DX,bz=z-j*DZ;
+  if(tunnelAt(x,z)||highway(x,z,y)||crossing(x,z)||airfield(x,z)||ferryPier(x,z)||y>upland(x,z)+2)return 'pavement';
+  if(shore.at(x,z)?.coast==='beach')return 'gravel';
+  if(bx<10||bx>DX-10||bz<10||bz>DZ-10||!isPark(i,j))return 'pavement';
+  if(i>=-2&&i<=1&&j>=-34&&j<-21){
+   for(const {a,dx,dz,length,width,surface} of groundPaths){
+    const f=clamp(((x-a.x)*dx+(z-a.z)*dz)/(length*length),0,1);
+    if(Math.hypot(x-a.x-f*dx,z-a.z-f*dz)<width)return surface;
+   }
+  }else if(Math.abs(bx-DX/2)<1.6||Math.abs(bz-DZ/2)<1.6)return 'gravel';
+  return 'grass';
+ }
+ return {shore,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearest,obstacle,onLand,crossing,district,colliders};
 }

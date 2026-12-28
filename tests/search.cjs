@@ -45,6 +45,115 @@ module.exports=async(page,assert)=>{
    if(car.model.visible)closest=Math.min(closest,Math.hypot(car.x-origin.x,car.z-origin.z));
   }
   if(closest>10||r.lastSeen.look.outfit!==0||r.lastSeen.x!==origin.x||!r.searching)throw Error('Wrong report '+JSON.stringify([r.lastSeen,closest]));
+  const spot={...r.lastSeen};
+  r.reset();
+  r.dispatch({points:40,spot});
+  const cruisers=r.units.slice(0,2);
+  for(const c of cruisers){
+   Object.assign(c,{x:spot.x,y:spot.y,z:spot.z,yaw:spot.yaw,speed:0});
+   c.model.position.set(c.x,c.y,c.z);c.model.visible=true;
+  }
+  r.update(1/30,t+=1/30);
+  const [first,second]=cruisers.map(c=>c.searchTarget);
+  if(!first||!second||Math.hypot(first.x-second.x,first.z-second.z)<10)throw Error('Cruisers did not split the search');
+  r.update(1/30,t+=1/30);
+  if(car.searchTarget!==first)throw Error('Cruiser abandoned a search waypoint early');
+  r.reset();
+  const backup=r.units[1],city=test.city;
+  p.mode=1;p.wanted=3;p.crashed=false;
+  let intercept;
+  const roads=city.streets.filter(road=>!road.path&&road.len>34&&Math.hypot(road.x1-origin.x,road.z1-origin.z)<260);
+  for(const segment of roads){
+   const heading=Math.atan2(segment.dx*(segment.dir||1),-segment.dz*(segment.dir||1));
+   const start=city.nearest((segment.x1+segment.x2)/2,(segment.z1+segment.z2)/2,heading);
+   const x=Math.sin(start.yaw),z=-Math.cos(start.yaw);
+   Object.assign(p,{x:start.x,y:city.ground(start.x,start.z),z:start.z});
+   Object.assign(r.lastSeen,{x:p.x,y:p.y,z:p.z,vx:x*15,vz:z*15,mode:1});
+   for(const side of [-1,1]){
+    for(const lead of [40,90,125]){
+     const road=city.nearest(start.x+x*lead+z*side*59,start.z+z*lead-x*side*59,start.yaw);
+     Object.assign(backup,road,{y:p.y,stuck:0,speed:0,nextIntercept:0});
+     const distance=Math.hypot(backup.x-p.x,backup.z-p.z);
+     if(r.interceptTarget(car,t,distance))throw Error('Lead cruiser abandoned the chase');
+     if(r.interceptTarget(backup,t,distance)){intercept=backup.intercept;break}
+    }
+    if(intercept)break;
+   }
+   if(intercept)break;
+  }
+  if(!intercept)throw Error('No alternate road intercept found');
+  backup.model.visible=true;
+  const initialDistance=Math.hypot(backup.x-intercept.goal.x,backup.z-intercept.goal.z);
+  for(let i=0;i<150;i++)r.drive(backup,1/30,t+=1/30);
+  const interceptDistance=Math.hypot(backup.x-intercept.goal.x,backup.z-intercept.goal.z);
+  if(intercept.index<2)throw Error('Backup did not follow street waypoints '+JSON.stringify({initialDistance,interceptDistance,index:intercept.index,active:backup.intercept===intercept,stuck:backup.stuck,path:intercept.path.map(({x,z})=>[x,z]),car:[backup.x,backup.z]}));
+  p.mode=0;r.interceptTarget(backup,t,100);
+  if(backup.intercept)throw Error('Backup kept intercept after player exited the car');
+  r.reset();
+  const nearest=city.nearest,ground=city.ground,obstacle=city.obstacle,network=navigationNetwork;
+  const position={x:p.x,y:p.y,z:p.z};
+  try{
+   city.nearest=(x,z)=>z<-145?{x,z,yaw:Math.PI}:null;
+   city.ground=()=>0;city.obstacle=()=>0;
+   navigationNetwork=()=>dest=>car=>[
+    {x:car.x,z:car.z},{x:-18,z:car.z},{x:-18,z:dest.z},dest
+   ];
+   const squad=r.units.slice(1,3);
+   const setup=()=>{
+    r.reset();
+    Object.assign(p,{x:0,y:0,z:0,vx:0,vz:-20,grounded:true,wanted:3,lifeMode:false,mode:1});
+    Object.assign(r.lastSeen,{x:0,y:0,z:0,vx:0,vz:-20});
+    squad.forEach((c,i)=>{
+     Object.assign(c,{x:-42,y:0,z:-160-i*8,yaw:Math.PI/2,speed:0,stuck:0});
+     c.model.visible=true;c.model.position.set(c.x,c.y,c.z);
+    });
+    r.roadblock(t,1/30);
+   };
+   setup();
+   if(squad.some(c=>!c.blockOrder||c.blockUntil||c.x!==-42))throw Error('Backup did not receive a drive-to order');
+   r.lastSeen.vz=20;
+   r.roadblock(t+=1/30,1/30);
+   if(squad.some(c=>c.blockOrder||c.blockUntil))throw Error('Roadblock did not cancel after player turned away');
+   setup();
+   const step=()=>{
+    life.nearby.length=life.footAudio.length=0;r.roadblock(t+=1/30,1/30);
+    for(const c of squad)r.drive(c,1/30,t);
+    r.footPatrol(1/30,t);
+   };
+   for(let i=0;i<25;i++)step();
+   if(squad.some(c=>c.x<=-41||c.blockUntil||c.strip?.visible))throw Error('Backup failed to drive with spike strips stowed');
+   for(let i=0;i<330&&!squad.every(c=>c.blockDeploy);i++)step();
+   if(squad.some(c=>!c.driver?.model.visible||c.blockUntil||c.strip?.visible))
+    throw Error('Spike strip appeared before an officer stepped out');
+   const officer=squad[0].driver;
+   for(let i=0;i<130&&officer.phase!=='stripPlace';i++)step();
+   if(officer.phase!=='stripPlace'||!officer.bundle.visible||squad[0].blockUntil)
+    throw Error('Officer did not carry the strip to the placement spot');
+   for(let i=0;i<150&&!squad.every(c=>c.blockUntil);i++)step();
+   if(squad.some(c=>!c.blockUntil||!c.strip.visible||Math.abs(c.yaw-Math.PI/2)>.1||c.speed!==0))
+    throw Error('Backup did not park across the street '+JSON.stringify(squad.map(c=>({x:c.x,z:c.z,yaw:c.yaw,speed:c.speed,phase:c.blockOrder?.index}))));
+   const b=squad[0],tires={flatTires:p.flatTires,tireMask:p.tireMask};
+   Object.assign(p,{x:b.x+6*Math.cos(b.yaw),z:b.z+6*Math.sin(b.yaw),flatTires:false,tireMask:0});
+   r.roadblock(t+=1/30,1/30);
+   if(p.tireMask!==15)throw Error('Parked cruiser did not deploy its spike strip');
+   Object.assign(p,tires);
+   for(let i=0;i<210&&squad.some(c=>c.driver.phase!=='stripHold');i++)step();
+   for(const c of squad){
+    const {phase,model}=c.driver;
+    const side=(model.position.x-c.x)*Math.cos(c.yaw)+(model.position.z-c.z)*Math.sin(c.yaw);
+    if(phase!=='stripHold'||!model.visible||side>=-1.5||!c.strip.visible)
+     throw Error('Officer did not take cover on the far side of the cruiser');
+   }
+   for(const c of squad)c.blockUntil=t-.01;
+   for(let i=0;i<270&&squad.some(c=>c.driver.model.visible);i++)step();
+   if(squad.some(c=>c.driver.model.visible||c.strip.visible))
+    throw Error('Officers did not leave cover and stow the expired roadblock');
+  }finally{
+   Object.assign(city,{nearest,ground,obstacle});
+   navigationNetwork=network;
+   Object.assign(p,position);
+   r.reset();
+  }
   const times=[];
   for(const lifeMode of [true,false]){
    const row=[];
@@ -59,7 +168,7 @@ module.exports=async(page,assert)=>{
    }
    times.push(row);
   }
-  return {times,plain,changed,minor,high,elite,near,closest};
+  return {times,plain,changed,minor,high,elite,near,closest,interceptDistance};
  });
  console.log('Uninterrupted recognition, broken sight, search seconds',result);
  assert.deepEqual(result.times,[[10,14,18,36,46],[14,18,22,36,46]]);

@@ -163,7 +163,7 @@ function armoredSystem(api){
    let pace=0;
    if(near&&d>9){const s=Math.min(dt*3,d),x=v.x+dx/d*s,z=v.z+dz/d*s;if(!(city.obstacle(x,z,.32)>v.y+.45)){v.x=x;v.z=z;v.y=city.ground(x,z,v.y);pace=3}}
    if(near&&clock>=g.fireAt){
-    g.fireAt=clock+1.6+Math.random();g.shot=clock;api.gunshot();
+    g.fireAt=clock+1.6+Math.random();g.shot=clock;api.gunshot(v);
     const landed=Math.random()<Math.max(.15,.65-d*.017)*(p.mode===1?.5:1);
     if(landed)api.hurt(5);
     const from=new T.Vector3(v.x,v.y+1.35,v.z),to=new T.Vector3(p.x+(landed?0:2),p.y+1,p.z);
@@ -172,7 +172,7 @@ function armoredSystem(api){
    g.tracer.visible=clock-g.shot<.08;g.model.userData.armed=near;
    g.model.userData.aimPitch=near?Math.atan2(v.y-p.y+.2,d):0;
    g.model.userData.update(clock,dt,pace);
-   life.footTargets.push({x:v.x,y:v.y,z:v.z,ped:g,fx:-Math.sin(g.model.rotation.y),fz:-Math.cos(g.model.rotation.y)});
+   life.footTargets.push({x:v.x,y:v.y,z:v.z,ped:g,speed:pace,fx:-Math.sin(g.model.rotation.y),fz:-Math.cos(g.model.rotation.y)});
   }
  }
  function finish(){

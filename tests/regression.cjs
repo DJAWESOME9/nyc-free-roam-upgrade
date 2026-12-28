@@ -108,3 +108,46 @@ for(const {speed,distance,contact} of [
  }
 }
 console.log('Pedestrian yields and unavoidable traffic contact passed.');
+
+const deadEnd=manhattanTraffic([edge(0,0,100,0),edge(100,0,130,0)],()=>.20,()=>({}));
+let stoppedCar;
+for(let i=0;i<400;i++){
+ deadEnd(.05,0,0,220,i*.05,null,c=>{stoppedCar??=c},()=>true);
+}
+assert(stoppedCar.wait>3,'Car reaches the dead end and waits');
+let drawn=false;
+deadEnd(.05,0,0,220,20,null,c=>{drawn||=c===stoppedCar},()=>true);
+assert(drawn,'Car remains visible after the dead-end timeout');
+drawn=false;
+deadEnd(.05,0,0,220,20.05,null,c=>{drawn||=c===stoppedCar},()=>false);
+assert(!drawn,'Car is recycled once the camera looks away');
+console.log('Visible dead-end traffic is retained until the camera looks away.');
+
+const THREE=require('../game/three.min.js');
+const ground=vm.createContext({
+ THREE,window:{},pedestrianYieldSpeed:4,hudsonTunnels:[],realNY:false,upland:()=>0,highwayTrafficRoutes:()=>[],
+ document:{createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})})},
+ wreckYard:()=>({active:[],update(){}}),medicalResponse:()=>({update(){}})
+});
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../game/ground.js'),'utf8'),ground);
+const life=ground.window.createLife(new THREE.Scene(),[edge(0,0,100,0)]);
+const camera=new THREE.PerspectiveCamera(60,1,.1,1000);
+camera.position.set(115,2,0);camera.lookAt(80,1,0);
+const update=(dt,t)=>life(dt,t,115,0,undefined,camera);
+update(0,0);
+const walker=life.footTargets.find(a=>a.ped.dir===1).ped;
+const turn=(100-walker.u)/walker.speed;
+update(.05,turn-.025);
+const before=life.footTargets.find(a=>a.ped===walker);
+update(.05,turn+.025);
+const after=life.footTargets.find(a=>a.ped===walker);
+assert(before&&after&&before.fx===1&&after.fx===-1&&Math.abs(after.x-before.x)<.1);
+
+const regionalCar=[...life.targets.values()].flat().find(a=>a.car.body?.lane.sign===1).car;
+regionalCar.u=99.9;
+update(.05,0);
+assert(regionalCar.u>99.9,'Car waits at the visible route end');
+camera.lookAt(140,2,0);
+update(.05,.05);
+assert(regionalCar.u<1,'Car wraps once the camera looks away');
+console.log('Pedestrians reverse at route ends and regional cars wrap off screen.');

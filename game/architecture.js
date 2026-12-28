@@ -243,6 +243,7 @@ function cityMaterial(atmos){
  varying float furnished;varying vec3 W;varying vec2 UV;varying vec3 COL;varying vec3 N;varying float S;varying vec3 SH;
  uniform sampler2D facades,stores,blades,shadowMapCity,noiseTex;
  uniform vec3 sunLight,sunDir;
+ uniform mat4 shadowMat;
  uniform vec2 weather;uniform vec4 headlamp;uniform vec3 beamDir;
  uniform sampler2D groundMap;
  uniform float shadowsOn,nightT,clockT,hasGroundMap;
@@ -254,13 +255,24 @@ function cityMaterial(atmos){
    return textureGrad(t,coord,dx,dy);
  }
  float shadow(){
-  if(shadowsOn<.5||min(SH.x,SH.y)<.001||max(SH.x,SH.y)>.999)return 1.;
+  if(shadowsOn<.5||min(SH.x,SH.y)<.001||max(SH.x,SH.y)>.999||SH.z<=0.||SH.z>=1.)return 1.;
   vec2 px=SH.xy*4096.-.5;
   vec2 a=(floor(px)+.5)/4096.,b=fract(px),d=vec2(1./4096.,0.);
-  float z=SH.z-.00024;
-  float s=mix(mix(step(z,texture2D(shadowMapCity,a).x),step(z,texture2D(shadowMapCity,a+d).x),b.x),
-              mix(step(z,texture2D(shadowMapCity,a+d.yx).x),step(z,texture2D(shadowMapCity,a+d.xx).x),b.x),b.y);
-  return s;
+  // Compare each tap at the depth of the wall under that texel.
+  // A single depth for all four taps lets slanted walls shadow themselves.
+  vec3 x=vec3(shadowMat[0].x,shadowMat[1].x,shadowMat[2].x);
+  vec3 y=vec3(shadowMat[0].y,shadowMat[1].y,shadowMat[2].y);
+  vec3 z=vec3(shadowMat[0].z,shadowMat[1].z,shadowMat[2].z);
+  float facing=dot(N,normalize(z));
+  if(abs(facing)<.02)return 1.;
+  vec2 slope=-vec2(dot(N,x)/dot(x,x),dot(N,y)/dot(y,y))*length(z)/facing;
+  float depth=SH.z+dot(slope,a-SH.xy)-.00024;
+  vec2 stepDepth=slope/4096.;
+  float s=mix(mix(step(depth,texture2D(shadowMapCity,a).x),
+                  step(depth+stepDepth.x,texture2D(shadowMapCity,a+d).x),b.x),
+              mix(step(depth+stepDepth.y,texture2D(shadowMapCity,a+d.yx).x),
+                  step(depth+stepDepth.x+stepDepth.y,texture2D(shadowMapCity,a+d.xx).x),b.x),b.y);
+  return mix(1.,s,smoothstep(.02,.08,abs(facing)));
  }
  void main(){
    vec3 base=COL;vec3 V=normalize(cameraPosition-W);float dist=length(cameraPosition-W);

@@ -92,7 +92,7 @@ function cityDoors(scene,city){
  return places;
 }
 // Build only the room being visited. Static furnishings share geometry by finish.
-function roomScene(place,floor,style,top=0){
+function roomScene(place,floor,style,top=0,serviceCar=null){
  const scene=new T.Scene(),walls=[],directory=[],motion=[],batches=new Map(),signs=new Map();
  const color=new T.Color(),matrix=new T.Object3D(),random=seeded(371+Math.round(Math.abs(place.x*17+place.z*7)));
  const mall=place.kind==='Mall'&&shoppingCenters[place.name];
@@ -182,8 +182,8 @@ function roomScene(place,floor,style,top=0){
   }
  }
  const kit={scene,walls,wall:block,box,orb,drum,beam,sign,stop,guest,plant,chair,table,shelf,random,motion,white,ink,brass,wood,fit:!!place.embed&&!floor,upper:floor>0&&!mall};
- const layout=mall?shoppingHall(kit,mall,place):buildingRooms(kit,place,floor,style);
- const D=layout.depth,door=layout.store?.response.door||roomDoor(kit,D);
+ const layout=mall?shoppingHall(kit,mall,place):buildingRooms(kit,place,floor,style,serviceCar);
+ const D=layout.depth,door=layout.store?.response.door||roomDoor(kit,D,!!layout.bay);
  const elevator=top>0&&!mall&&!layout.store&&!['Airport','Station','Observation deck'].includes(place.kind)?roomLift(kit,D,floor,top):null;
  if(elevator)directory.push({name:'Elevator',x:0,z:elevator.front+1.3,yaw:0,level:0,action:'',pitch:0});
  for(const {shape,items,finish} of batches.values()){
@@ -286,7 +286,69 @@ function roomScene(place,floor,style,top=0){
   try{renderer.setRenderTarget(target);renderer.render(scene,lens)}
   finally{renderer.setRenderTarget(previous)}
  }
- const api={compose:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+ const soundRay=new T.Ray(),soundBox=new T.Box3(),soundEnd=new T.Vector3(),soundHit=new T.Vector3();
+ function blocksSound(listener,source){
+  soundRay.origin.set(listener.x,listener.y+1.3,listener.z);
+  soundEnd.set(source.x,source.y+1,source.z);
+  soundRay.direction.subVectors(soundEnd,soundRay.origin);
+  const distance=soundRay.direction.length();
+  if(distance<.55)return false;
+  soundRay.direction.multiplyScalar(1/distance);
+  for(const [cx,cz,w,d,lo,hi] of walls){
+   // Use the solid fixture without the clearance used by player collision.
+   soundBox.min.set(cx-w+.29,lo,cz-d+.29);
+   soundBox.max.set(cx+w-.29,hi,cz+d-.29);
+   if(soundRay.intersectBox(soundBox,soundHit)){
+    const along=soundHit.distanceTo(soundRay.origin);
+    if(along>.2&&along<distance-.2)return true;
+   }
+  }
+  return false;
+ }
+ const bay=layout.bay;
+ function drawBayVehicle(model,offset,height,tilt,draw,pose=bay){
+  const owner=model.parent,position=model.position.clone(),rotation=model.rotation.clone(),visible=model.visible;
+  model.position.set(pose.x+Math.sin(pose.yaw)*offset,height,pose.z-Math.cos(pose.yaw)*offset);
+  model.rotation.set(tilt,-pose.yaw,0,'YXZ');
+  model.visible=true;scene.add(model);
+  try{draw()}finally{
+   owner.add(model);model.position.copy(position);model.rotation.copy(rotation);model.visible=visible;
+  }
+ }
+ const exitPath=bay&&new T.CurvePath();
+ if(exitPath){
+  const start=new T.Vector3(bay.x,0,bay.z),turn=new T.Vector3(-4,0,bay.z);
+  const aisle=new T.Vector3(0,0,bay.z+5);
+  exitPath.add(new T.LineCurve3(start,turn));
+  exitPath.add(new T.QuadraticBezierCurve3(turn,new T.Vector3(0,0,bay.z),aisle));
+  exitPath.add(new T.LineCurve3(aisle,new T.Vector3(0,0,D+1.5)));
+ }
+ let exitDistance=0,exitSpeed=0;
+ function driveOut(camera,renderer,t,dt,throttle){
+  const length=exitPath.getLength();
+  exitSpeed+=(throttle*(throttle<0?2:4)-exitSpeed)*(1-Math.exp(-5*dt));
+  exitDistance=clamp(exitDistance+dt*exitSpeed,0,length);
+  if(exitDistance>=length)return true;
+  const u=exitDistance/length,point=exitPath.getPoint(u),heading=exitPath.getTangent(Math.min(.9999,u));
+  const yaw=Math.atan2(heading.x,-heading.z);
+  opening=clamp(opening+dt*(point.z>D-12?2.2:-2.2),0,1);
+  door(T.MathUtils.smoothstep(opening,0,1));
+  camera.position.set(Math.max(bay.x-3.8,point.x-heading.x*5.9),3.65,point.z-heading.z*5.9);
+  camera.lookAt(point.x+heading.x*2,1,point.z+heading.z*2);
+  camera.fov=66;camera.updateProjectionMatrix();
+  serviceCar.userData.update(t,dt,exitSpeed,0,{grounded:true});
+  drawBayVehicle(serviceCar,0,0,0,()=>renderer.render(scene,camera),{x:point.x,z:point.z,yaw});
+  return false;
+ }
+ function renderDelivery(camera,renderer,truck,pose){
+  camera.position.set(.7,4.55,bay.z+8.8);
+  camera.lookAt(bay.x+4,.95,bay.z);
+  camera.fov=62;camera.updateProjectionMatrix();
+  drawBayVehicle(serviceCar,pose.carOffset,.34*pose.lift,.158*pose.lift,()=>{
+   drawBayVehicle(truck,pose.truckOffset,0,0,()=>renderer.render(scene,camera));
+  });
+ }
+ const api={compose:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
   render(camera,renderer,t,dt,dir,turn,drag,lift,run=false,weapon=null,avatar,crouch=0){
    const strafe=matchMedia('(pointer:fine)').matches?turn:0;
    yaw+=(turn-strafe)*dt*2.06+drag;pitch=clamp(pitch+lift,-.98,.98);
@@ -328,7 +390,11 @@ function roomScene(place,floor,style,top=0){
    avatar.visible=true;
    // The city owns this avatar and its attachments even when the room is disposed.
    scene.add(avatar);
-   try{if(api.compose)api.compose(scene,camera);else renderer.render(scene,camera)}finally{owner.add(avatar);avatar.visible=visible}
+   try{
+    if(bay)drawBayVehicle(serviceCar,0,0,0,()=>renderer.render(scene,camera));
+    else if(api.compose)api.compose(scene,camera);
+    else renderer.render(scene,camera);
+   }finally{owner.add(avatar);avatar.visible=visible}
    return ride?.swap!==undefined?{floor:ride.swap}:false;
   },
   dispose(){

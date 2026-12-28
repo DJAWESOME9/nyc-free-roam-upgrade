@@ -47,6 +47,19 @@ function createCityServer({ capacity = 8 } = {}) {
     city.bags.set(bag.id, bag);
   }
 
+  function relaySound(player, event, payload, outdoorRange, indoorRange) {
+    const origin = player.voicePosition;
+    if (!origin || !player.combat.health) return;
+    const message = 'event: ' + event + '\ndata: ' + JSON.stringify({ speaker: player.id, ...payload, ...origin }) + '\n\n';
+    for (const listener of player.city.players.values()) {
+      const at = listener.voicePosition;
+      if (listener === player || !at || at.room !== origin.room || !listener.stream || listener.stream.writableNeedDrain) continue;
+      if (Math.hypot(origin.x - at.x, origin.y - at.y, origin.z - at.z) < (origin.room ? indoorRange : outdoorRange)) {
+        listener.stream.write(message);
+      }
+    }
+  }
+
   function leave(player) {
     const { city, id, token } = player;
     const bag = city.bags.get(player.bag);
@@ -146,7 +159,36 @@ function createCityServer({ capacity = 8 } = {}) {
       const { x, y, z, yaw, mode, indoors, speed, carriedCash } = data;
       if (![x, y, z, yaw].every(value => Number.isFinite(value) && Math.abs(value) <= 100000)
         || ![0, 1, 2].includes(mode)) return reply(res, 400, { error: 'Invalid position' });
-      player.pose = { id: player.id, x, y, z, yaw, mode, indoors: indoors === true, speed: Number.isFinite(speed) ? speed : null };
+      const velocity = value => Number.isFinite(value) && Math.abs(value) <= 150 ? value : 0;
+      const vx=velocity(data.vx),vy=velocity(data.vy),vz=velocity(data.vz);
+      player.pose = { id: player.id, x, y, z, yaw, mode, indoors: indoors === true, speed: Number.isFinite(speed) ? speed : null, vx, vy, vz };
+      const room = data.voiceRoom;
+      player.voicePosition = !player.pose.indoors ? { x, y, z, room: null }
+        : room && typeof room.room === 'string' && room.room.length > 0 && room.room.length <= 96
+          && [room.x, room.z].every(value => Number.isFinite(value) && Math.abs(value) <= 250)
+          ? { x: room.x, y: Number.isFinite(room.y) && Math.abs(room.y) <= 250 ? room.y : 0, z: room.z, room: room.room } : null;
+      const now = Date.now();
+      if (data.alive !== false) {
+        if (Number.isInteger(data.voice) && data.voice >= 0 && data.voice < 32 && now >= (player.nextVoice || 0)) {
+          player.nextVoice = now + 850;
+          relaySound(player, 'voice', { take: data.voice }, 55, 18);
+        }
+        if (Number.isInteger(data.shots) && data.shots > 0 && data.shots <= 2 && now >= (player.nextShotSound || 0)) {
+          player.nextShotSound = now + (data.shots === 2 ? 90 : 45);
+          relaySound(player, 'shot', { count: data.shots }, 125, 28);
+        }
+        if (data.horn === true && mode === 1 && !player.pose.indoors && now >= (player.nextHorn || 0)) {
+          player.nextHorn = now + 330;
+          relaySound(player, 'horn', {}, 65, 0);
+        }
+      }
+      player.motionAudio = {
+        mode, vx, vy, vz, speed: Number.isFinite(data.audioSpeed) ? Math.min(130, Math.abs(data.audioSpeed)) : 0,
+        surface: ['pavement','grass','gravel','puddle'].includes(data.surface) ? data.surface : 'pavement',
+        grounded: data.grounded === true, running: data.engineRunning === true,
+        carStyle: Number.isInteger(data.carStyle) && data.carStyle >= 0 && data.carStyle < 10 ? data.carStyle : 0,
+        workRig: ['bus', 'tow', 'truck', 'van'].includes(data.workRig) ? data.workRig : null
+      };
       player.carriedCash = Number.isSafeInteger(carriedCash) && carriedCash > 0 ? carriedCash : 0;
       const bag = city.bags.get(player.bag);
       if (bag && data.alive === false) {
@@ -343,7 +385,14 @@ function createCityServer({ capacity = 8 } = {}) {
         const bags = origin && !origin.indoors ? [...city.bags.values()].filter(bag => !bag.carrier
           && Math.hypot(bag.x - origin.x, bag.z - origin.z) <= 150) : [];
         const carriedBag = city.bags.get(player.bag);
-        const snapshot = { nearby, jobs, bags, carriedBag, count: city.players.size, crew, job, ride, combat: player.combat, receipts: [...player.receipts.values()] };
+        const at = player.voicePosition;
+        const audioPeers = at ? [...city.players.values()].filter(peer => {
+          const from = peer.voicePosition;
+          return peer !== player && from && peer.combat.health && peer.motionAudio
+            && city.jobs.get(peer.job)?.passenger !== peer.id && from.room === at.room
+            && Math.hypot(from.x-at.x, from.y-at.y, from.z-at.z) < (at.room ? 18 : 65);
+        }).map(peer => ({ id: peer.id, ...peer.voicePosition, ...peer.motionAudio })) : [];
+        const snapshot = { nearby, audioPeers, jobs, bags, carriedBag, count: city.players.size, crew, job, ride, combat: player.combat, receipts: [...player.receipts.values()] };
         player.stream.write('data: ' + JSON.stringify(snapshot) + '\n\n');
       }
     }

@@ -278,6 +278,8 @@ function medicalResponse(scene,city,wrecks){
   const a=p.ambulance,d=a.distanceTo(p);
   if(d>=p.sirenDistance)return;
   p.sirenDistance=d;p.emsSiren=true;
+  const heading=unit.van.rotation.y,speed=call?.speed||0;
+  p.sirenSource={x:a.x,y:a.y,z:a.z,vx:-Math.sin(heading)*speed,vz:-Math.cos(heading)*speed};
   p.sirenPan=((a.x-p.x)*Math.cos(p.view)+(a.z-p.z)*Math.sin(p.view))/Math.max(1,d);
  }
  return {report,update,audio,hit,get lastHit(){return lastHit},get phase(){return phase},get count(){return cases.size}};

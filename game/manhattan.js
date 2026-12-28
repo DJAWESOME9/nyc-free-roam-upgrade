@@ -54,7 +54,15 @@ function realCity(scene,renderer,atmos){
    }
   }
  }
- for(const ring of parks)polygon(ring,-.045,0x719055);
+ const parkShapes=parks.map(ring=>{
+  polygon(ring,-.045,0x719055);
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(let i=0;i<ring.length;i+=2){
+   minX=Math.min(minX,ring[i]);maxX=Math.max(maxX,ring[i]);
+   minZ=Math.min(minZ,ring[i+1]);maxZ=Math.max(maxZ,ring[i+1]);
+  }
+  return {ring,minX,maxX,minZ,maxZ};
+ });
  M.finish(scene,mat);
  function strip(r,l,h,y,color,begin,end){
   const {x1,z1,dx,dz,len}=r;
@@ -268,7 +276,22 @@ function realCity(scene,renderer,atmos){
   }
   return true;
  }
- return {real:true,soleHeight,inShop:shops.inside,leaveShop:shops.leave,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
+ function groundSurface(x,y,z){
+  if(y>2)return 'pavement';
+  const near=closest(x,z);
+  if(near&&near.d<=near.r.width*.5+(near.r.path?0:2.5))return near.r.path?'gravel':'pavement';
+  for(const {ring,minX,maxX,minZ,maxZ} of parkShapes){
+   if(x<minX||x>maxX||z<minZ||z>maxZ)continue;
+   let inside=false;
+   for(let i=0,j=ring.length-2;i<ring.length;j=i,i+=2){
+    const X=ring[i],Z=ring[i+1],U=ring[j],V=ring[j+1];
+    if((Z>z)!==(V>z)&&x<X+(U-X)*(z-Z)/(V-Z))inside=!inside;
+   }
+   if(inside)return 'grass';
+  }
+  return 'pavement';
+ }
+ return {real:true,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
   roads:walks,bridges:[],rampPaths:routes,updates:[shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
 }
 

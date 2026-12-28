@@ -14,10 +14,10 @@ function navigationNetwork(city){
   if(!junctions.has(k))junctions.set(k,node(x,z,upland(x,z)));
   return junctions.get(k);
  }
- function connect(a,b,rate=1,walk=false,dir=0,name=""){
+ function connect(a,b,rate=1,walk=false,dir=0,name="",lane=0){
   if(a===b)return;
   const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
-  const edge={a,b,dx,dz,len,rate,walk,dir,name};
+  const edge={a,b,dx,dz,len,rate,walk,dir,name,lane};
   a.links.push(edge);b.links.push(edge);
   if(len<.01)return;
   edges.push(edge);
@@ -27,12 +27,13 @@ function navigationNetwork(city){
    }
  }
  if(city.real){
-  for(const r of city.streets)connect(street(r.x1,r.z1),street(r.x2,r.z2),1,r.path,r.dir,manhattanData.names[r.name]);
+  for(const r of city.streets)connect(street(r.x1,r.z1),street(r.x2,r.z2),1,r.path,r.dir,manhattanData.names[r.name],
+   r.width<4.8?0:r.dir?(r.width>=8?1.65:0):Math.min(2.1,r.width*.23));
  }else{
   for(const [id,blocks] of city.segments){
    const horizontal=id[0]==='x',line=+id.slice(1);
    const corner=v=>street((horizontal?v:line)*154,(horizontal?line:v)*102);
-   for(const v of blocks)connect(corner(v),corner(v+1));
+   for(const v of blocks)connect(corner(v),corner(v+1),1,false,0,"",3.8);
   }
   const ends=[],decks=[];
   function deck(points,regional=false){

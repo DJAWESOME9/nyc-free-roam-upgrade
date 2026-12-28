@@ -65,7 +65,9 @@ The outdoor scene uses an approximation of atmospheric scattering. Wind moves th
 
 The tow truck checks for pedestrians and vehicles during pickup and transport, including the rear swing of the load. Watch for the yielding message. Drivers can pull aside when the space is clear. A completely blocked street can still delay the tow. Press **2** away from the car to toggle its thinner, translucent blue marker.
 
-For a heist, open **Services → Robbery → Plan** in a participating store. Choose an optional first target, compare both start times and aim at the cashier. Gold outlines show the slots your selection would use. Green shows the loot already packed. With default controls, press **T** to cycle targets, **J** to interact and **E** to find the exit or leave there. A vault needs three successful dial matches and a final packing action.
+For a quick holdup, enter a participating bank, jewelry shop or pawn shop with a firearm drawn, or press **Z** to draw it inside. Hold your aim on the cashier until they surrender. Bystanders can call the police and shorten your time inside.
+
+For a planned heist, open **Services → Robbery → Plan** in a participating store. Choose an optional first target, compare both start times and aim at the cashier. Gold outlines show the slots your selection would use. Green shows the loot already packed. With default controls, press **T** to cycle targets, **J** to interact and **E** to find the exit or leave there. A vault needs three successful dial matches and a final packing action.
 
 The bag pays once after you get at least 75 m away and clear both dispatch and the police search. Free Mode records the score. Life Mode pays the wallet. An indoor arrest ends the robbery and loses the bag immediately.
 
@@ -190,7 +192,23 @@ Chrome tests confirmed two pistol rounds spent in 0.55 seconds, 10 rounds after 
 
 Officers brake before reaching the player. In a stationary three-star driving test the closest pursuing car held 12 m back. On foot, officers can leave a stopped cruiser when they see the player within 25 m. They attempt a tackle within about 2 m. At two or three stars an unarmed player can be stunned at 2.3–9 m. At four or five stars, or from two stars with a weapon drawn, officers can fire from 3–33 m with clear sight. A stun or tackle briefly interrupts movement and firing. Remaining in contact can lead to arrest.
 
-Press M to hear the dialogue. Each speaker has eight cues. The two game files are officer.wav and civilian.wav. The unedited recordings and matching continuation files are in Voice originals. The 39b2 file is the officer and the 017d file is the bystander. Chrome verified playback, overlap prevention and pause. In a controlled group of nine witnesses, five ran and four froze. Hearing a shot alone can startle pedestrians without giving police a report.
+Press M to hear the dialogue. Officers and bystanders each have eight cues in officer.wav and civilian.wav. The unedited recordings and matching continuation files are in Voice originals. The 39b2 file is the officer and the 017d file is the bystander. Chrome verified playback, overlap prevention and pause. In a controlled group of nine witnesses, five ran and four froze. Hearing a shot alone can startle pedestrians without giving police a report.
+
+The player has eight voiced lines for each of four events: holding a cashier at gunpoint, aiming at a pedestrian, collecting the register cash, and starting the getaway. Each set cycles through its variations before reusing them. Nearby pedestrians also have 42 text lines for daylight, nighttime, and rain while you explore on foot.
+
+In multiplayer, nearby players hear the same voiced line the speaker chose. It fades with distance up to 55 m outdoors or 18 m inside the same interior and floor. Each listener controls playback with their own sound setting.
+
+In solo and multiplayer, gunfire, footsteps, engines, and tire noise fade with distance. Outdoor gunshots carry up to 125 m, footsteps up to 24 m, and vehicle audio up to 65 m. Multiplayer also relays player horns. Indoor gunshots and footsteps use shorter ranges and stay in the same interior and floor.
+
+Stereo playback places cars, footsteps, gunshots, horns, and nearby dialogue to the left or right based on the camera's facing direction. As a car passes or you turn the camera, its engine and tire sounds move across the stereo field.
+
+Buildings and indoor partitions soften and lower positional sounds when they block the direct path. Audio returns to its clear mix as the source or listener moves past the obstruction. The same geometry checks run in solo and multiplayer.
+
+Hudson tunnels have spaced reflections, and large interiors such as malls, stations, and bank halls have a closer reverb. Gunshots and footsteps send the strongest reflections in solo and multiplayer.
+
+Nearby engines and emergency sirens shift up in pitch on approach and down as they recede. The Doppler shift uses motion toward or away from the listener, including the movement of other players' cars in multiplayer.
+
+Footsteps and tire noise change with pavement, park grass, gravel paths, and shallow wet patches during rain. Multiplayer sends each player's current surface with their movement updates so nearby listeners hear the same material.
 
 Traffic cars take separate glass, tire, body and engine damage. One moving car slowed from 9.57 m/s to a stop and pulled 1.04 m toward a punctured front tire. Re-entering the personal car preserved a parked tire hit. Traffic uses simplified forces and impact marks. Special vehicles use separate damage rules.
 

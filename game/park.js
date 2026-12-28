@@ -3,12 +3,13 @@ const parkCircuit=new T.CatmullRomCurve3([
  [-248,-3150],[-156,-3355],[0,-3410],[245,-3402],[264,-3160],[224,-2900],[252,-2680],[210,-2410],[85,-2220],[-147,-2230],[-260,-2480],[-232,-2780]
 ].map(([x,z])=>new T.Vector3(x,0,z)),true);
 const parkTrack=parkCircuit.getSpacedPoints(560);
-function buildPark({M,trees,collider}){
+function buildPark({M,trees,collider,groundPaths}){
  const rng=seeded(9422),sand=0xd6bd94,leaf=0x416e37,cream=0xffedce;
  function path(points,width,color,y=.27,dashes=false){
   for(let i=1;i<points.length;i++){
    const a=points[i-1],b=points[i],dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz);
    if(!L)continue;
+   groundPaths?.push({a,dx,dz,length:L,width:width/2,surface:dashes?'pavement':'gravel'});
    const pt=(p,w,h,e)=>[p.x+(dz*w+dx*e)/L,y+h,p.z+(-dx*w+dz*e)/L];
    function band(l,r,h,end=.12){
     M.quad(pt(a,l,h,-.12),pt(a,r,h,-.12),pt(b,r,h,end),pt(b,l,h,end),color,-1,1,1,[0,1,0]);

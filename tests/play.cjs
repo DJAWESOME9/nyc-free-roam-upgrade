@@ -5,7 +5,7 @@ const server=http.createServer((req,res)=>{
  let file=req.url.split('?')[0].slice(1)||'index.html';
  if(!/^[\w.-]+$/.test(file)||!fs.existsSync(file)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',({'js':'text/javascript','css':'text/css','html':'text/html','wav':'audio/wav'})[file.split('.').pop()]||'application/octet-stream');
- if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
+ if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {roadblock,footPatrol,interceptTarget,drive,scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
  if(file==='living.js'&&process.env.HEIST_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {wheel,findCar','return {enter,heists,wheel,findCar'));
  if(file==='game.js')return res.end(fs.readFileSync(file,'utf8').replace('lastFrame=performance.now();requestAnimationFrame(frame);','lastFrame=performance.now();').replace(' render(0);$(\'startup\')',' if(FAST)renderer.render=()=>{};window.test={atmosphere,missiles,shootDown,aircraft,restart,hurt,get axes(){return [stickX,stickY]},setTime,scene,camera,doors,fx,display,renderer,life,sight,p,world,city,models,pursuit,mode,render,ui,sound,keys,get parked(){return parkedCar},get transfer(){return transfer},get t(){return t}}; render(0);$(\'startup\')').replace('if(FAST)',process.env.SYSTEMS?'if(true)':'if(false)'));
  res.end(fs.readFileSync(file));
@@ -161,6 +161,7 @@ server.listen(0,'127.0.0.1',async()=>{
  if(process.env.PARK_TEST){await require("./parking.cjs")(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.AIR_TEST){await require('./air.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.PICKUP_TEST){await require("./pickup.cjs")(page,assert);assert.deepEqual(errors,[]);return}
+ if(process.env.VISIBILITY_TEST){await require('./visibility.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.FLOW_TEST){await require('./flow.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.STEER_TEST){await require('./steer.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.DRIVE_TEST){await require("./drive.cjs")(page,assert);assert.deepEqual(errors,[]);return}

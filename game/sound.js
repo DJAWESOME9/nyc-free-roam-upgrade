@@ -1,11 +1,29 @@
 'use strict';
 // Web Audio effects and two local ambience loops start on user input.
-function soundEngine() {
+function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   let ctx,master,bus,noise,wind,engine,exhaust,rotor,bladeRate,turbine,wash,
     skid,gravel,overrun,echoSend,on=false,audible=false;
   let lastTime=-1,oldSpeed=0,oldMode=-1,load=0,decel=0,gear=0,lastShift=-1;
   let lastHit=-1,lastBlast=-5,stepPhase=0,idleTimer=0;
+  let roomEcho,stepEcho,quietEcho,activeEcho=null;
+  const roomEchoes={};
+  const surfaces={
+    pavement:{step:[350,114,.194,.129,1120,382,.057],tire:[179,8.4,.104,.861]},
+    grass:{step:[225,86,.13,.155,670,258,.035],tire:[105,5.8,.064,.55]},
+    gravel:{step:[410,138,.148,.16,1840,580,.115],tire:[325,14.8,.16,1.12]},
+    puddle:{step:[285,92,.155,.162,2250,690,.136],tire:[610,21.6,.175,.63]}
+  };
+  const surfaceAt=point=>surfaces[point.surface??soundSurface?.(point)]??surfaces.pavement;
   const limit=x=>Math.min(1,Math.max(0,x)),rnd=(a,b)=>a+Math.random()*(b-a);
+  function doppler(source,listener,velocity=source){
+    if(!source||!listener)return 1;
+    const x=source.x-listener.x,y=source.y-listener.y,z=source.z-listener.z;
+    const distance=Math.max(2,Math.hypot(x,y,z));
+    const radial=v=>(x*(v.vx||0)+y*(v.vy||0)+z*(v.vz||0))/distance;
+    // Use a lower effective speed of sound so the shift is audible at city driving speeds.
+    const soundSpeed=180;
+    return Math.max(.77,Math.min(1.29,(soundSpeed+radial(listener))/Math.max(soundSpeed/2,soundSpeed+radial(velocity))));
+  }
   const shiftPoints=[12.8,21.5,31.7,44.1,58.4,81.3];
   // Pitch ratio, gear spacing, exhaust mix and intake brightness by garage slot.
   const motors=[
@@ -21,10 +39,10 @@ function soundEngine() {
   function filter(type,f,q) {
     const node=ctx.createBiquadFilter();node.type=type;node.frequency.value=f;node.Q.value=q;return node;
   }
-  function motor(harmonics,hz,hicut) {
+  function motor(harmonics,hz,hicut,output=bus) {
     const osc=ctx.createOscillator(),spectrum=new Float32Array([0,...harmonics]);
     osc.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(spectrum.length),spectrum));
-    const cut=filter('lowpass',hicut,.25),level=gain(0,bus);
+    const cut=filter('lowpass',hicut,.25),level=gain(0,output);
     osc.frequency.value=hz;osc.connect(cut);cut.connect(level);osc.start();
     return {osc,cut,level};
   }
@@ -32,18 +50,142 @@ function soundEngine() {
     const source=ctx.createBufferSource(),cut=filter(type,f,q),level=gain(0,target||bus);
     source.buffer=noise;source.loop=true;source.connect(cut);cut.connect(level);
     source.start(0,Math.random()*noise.duration);
-    return {cut,level};
+    return {source,cut,level};
   }
   let exterior,siren,streets,pan,rain,horn,voice=null;
   const dialogue={},starts={officer:[.65,1.26,.4,1.3,1.15,1.15,1.25,.29],civilian:[1.3,.52,1.15,1.45,1.04,.56,1.51,.5]};
-  function line(role,i,distance=0){
+  const playerGroups={cashier:0,pedestrian:8,cash:16,escape:24},playerTakes={},lastPlayerTake={};
+  const remoteVoices=new Map(),spatialTails=new Map();
+  const worldEngines=new Map(),worldSteps=new Map();
+  // Player cues start on three-second boundaries. Allow a short tail before a reply.
+  const playerLengths=[
+    1.7,2.1,2.5,2.5,1.45,2.4,1.5,1.8,
+    1.55,1.1,1.7,1.65,1.25,1.75,1.3,1.25,
+    1.3,.98,2.13,1.4,1.27,.92,1.2,1.58,
+    1.03,1.35,2.11,1.31,1.81,2.41,1.84,2.19
+  ];
+  function playVoice(role,offset,duration,distance,after,origin,listener){
     if(!audible||!dialogue[role]||voice)return false;
-    const source=ctx.createBufferSource(),level=gain(.88/(1+distance*.024),bus);
+    const output=origin?spatialTail(origin,listener,duration,.23):bus;
+    const source=ctx.createBufferSource(),level=gain(.88/(1+distance*.024),output);
+    if(!origin)level.connect(quietEcho);
     source.buffer=dialogue[role];source.connect(level);voice=source;
-    source.onended=()=>{source.disconnect();level.disconnect();if(voice===source)voice=null};
-    const start=starts[role][i];
-    source.start(0,3*i+start,2.9-start);
+    source.onended=()=>{
+      source.disconnect();level.disconnect();
+      if(voice===source){voice=null;after?.()}
+    };
+    source.start(0,offset,duration);
     return true;
+  }
+  function line(role,i,distance=0,origin,listener){
+    const start=starts[role][i];
+    return playVoice(role,3*i+start,2.9-start,distance,undefined,origin,listener);
+  }
+  function playerLine(group,after){
+    const share=cityAudio?.connected;
+    if(!audible&&!share)return false;
+    const takes=playerTakes[group]??=[];
+    if(!takes.length)for(let i=0;i<8;i++)takes.push(playerGroups[group]+i);
+    let index=Math.floor(Math.random()*takes.length);
+    if(takes[index]===lastPlayerTake[group])index=(index+1)%takes.length;
+    const take=takes[index];
+    const played=playVoice('player',take*3,playerLengths[take],0,after);
+    if(!played&&!share)return false;
+    takes.splice(index,1);
+    lastPlayerTake[group]=take;
+    if(share)cityAudio.speak(take);
+    return played;
+  }
+  function distanceGain(origin,listener,outdoors,indoors,position=origin){
+    if(!listener||(origin.room??null)!==listener.room)return 0;
+    const range=origin.room?indoors:outdoors;
+    if(!range)return 0;
+    const distance=Math.hypot(position.x-listener.x,position.y-listener.y,position.z-listener.z);
+    return Math.max(0,1-distance/range)**2;
+  }
+  function stereoPosition(origin,listener){
+    if(!listener||!Number.isFinite(listener.rightX)||!Number.isFinite(listener.rightZ))return 0;
+    const x=origin.x-listener.x,z=origin.z-listener.z;
+    return .94*(x*listener.rightX+z*listener.rightZ)/Math.max(1,Math.hypot(x,z));
+  }
+  function selectEcho(space){
+    if(space===activeEcho)return;
+    activeEcho=space;
+    for(const [name,{input,wet}] of Object.entries(roomEchoes)){
+      input.gain.setTargetAtTime(name===space?1:0,ctx.currentTime,.06);
+      wet.gain.setTargetAtTime(name===space?1:0,ctx.currentTime,.13);
+    }
+  }
+  function reflectionLevel(origin,listener,weight){
+    return activeEcho&&listener&&(origin.room??null)===listener.room&&soundSpace?.(origin)===activeEcho?weight:0;
+  }
+  function spatialOutput(origin,listener,weight=.18,reflect=false){
+    const stereo=ctx.createStereoPanner();
+    const blocked=!!soundBlocked?.(origin,listener);
+    const cutoff=filter('lowpass',blocked?820:20000,.38),level=gain(blocked?.43:1,bus);
+    const send=gain(reflectionLevel(origin,listener,weight),roomEcho);
+    stereo.pan.value=stereoPosition(origin,listener);
+    stereo.connect(cutoff);cutoff.connect(level);
+    level.connect(send);
+    if(reflect)level.connect(echoSend);
+    return {stereo,cutoff,level,send,weight,nextCheck:ctx.currentTime+.12};
+  }
+  function updateSpatialOutput(output,origin,listener,time){
+    output.stereo.pan.setTargetAtTime(stereoPosition(origin,listener),time,.055);
+    // The mix follows movement each frame, but geometry probes run at a lower rate.
+    if(time<output.nextCheck)return;
+    output.nextCheck=time+.12;
+    const blocked=!!soundBlocked?.(origin,listener);
+    output.cutoff.frequency.setTargetAtTime(blocked?820:20000,time,.085);
+    output.level.gain.setTargetAtTime(blocked?.43:1,time,.085);
+    output.send.gain.setTargetAtTime(reflectionLevel(origin,listener,output.weight),time,.08);
+  }
+  function disconnectSpatialOutput({stereo,cutoff,level,send}){
+    stereo.disconnect();cutoff.disconnect();level.disconnect();send.disconnect();
+  }
+  function spatialTail(origin,listener,length,weight,reflect=false){
+    const output=spatialOutput(origin,listener,weight,reflect);
+    spatialTails.set(output,{origin:{x:origin.x,y:origin.y,z:origin.z,room:origin.room},until:ctx.currentTime+length+.04});
+    return output.stereo;
+  }
+  function clearSpatialTails(){
+    for(const output of spatialTails.keys())disconnectSpatialOutput(output);
+    spatialTails.clear();
+  }
+  function clearRemoteVoices(){
+    for(const {source} of remoteVoices.values())source.stop();
+    remoteVoices.clear();
+  }
+  function remoteLine(origin,listener){
+    if(!origin){clearRemoteVoices();return false}
+    if(!audible||!dialogue.player||remoteVoices.has(origin.speaker)||remoteVoices.size>=4||
+       !Number.isInteger(origin.take)||!playerLengths[origin.take])return false;
+    const volume=.66*distanceGain(origin,listener,55,18);
+    if(!(volume>0))return false;
+    const output=spatialOutput(origin,listener,.23);
+    const source=ctx.createBufferSource(),level=gain(volume,output.stereo);
+    source.buffer=dialogue.player;source.connect(level);
+    remoteVoices.set(origin.speaker,{source,level,origin,output});
+    source.onended=()=>{
+      source.disconnect();level.disconnect();disconnectSpatialOutput(output);
+      if(remoteVoices.get(origin.speaker)?.source===source)remoteVoices.delete(origin.speaker);
+    };
+    source.start(0,origin.take*3,playerLengths[origin.take]);
+    return true;
+  }
+  function updateSpatialVoices(listener){
+    if(!ctx)return;
+    selectEcho(audible?(soundSpace?.(listener)??null):null);
+    const time=ctx.currentTime;
+    for(const [output,{origin,until}] of spatialTails){
+      if(time>=until){disconnectSpatialOutput(output);spatialTails.delete(output)}
+      else updateSpatialOutput(output,origin,listener,time);
+    }
+    for(const {origin,level,output} of remoteVoices.values()){
+      const position=origin.room?origin:cityAudio?.voiceSource(origin.speaker)??origin;
+      level.gain.setTargetAtTime(.66*distanceGain(origin,listener,55,18,position),time,.06);
+      updateSpatialOutput(output,position,listener,time);
+    }
   }
   function ambient(file,output){
     const source=new window.Audio(file);
@@ -51,6 +193,21 @@ function soundEngine() {
     const level=gain(0,output);
     ctx.createMediaElementSource(source).connect(level);
     return {source,level};
+  }
+  function buildRoomEcho(taps,cutoff,feedback){
+    const input=gain(0),wet=gain(0,bus);
+    const damp=filter('lowpass',cutoff,.5);
+    roomEcho.connect(input);input.connect(damp);
+    for(const [i,[seconds,strength,side]] of taps.entries()){
+      const delay=ctx.createDelay(.5),stereo=ctx.createStereoPanner();
+      delay.delayTime.value=seconds;stereo.pan.value=side;
+      damp.connect(delay);delay.connect(stereo);stereo.connect(gain(strength,wet));
+      if(i===taps.length-1){
+        const tail=filter('lowpass',cutoff*.55,.5);
+        delay.connect(tail);tail.connect(gain(feedback,delay));
+      }
+    }
+    return {input,wet};
   }
   function start() {
     const Audio=window.AudioContext||window.webkitAudioContext;
@@ -62,16 +219,23 @@ function soundEngine() {
     limiter.attack.value=.003;limiter.release.value=.162;
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
-    for(const name of Object.keys(starts))fetch(name+'.wav').then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
+    for(const name of [...Object.keys(starts),'player','horn']){
+      fetch(name+'.wav'+(name==='player'?'?v=2':'')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
+    }
     exterior=filter('lowpass',18000,.65);exterior.connect(bus);
     pan=ctx.createStereoPanner();pan.connect(exterior);
     siren=ambient('siren.wav',pan);streets=ambient('city.wav',exterior);
+    siren.source.preservesPitch=false;
     rain=ambient('rain.wav',exterior);
     horn=ambient('horn.wav',bus);horn.source.loop=false;horn.level.gain.value=.64;
     // A single short, damped delay adds street reflections to impacts.
     echoSend=ctx.createDelay(.25);echoSend.delayTime.value=.113;
     const dark=filter('lowpass',1240,.22),echoReturn=gain(.129,bus);
     echoSend.connect(dark);dark.connect(echoReturn);
+    roomEcho=gain(1);stepEcho=gain(.76,roomEcho);quietEcho=gain(.19,roomEcho);
+    roomEchoes.tunnel=buildRoomEcho([[.087,.42,-.25],[.176,.24,.27],[.31,.16,-.13]],2650,.38);
+    roomEchoes.hall=buildRoomEcho([[.047,.29,.27],[.088,.23,-.25],[.151,.15,.19],[.229,.12,-.16]],3850,.33);
+    horn.level.connect(quietEcho);
     noise=ctx.createBuffer(1,Math.floor(ctx.sampleRate*3.18),ctx.sampleRate);
     const wave=noise.getChannelData(0);let previous=0;
     for(let i=0;i<wave.length;i++){
@@ -84,6 +248,7 @@ function soundEngine() {
     skid=texture('bandpass',920,4.73);
     engine=motor([.69,.91,-.316,.34,-.152,.202,.089,-.095,.094,.022,.057],43,530);
     exhaust=motor([.98,.15,.328,-.19,.079],84,540);
+    engine.level.connect(quietEcho);exhaust.level.connect(quietEcho);
     rotor=motor([.82,.237,.577,-.18,.214,-.117,.062,.045],42,371);
     turbine=motor([.51,.835,.158,.07],147,621);
     // The blade pulse modulates *before* the helicopter volume, so it cannot
@@ -105,7 +270,7 @@ function soundEngine() {
     const t=ctx.currentTime;
     master.gain.cancelScheduledValues(t);
     master.gain.setTargetAtTime(audible?.573:0,t,audible?.044:.019);
-    if(!audible){voice?.stop();voice=null;horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
+    if(!audible){selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
   }
   function toggle(p) {
     if(!ctx)try{if(!start())return false}catch(_){ctx=null;return false}
@@ -120,19 +285,22 @@ function soundEngine() {
     return on;
   }
   // Voices have finite envelopes and are disconnected when their source ends.
-  function accent(type,hz,endHz,level,length,delay=0,attack=.005,q=.52,reflect=true) {
+  function accent(type,hz,endHz,level,length,delay=0,attack=.005,q=.52,reflect=true,output=bus,foot=false) {
     if(!audible||level<.0001)return;
     const when=ctx.currentTime+.002+delay,end=when+length;
     const tonal=type==='sine'||type==='triangle';
     const node=tonal?ctx.createOscillator():ctx.createBufferSource();
-    const env=gain(0,bus);let tone;
+    const env=gain(0,output);let tone;
     if(tonal){
       node.type=type;tone=node.frequency;node.connect(env);
     }else{
       node.buffer=noise;node.loop=true;
       const cut=filter(type,hz,q);tone=cut.frequency;node.connect(cut);cut.connect(env);
     }
-    if(reflect)env.connect(echoSend);
+    if(output===bus){
+      if(reflect){env.connect(echoSend);env.connect(roomEcho)}
+      if(foot)env.connect(stepEcho);
+    }
     tone.setValueAtTime(hz,when);
     tone.exponentialRampToValueAtTime(endHz,when+length*.767);
     env.gain.setValueAtTime(0,when);env.gain.linearRampToValueAtTime(level,when+attack);
@@ -145,14 +313,101 @@ function soundEngine() {
   function hit(strength=0) {
     if(!audible||ctx.currentTime-lastHit<.074||ctx.currentTime-lastBlast<.25)return;
     lastHit=ctx.currentTime;
-    const s=limit(strength),v=.132+.868*Math.sqrt(s);
-    accent('sine',rnd(119,146),rnd(45,61),.202*v,.197+.237*s);
-    accent('lowpass',710+378*s,116,.636*v,.224+.307*s,.002,.003);
-    accent('bandpass',rnd(1062,1539),521,.21*v,.096+.129*s,.005,.003,1.032);
+    impactSound(strength,1);
+  }
+  function gunshot(origin,listener,strength=.65,delay=0){
+    const volume=distanceGain(origin,listener,125,28);
+    if(audible&&volume>.001)impactSound(strength,volume,delay,spatialTail(origin,listener,.75+delay,.95,true));
+  }
+  function impactSound(strength,volume,delay=0,output=bus){
+    const s=limit(strength),v=(.132+.868*Math.sqrt(s))*volume;
+    accent('sine',rnd(119,146),rnd(45,61),.202*v,.197+.237*s,delay,.005,.52,true,output);
+    accent('lowpass',710+378*s,116,.636*v,.224+.307*s,delay+.002,.003,.52,true,output);
+    accent('bandpass',rnd(1062,1539),521,.21*v,.096+.129*s,delay+.005,.003,1.032,true,output);
     if(s>.273){
-      accent('triangle',rnd(184,322),89,.053*v,.154+.114*s,rnd(.023,.051));
-      accent('bandpass',rnd(1789,2283),671,.135*v,.134+.17*s,.056,.003,1.95);
-      accent('lowpass',441,87,.269*v,.272+.36*s,.071,.011);
+      accent('triangle',rnd(184,322),89,.053*v,.154+.114*s,delay+rnd(.023,.051),.005,.52,true,output);
+      accent('bandpass',rnd(1789,2283),671,.135*v,.134+.17*s,delay+.056,.003,1.95,true,output);
+      accent('lowpass',441,87,.269*v,.272+.36*s,delay+.071,.011,.52,true,output);
+    }
+  }
+  function footstep(volume,output=bus,surface=surfaces.pavement){
+    const [thud,tail,weight,length,texture,textureTail,detail]=surface.step;
+    accent('lowpass',thud*rnd(.84,1.16),tail,weight*volume,length,0,.006,.431,false,output,true);
+    accent('bandpass',texture*rnd(.82,1.18),textureTail,detail*volume,length*.68,.015,.004,1.123,false,output,true);
+    if(surface===surfaces.gravel||surface===surfaces.puddle){
+      accent('bandpass',texture*1.38,textureTail,detail*.34*volume,.095,.046,.004,.86,false,output,true);
+    }
+  }
+  function stopCar({engine,tires,output},fade=0){
+    for(const {source,cut,level} of [{source:engine.osc,cut:engine.cut,level:engine.level},tires]){
+      level.gain.setTargetAtTime(0,ctx.currentTime,.025);
+      source.onended=()=>{source.disconnect();cut.disconnect();level.disconnect()};
+      source.stop(ctx.currentTime+fade);
+    }
+    tires.source.addEventListener('ended',()=>disconnectSpatialOutput(output),{once:true});
+  }
+  function clearWorldSounds(){
+    for(const car of worldEngines.values())stopCar(car);
+    worldEngines.clear();worldSteps.clear();
+  }
+  function updateWorldSounds(listener,dt,feet,traffic,officers=[]){
+    if(!audible)return;
+    if(!listener){clearWorldSounds();return}
+    if(dt<=0)return;
+    const walkers=[],cars=[];
+    function addWalker(id,point,speed,position=point){
+      const volume=distanceGain(point,listener,24,18,position);
+      if(volume>0&&speed>.436)walkers.push({id,volume,speed,position,point});
+    }
+    function addCar(id,point,speed,profile,position=point){
+      const volume=distanceGain(point,listener,65,0,position);
+      if(volume>0)cars.push({id,volume,speed,profile,position,point,shift:doppler(position,listener,point)});
+    }
+    if(!listener.room){
+      for(const target of feet)addWalker(target.ped,target,target.speed);
+      for(const target of officers)addWalker(target.ped,target,target.speed);
+      for(const car of traffic){
+        if(car.vx==null||car.parked||car.hp===0||car.car?.hp===0)continue;
+        addCar(car.car??car,car,Math.hypot(car.vx,car.vz),motors[0]);
+      }
+    }
+    for(const peer of cityAudio?.soundPeers??[]){
+      const position=peer.room?peer:cityAudio.voiceSource(peer.id)??peer;
+      if(peer.mode===0&&peer.grounded)addWalker(peer.id,peer,Math.abs(peer.speed),position);
+      if(peer.mode===1&&peer.running&&!peer.room)addCar(peer.id,peer,Math.abs(peer.speed),fleet[peer.workRig]??motors[peer.carStyle]??motors[0],position);
+    }
+    const steps=new Map();
+    walkers.sort((a,b)=>b.volume-a.volume);
+    for(const {id,volume,speed,position,point} of walkers.slice(0,8)){
+      let phase=(worldSteps.get(id)??Math.random())+dt*Math.min(3.73,.864+speed*.541);
+      if(phase>=1){phase%=1;footstep(.67*volume,spatialTail(position,listener,.19,.76),surfaceAt(point))}
+      steps.set(id,phase);
+    }
+    worldSteps.clear();
+    for(const [id,phase] of steps)worldSteps.set(id,phase);
+    cars.sort((a,b)=>b.volume-a.volume);
+    const active=new Set();
+    for(const {id,volume,speed,profile,position,point,shift} of cars.slice(0,6)){
+      active.add(id);
+      let car=worldEngines.get(id);
+      if(!car){
+        const output=spatialOutput(position,listener);
+        car={output,engine:motor([.69,.72,.32,.21,.1],44,430,output.stereo),tires:texture('bandpass',290,.45,output.stereo)};
+        worldEngines.set(id,car);
+      }
+      const {engine,tires,output}=car;
+      updateSpatialOutput(output,position,listener,ctx.currentTime);
+      const [pitch,spacing,,brightness]=profile,rev=limit(speed/(25*spacing)),electric=profile===motors[8];
+      engine.osc.frequency.setTargetAtTime((electric?92+speed*8.8:(41+rev*75)*pitch)*shift,ctx.currentTime,.085);
+      engine.cut.frequency.setTargetAtTime((250+rev*720)*brightness,ctx.currentTime,.12);
+      engine.level.gain.setTargetAtTime(volume*(electric?.045*limit(speed/4):.066+.049*rev),ctx.currentTime,.09);
+      const [roll,rate,level,resonance]=surfaceAt(point).tire;
+      tires.cut.frequency.setTargetAtTime(roll+speed*rate,ctx.currentTime,.12);
+      tires.cut.Q.setTargetAtTime(resonance,ctx.currentTime,.12);
+      tires.level.gain.setTargetAtTime(volume*level*.58*limit(speed/15),ctx.currentTime,.09);
+    }
+    for(const [id,car] of worldEngines){
+      if(!active.has(id)){stopCar(car,.1);worldEngines.delete(id)}
     }
   }
   function blast(water=false) {
@@ -192,6 +447,9 @@ function soundEngine() {
     // Muffle outdoor sources together. Footsteps and dialogue stay clear.
     target(exterior.frequency,indoor?950:p.mode===1?4300:18000,.18);
     const emergency=(p.wanted||p.emsSiren)&&distance<200;
+    const sirenPitch=emergency?doppler(p.sirenSource,cityAudio?.ride??p):1;
+    const rate=siren.source.playbackRate;
+    siren.source.playbackRate=swapped?sirenPitch:rate+(sirenPitch-rate)*(1-Math.exp(-dt*15));
     target(siren.level.gain,emergency?(indoor?.18:p.mode===1?.65:.78)/(1+(distance/48)**2):0,.085);
     target(pan.pan,Math.max(-1,Math.min(1,p.sirenPan||0)),.1);
     const wet=p.weather==='Rain';
@@ -225,8 +483,11 @@ function soundEngine() {
     target(exhaust.cut.frequency,(393+rev*477)*brightness,.075);
     const grounded=movingCar&&p.grounded!==false;
     const skidAmount=grounded?limit(Math.max(p.slip||0,p.braking?limit((spd-5)/17)*.936:0))*limit((spd-1.2)/5.5):0;
-    level(gravel,grounded?(.104+.162*skidAmount)*limit(spd/15):0,.081);
-    target(gravel.cut.frequency,179+spd*8.419,.116);
+    const surface=indoor?surfaces.pavement:surfaceAt(p);
+    const [roll,rollRate,rollLevel,rollQ]=surface.tire;
+    level(gravel,grounded?(rollLevel+.162*skidAmount)*limit(spd/15):0,.081);
+    target(gravel.cut.frequency,roll+spd*rollRate,.116);
+    target(gravel.cut.Q,rollQ,.116);
     level(overrun,movingCar&&!electric?(.021+.251*decel)*limit(spd/8.2):0,.094);
     target(overrun.cut.frequency,167+rev*441,.106);
     level(skid,.369*Math.pow(skidAmount,1.24),skidAmount>.215?.029:.067);
@@ -246,8 +507,7 @@ function soundEngine() {
       stepPhase+=dt*Math.min(3.73,.864+spd*.541);
       if(stepPhase>=1){
         stepPhase-=1;
-        accent('lowpass',rnd(279,406),114,.194,.129,0,.006,.431,false);
-        accent('bandpass',rnd(912,1374),382,.057,.084,.015,.004,1.123,false);
+        footstep(1,bus,surface);
       }
     }else stepPhase=0;
     lastMotor=motor;oldMode=p.mode;oldSpeed=spd;lastTime=time;
@@ -257,5 +517,15 @@ function soundEngine() {
     horn.source.currentTime=0;
     horn.source.play().catch(()=>{});
   }
-  return {volume,update,toggle,hit,blast,honk,line};
+  function remoteHorn(origin,listener){
+    if(!audible||!dialogue.horn)return;
+    const volume=distanceGain(origin,listener,65,0);
+    if(!(volume>0))return;
+    const output=spatialTail(origin,listener,dialogue.horn.duration,.25);
+    const source=ctx.createBufferSource(),level=gain(.64*volume,output);
+    source.buffer=dialogue.horn;source.connect(level);
+    source.onended=()=>{source.disconnect();level.disconnect()};
+    source.start();
+  }
+  return {volume,update,toggle,hit,gunshot,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

@@ -282,3 +282,78 @@ test('PvP drops the heist bag and one nearby player can cash it after a chase', 
     await reader.cancel();
   }
 });
+
+test('player sounds use proximity and interior boundaries', async t => {
+  const { base, post } = await start(t);
+  const speaker = await post('join', { map: 'manhattan' });
+  const join = () => post('join', { map: 'manhattan', code: speaker.code });
+  const [near, far, inside, elsewhere] = await Promise.all([
+    join(), join(), join(), post('join', { map: 'manhattan' })
+  ]);
+  const readers = await Promise.all([speaker, near, far, inside, elsewhere].map(async player => {
+    const events = await fetch(base + '/multiplayer/events?ticket=' + player.ticket, {
+      signal: AbortSignal.timeout(5000)
+    });
+    return { reader: events.body.pipeThrough(new TextDecoderStream()).getReader(), buffer: '' };
+  }));
+  t.after(() => Promise.allSettled(readers.map(({ reader }) => reader.cancel())));
+  async function audioBeforeSnapshot(stream) {
+    const sounds = [];
+    for (;;) {
+      const end = stream.buffer.indexOf('\n\n');
+      if (end < 0) {
+        const { value, done } = await stream.reader.read();
+        assert(!done);
+        stream.buffer += value;
+        continue;
+      }
+      const frame = stream.buffer.slice(0, end);
+      stream.buffer = stream.buffer.slice(end + 2);
+      if (frame.startsWith('event: ')) {
+        const [event, payload] = frame.slice(7).split('\ndata: ');
+        sounds.push({ event, ...JSON.parse(payload) });
+      }
+      if (frame.startsWith('data: ')) return { sounds, snapshot: JSON.parse(frame.slice(6)) };
+    }
+  }
+  const outdoor = { x: 0, y: 0, z: 0, yaw: 0, mode: 0 };
+  const indoor = { ...outdoor, indoors: true, voiceRoom: { room: '10,20,0', x: 2, z: 3 } };
+  await Promise.all([
+    post('pose', outdoor, speaker), post('pose', { ...outdoor, x: 12 }, near),
+    post('pose', { ...outdoor, y: 90 }, far), post('pose', indoor, inside), post('pose', outdoor, elsewhere)
+  ]);
+  const published = await post('pose', { ...outdoor, voice: 9, shots: 2 }, speaker);
+  assert.equal(published.status, 200);
+  await post('pose', { ...outdoor, voice: 10 }, speaker);
+  await post('pose', { ...outdoor, voice: 32 }, near);
+  await post('pose', { ...outdoor, mode: 1, horn: true, audioSpeed: 19, vx: -19, engineRunning: true, surface: 'puddle' }, speaker);
+  const { snapshot } = await audioBeforeSnapshot(readers[3]);
+  assert(!snapshot.audioPeers.some(peer=>peer.id===speaker.id));
+  const outdoorSounds = [];
+  for (;;) {
+    const motion = await audioBeforeSnapshot(readers[1]);
+    outdoorSounds.push(...motion.sounds);
+    const engine=motion.snapshot.audioPeers.find(peer=>peer.id===speaker.id&&peer.running&&peer.speed===19);
+    if(engine){assert.equal(engine.vx,-19);assert.equal(engine.surface,'puddle');break}
+  }
+  await post('pose', indoor, near);
+  await post('pose', { ...indoor, voice: 1, audioSpeed: 2, grounded: true }, inside);
+
+  const heard = await Promise.all(readers.map(async (stream,index) => {
+    const sounds = index===1?[...outdoorSounds]:[];
+    for (let i = 0; i < 4; i++) {
+      const frame = await audioBeforeSnapshot(stream);
+      sounds.push(...frame.sounds);
+      if(index===1&&i===3)assert(frame.snapshot.audioPeers.some(peer=>peer.id===inside.id&&peer.grounded&&peer.speed===2));
+    }
+    return sounds;
+  }));
+  assert.deepEqual(heard, [
+    [], [
+      { event: 'voice', speaker: speaker.id, take: 9, x: 0, y: 0, z: 0, room: null },
+      { event: 'shot', speaker: speaker.id, count: 2, x: 0, y: 0, z: 0, room: null },
+      { event: 'horn', speaker: speaker.id, x: 0, y: 0, z: 0, room: null },
+      { event: 'voice', speaker: inside.id, take: 1, x: 2, y: 0, z: 3, room: '10,20,0' }
+    ], [{ event: 'shot', speaker: speaker.id, count: 2, x: 0, y: 0, z: 0, room: null }], [], []
+  ]);
+});
