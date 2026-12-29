@@ -95,8 +95,10 @@ function realCity(scene,renderer,atmos){
  }
  for(const [x,z,w] of buildings)chunk(x,z).push({x,z,w});
  const walks=[];
+ dressParks({parks,buildings,streets,closest,trees,add:(x,z,deco)=>chunk(x,z).push({deco})});
  for(const batch of chunks.values()){
   for(const r of batch){
+   if(r.deco){r.deco(M);continue}
    if(r.len){
     const w=r.width/2;
     if(!r.path)strip(r,-w-2.5,w+2.5,-.026,0xb9b3a6,-1,r.len+1);
