@@ -65,3 +65,6 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Surrender button moved below the star meter.
 
 - Phone and its apps no longer pause (building, shop, ticket menus unchanged). Handset look bottom-right; WASD/Shift still move while it is up; P closes it and pauses.
+
+- Sound is on by default (starts at first key/click; mute is stored in nyc.sound).
+- Ramp heights: highway lookup penalizes pieces reached past their end, which removed staircase bumps on every ramp. West Side Highway reaches deck height at z=-3272 to meet the GWB ramp.

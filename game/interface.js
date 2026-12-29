@@ -413,7 +413,21 @@ function makeInterface(city,p,actions){
  for(const btn of document.querySelectorAll('[data-mode]'))btn.onclick=()=>{actions.mode(+btn.dataset.mode);$('game').focus({preventScroll:true})};
  $('timeBtn').onclick=()=>show('time');
  $('placesBtn').onclick=$('miniBtn').onclick=()=>show('map');$('pauseBtn').onclick=()=>show('pause');$('controlsBtn').onclick=()=>show('controls');$('exitBtn').onclick=()=>show('');
- $('audioBtn').onclick=()=>{let on=actions.sound();$('audioBtn').querySelector('use').setAttribute('href',on?'#sound':'#mute');$('audioBtn').setAttribute('aria-label','Turn sound '+(on?'off':'on'));$('game').focus({preventScroll:true})};
+ // Sound starts on. Browsers only allow audio after a key or click, so it
+// begins with the first one. Muting is remembered.
+ let soundOn=false,muted=false;try{muted=localStorage.getItem('nyc.sound')==='off'}catch{}
+ const soundIcon=()=>{$('audioBtn').querySelector('use').setAttribute('href',muted?'#mute':'#sound');$('audioBtn').setAttribute('aria-label','Turn sound '+(muted?'on':'off'))};
+ const firstSound=e=>{
+  if(muted||e.target?.closest?.('#audioBtn'))return;
+  if(!soundOn)soundOn=actions.sound();else actions.wake();
+ };
+ for(const type of ['keydown','pointerdown','pointerup','click'])addEventListener(type,firstSound,true);
+ $('audioBtn').onclick=()=>{
+  if(soundOn||muted){soundOn=actions.sound();muted=!soundOn}else muted=true;
+  try{localStorage.setItem('nyc.sound',muted?'off':'on')}catch{}
+  soundIcon();$('game').focus({preventScroll:true});
+ };
+ soundIcon();
  $('shade').onclick=e=>{if(e.target===$('shade')&&screen!=='tutorial')show('')};
  return {update,show,tutorialKeyboard,practiceMotion,get practicing(){return practice>=0&&practice<3},firstPlay(){if(!tutorialSeen)show('tutorial')},toggle(type){show(screen==type?'':type)}}
 }

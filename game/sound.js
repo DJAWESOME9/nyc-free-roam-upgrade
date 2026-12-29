@@ -286,6 +286,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     }
     return on;
   }
+  function wake(){if(on&&ctx&&ctx.state!=='running')ctx.resume().catch(()=>{})}
   // Voices have finite envelopes and are disconnected when their source ends.
   function accent(type,hz,endHz,level,length,delay=0,attack=.005,q=.52,reflect=true,output=bus,foot=false) {
     if(!audible||level<.0001)return;
@@ -529,5 +530,5 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     source.onended=()=>{source.disconnect();level.disconnect()};
     source.start();
   }
-  return {volume,update,toggle,hit,gunshot,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  return {volume,update,toggle,wake,hit,gunshot,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }
