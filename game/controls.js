@@ -74,42 +74,54 @@ const controls=(()=>{
 })();
 
 const sight=(()=>{
- // Peak angles in degrees, weapon travel and recovery rate.
- const profiles=[null,null,[.58,.045,.85,10],[1.12,.09,1.25,8.7],[.25,.035,.48,13],
-  [.44,.04,.74,11],[1.45,.11,1.45,8.4],[1.32,.04,1.34,8.2],null,[.42,.05,.7,11.5],
-  [.34,.04,.62,12],[.49,.065,.8,10.5],[.12,.01,.35,14],[.18,.012,.42,13]];
+ // Camera rise and lateral kick in degrees, weapon travel, recovery and rise speed.
+ const profiles=[null,null,[.66,.07,.85,10,4.5],[1.32,.17,1.35,8.5,5],[.27,.09,.4,15,5.5],
+  [.53,.065,.71,12,4.7],[1.66,.13,1.64,8,5.3],[1.43,.045,1.31,8.8,4.9],null,[.48,.16,.74,11,4.6],
+  [.38,.055,.56,13,5.2],[.58,.12,.92,10,4.2],[.12,.01,.35,14,4],[.18,.012,.42,13,4]];
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const rad=Math.PI/180;
- // Two decays with equal starting values give a continuous rise and a
- // non-oscillating return. Separate shots add without restarting recovery.
- const normalizer=1/(Math.pow(.25,1/3)-Math.pow(.25,4/3));
- let up=0,rise=0,side=0,sway=0,last=-1,hand=1,rate=10;
+ const impulses=[];
+ let last=-1,alternate=1;
  function ray(camera,out=new T.Vector3()){
   return camera.getWorldDirection(out);
  }
- function kick(i){
+ function pulse(slow,ratio){
+  return slow-slow**ratio;
+ }
+ const peaks=profiles.map(p=>{
+  if(!p)return 0;
+  const ratio=p[4];
+  return 1/pulse(ratio**(-1/(ratio-1)),ratio);
+ });
+ function kick(i,hand=0){
   const profile=profiles[i];
   if(!profile)return;
-  rate=profile[3];
-  const gain=normalizer*rad*(reduced.matches?.25:1);
-  const dy=profile[0]*gain,dx=profile[1]*gain*hand;
-  up+=dy;rise+=dy;side+=dx;sway+=dx;hand=-hand;
+  const [rise,side,,rate,ratio]=profile,gain=peaks[i]*rad;
+  const direction=hand||(i===4||i===11?alternate:i===3||i===7?-1:1);
+  alternate=-alternate;
+  impulses.push({age:0,rise:rise*gain,side:side*gain*direction,rate,ratio});
  }
  function travel(i,age){
-  if(!profiles[i]||age<0||age>.32)return 0;
-  const f=Math.exp(-age*19);
-  return profiles[i][2]*normalizer*(f-f**4);
+  const p=profiles[i];
+  if(!p||age<0||age>.42)return 0;
+  return p[2]*peaks[i]*pulse(Math.exp(-age*(p[3]+8)),p[4])*(reduced.matches?.25:1);
  }
  function update(dt,mode,camera){
-  if(last!==mode){up=rise=side=sway=0;last=mode;hand=1}
-  if(!up)return;
-  const slow=Math.exp(-dt*rate),fast=slow**4;
-  up*=slow;side*=slow;rise*=fast;sway*=fast;
-  if(up<1e-6){up=rise=side=sway=0;return}
-  // The base camera is rebuilt every frame. Never write recoil to mouse input.
-  const scale=Math.min(1,Math.tan(camera.fov*rad/2)/.58);
-  camera.rotateY((side-sway)*scale);
-  camera.rotateX(Math.min(.042,up-rise)*scale);
+  if(last!==mode){impulses.length=0;last=mode;alternate=1}
+  let rise=0,side=0,remaining=0;
+  for(const impulse of impulses){
+   impulse.age+=dt;
+   const slow=Math.exp(-impulse.age*impulse.rate);
+   if(slow<.0001)continue;
+   const gain=pulse(slow,impulse.ratio);
+   rise+=impulse.rise*gain;side+=impulse.side*gain;
+   impulses[remaining++]=impulse;
+  }
+  impulses.length=remaining;
+  // Keep the sight and camera on the same ray without changing mouse input.
+  const scale=Math.min(1,Math.tan(camera.fov*rad/2)/.58)*(reduced.matches?.25:1);
+  camera.rotateY(Math.max(-.015,Math.min(.015,side))*scale);
+  camera.rotateX(Math.min(.042,rise)*scale);
  }
  return {ray,kick,update,travel};
 })();

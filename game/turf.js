@@ -90,7 +90,7 @@ function turfSystem(api){
     else if(clock>=m.fireAt){
      m.fireAt=clock+(m.boss?.8:1.7)+Math.random()*1.1;m.shot=clock;api.gunshot(v);
      const hit=Math.random()<Math.max(.15,.7-d*.017)*(p.mode===1?.5:1);
-     if(hit)api.hurt(m.boss?7:5);
+     if(hit)api.hurt(m.boss?7:5,v);
      const from=new T.Vector3(v.x,v.y+1.35,v.z),to=new T.Vector3(p.x+(hit?0:(Math.random()-.5)*4),p.y+1,p.z+(hit?0:(Math.random()-.5)*4));
      m.tracer.position.lerpVectors(from,to,.5);m.tracer.scale.z=from.distanceTo(to);m.tracer.lookAt(to);
     }

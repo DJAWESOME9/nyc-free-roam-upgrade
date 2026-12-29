@@ -207,7 +207,19 @@ function makeInterface(city,p,actions){
   $('timeBtn').setAttribute('aria-label','Time of day, '+time);
   $('dayGlyph').textContent=minutes>=19*60||minutes<6*60?'☾':'☀';
   const condition=$('condition');condition.hidden=p.mode!==1;
-  if(p.mode===1){const state=p.flatTires?'Flat tires':p.disabled?'Disabled':p.damage>.03?'Damaged':p.workName||garageCars[p.carStyle||0].name;$('conditionText').textContent=state;$('conditionHint').textContent=(p.damage||p.flatTires)?(p.lifeMode?(p.disabled?'Tow / service':'Repair shop'):p.windowAim?controls.name('KeyZ')+' then '+controls.name('KeyR')+' to repair':controls.name('KeyR')+' to repair'):controls.name('Digit1')+' to exit';$('conditionBar').style.width=Math.max(3,(1-(p.damage||0))*100)+'%';condition.classList.toggle('broken',!!p.disabled)}
+  if(p.mode===1){
+   const damage=p.crashDamage;
+   let state=p.workName||garageCars[p.carStyle||0].name;
+   if(p.disabled)state='Disabled';
+   else if(p.flatTires)state='Flat tires';
+   else if(damage?.engine>.28)state='Engine damage';
+   else if(damage&&Math.abs(damage.fl-damage.fr)>.24)state='Steering damage';
+   else if(p.damage>.03)state='Damaged';
+   $('conditionText').textContent=state;
+   $('conditionHint').textContent=(p.damage||p.flatTires)?(p.lifeMode?(p.disabled?'Tow / service':'Repair shop'):p.windowAim?controls.name('KeyZ')+' then '+controls.name('KeyR')+' to repair':controls.name('KeyR')+' to repair'):controls.name('Digit1')+' to exit';
+   $('conditionBar').style.width=Math.max(3,(1-(p.damage||0))*100)+'%';
+   condition.classList.toggle('broken',!!p.disabled);
+  }
  }
  const row=(desc,...ks)=>'<div class="row">'+desc+'<span>'+ks.map(k=>'<kbd>'+k+'</kbd>').join('')+'</span></div>';
  const panel=$('panel'),content=$('content');let screen='';

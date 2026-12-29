@@ -26,7 +26,7 @@ module.exports=async(page,assert)=>{
   const look={outfit:0,hair:0,watch:false};
   const recognition=(stars,change,d=25)=>{
    r.reset();Object.assign(p,{mode:0,appearance:{...look,...change}});
-   r.dispatch({points:stars===5?500:stars===4?250:10,spot:{x:p.x,z:p.z,y:p.y,yaw:0,vx:0,vz:0,mode:0,look}});
+   r.dispatch({points:stars===5?750:stars===4?375:10,spot:{x:p.x,z:p.z,y:p.y,yaw:0,vx:0,vz:0,mode:0,look}});
    for(const c of r.units)c.model.visible=false;
    car.model.position.set(p.x,p.y,p.z+d);car.model.rotation.y=0;car.model.visible=true;
    let frames=0;
@@ -53,6 +53,9 @@ module.exports=async(page,assert)=>{
   const spot={...r.lastSeen};
   r.reset();
   r.dispatch({points:40,spot});
+  if(p.wanted!==1)throw Error('Two stars arrived before 60 crime points');
+  r.dispatch({points:20,spot});
+  if(p.wanted!==2)throw Error('Two stars did not arrive at 60 crime points');
   const cruisers=r.units.slice(0,2);
   for(const c of cruisers){
    Object.assign(c,{x:spot.x,y:spot.y,z:spot.z,yaw:spot.yaw,speed:0});

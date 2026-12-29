@@ -6,7 +6,8 @@ const server=http.createServer((req,res)=>{
  if(!/^[\w.-]+$/.test(file)||!fs.existsSync(file)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',({'js':'text/javascript','css':'text/css','html':'text/html','wav':'audio/wav'})[file.split('.').pop()]||'application/octet-stream');
  if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.ARREST_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {roadblock,footPatrol,exitCruiser,restrain,interceptTarget,drive,scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
- if(file==='living.js'&&(process.env.HEIST_TEST||process.env.ARMS_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,drawVenue,wheel'));
+ if(file==='living.js'&&(process.env.HEIST_TEST||process.env.ARMS_TEST||process.env.ACTIVITY_SAVE_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,clockIn,workplaces,drawVenue,wheel'));
+ if(file==='living.js'&&process.env.BALLISTICS_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {parkedHit,worldRoundImpact,drawVenue,wheel'));
  if(file==='game.js')return res.end(fs.readFileSync(file,'utf8').replace('lastFrame=performance.now();requestAnimationFrame(frame);','lastFrame=performance.now();').replace(' render(0);$(\'startup\')',' if(FAST)renderer.render=()=>{};window.test={jack,seatFooting,get driver(){return runner?.o},atmosphere,missiles,shootDown,aircraft,restart,hurt,get axes(){return [stickX,stickY]},setTime,scene,camera,doors,fx,display,renderer,life,sight,p,world,city,models,pursuit,mode,render,ui,sound,keys,get parked(){return parkedCar},get transfer(){return transfer},get t(){return t}}; render(0);$(\'startup\')').replace('if(FAST)',process.env.SYSTEMS?'if(true)':'if(false)'));
  res.end(fs.readFileSync(file));
 });
@@ -29,6 +30,53 @@ server.listen(0,'127.0.0.1',async()=>{
  console.log(await page.evaluate(()=>[document.querySelector('#startupText').textContent,window.test?.p.mode]));
 
  if(!await page.evaluate(()=>!!window.test))throw Error('Game failed to boot');
+ if(process.env.ACTIVITY_SAVE_TEST){
+  await require('./activity-save.cjs')(page,assert);
+  assert.deepEqual(errors,[]);return;
+ }
+ if(process.env.POSITION_TEST){
+  const pose=()=>page.evaluate(()=>{
+   const {x,y,z,yaw,mode}=test.p;
+   return {x,y,z,yaw,mode};
+  });
+  for(const mode of [1,0]){
+   await page.evaluate(mode=>{
+    const {p,restart}=test;
+    Object.assign(p,{x:p.x+8,z:p.z-12,yaw:1.2,view:1.2,mode});
+    restart();
+   },mode);
+   const before=await pose();
+   await page.reload();
+   await page.waitForFunction(()=>window.test&&document.querySelector('#startup').hidden);
+   assert.deepEqual(await pose(),before);
+  }
+  await page.evaluate(()=>{
+   const {doors,world,render,keys}=test;
+   const hotel=doors.find(a=>a.name===(realNY?'Fifth Avenue Hotel':'The Mercer Hotel'));
+   const {name,x,z}=hotel;
+   world.restoreIndoorPosition({name,x,z,floor:2});
+   world.look(.37,.19);
+   keys.add('KeyW');
+   render(.09);
+   keys.delete('KeyW');
+  });
+  const indoor=()=>page.evaluate(()=>test.world.indoorPosition());
+  const before=await indoor();
+  assert.equal(before.floor,2);
+  await page.reload();
+  await page.waitForFunction(()=>window.test&&document.querySelector('#startup').hidden);
+  assert.deepEqual(await indoor(),before);
+  await page.evaluate(()=>test.world.key('Escape'));
+  assert.equal(await indoor(),null);
+  const outside=await pose();
+  await page.reload();
+  await page.waitForFunction(()=>window.test&&document.querySelector('#startup').hidden);
+  assert.equal(await indoor(),null);
+  assert.deepEqual(await pose(),outside);
+  assert.deepEqual(errors,[]);
+  console.log('Driving, walking and upper-floor positions restored after reload');
+  return;
+ }
  if(process.env.TUTORIAL_TEST){
   const title=page.locator('#panelTitle');
   const next=page.locator('#tutorialNext');
@@ -155,6 +203,98 @@ server.listen(0,'127.0.0.1',async()=>{
   });console.log(state);assert(state.done);assert.deepEqual(errors,[]);return
  }
  if(process.env.STREET_TEST){await require("./street.cjs")(page,assert);assert.deepEqual(errors,[]);return}
+ if(process.env.CRASH_TEST){
+  const read=()=>page.evaluate(()=>{
+   const {p,models}=test;
+   const damage=models[1].userData.dentsLog;
+   let dents=0,glass=0;
+   models[1].traverse(mesh=>{
+    const a=mesh.geometry?.attributes;
+    if(!a?.crush)return;
+    if(mesh.material.customProgramCacheKey()==='fractured-glass'){
+     for(const value of a.crush.array)glass=Math.max(glass,value);
+    }else for(let i=0;i<a.position.array.length;i++){
+     dents=Math.max(dents,Math.abs(a.position.array[i]-a.restPoint.array[i]));
+    }
+   });
+   return {condition:p.crashDamage,damage,dents,glass};
+  });
+  await page.evaluate(()=>{
+   const {p,world,models,render}=test;
+   world.setPlayMode(true);
+   p.damage=.57;p.crashDamage={engine:.5,fl:0,fr:.43,rl:0,rr:0};
+   models[1].userData.damageHit(.99,-1.42,.57,.84);
+   render(.03);
+   const preview=new THREE.WebGLRenderer(),scene=new THREE.Scene();
+   const camera=new THREE.PerspectiveCamera(40,1,.1,30),car=models[1].clone();
+   car.position.set(0,0,0);car.rotation.set(0,0,0);car.visible=true;
+   camera.position.set(4,2.6,-5);camera.lookAt(0,.8,0);
+   scene.add(car,new THREE.HemisphereLight(0xffffff,0x909090,2));
+   preview.setSize(256,256);preview.render(scene,camera);preview.dispose();
+  });
+  const damaged=await read();
+  assert(damaged.dents>.15&&damaged.glass>.75);
+  const settleSeat=()=>page.evaluate(()=>{
+   const {renderer,render}=test,draw=renderer.render;
+   renderer.render=()=>{};
+   try{for(let i=0;i<35;i++)render(.03)}
+   finally{renderer.render=draw}
+  });
+  await key('1');await settleSeat();
+  assert(await page.evaluate(()=>test.parked?.crashDamage?.engine===.5));
+  await key('e');await settleSeat();
+  assert.deepEqual(await read(),damaged);
+  await page.reload();await page.waitForFunction(()=>window.test);
+  assert.deepEqual(await read(),damaged);
+  await page.evaluate(()=>{
+   const {p,world,models,render}=test;
+   world.setPlayMode(false);
+   p.damage=.57;p.crashDamage={engine:.5,fl:0,fr:.43,rl:0,rr:0};
+   models[1].userData.damageHit(.99,-1.42,.57,.84);
+   world.repair();render(.03);
+  });
+  assert.deepEqual(await read(),{condition:null,damage:[],dents:0,glass:0});
+  assert.deepEqual(errors,[]);console.log('Crash geometry, glass, parking, save and repair passed');return;
+ }
+ if(process.env.BALLISTICS_TEST){
+  await key('1');await page.evaluate(()=>{for(let i=0;i<38;i++)test.render(.03)});
+  const hits=await page.evaluate(()=>{
+   const {world,parked:a,models,fx,scene,t}=test;
+   const c=Math.cos(a.yaw),s=Math.sin(a.yaw);
+   const direction=new THREE.Vector3(-c,0,-s);
+   const hit=(x,y,z,power=24)=>world.parkedHit(
+    new THREE.Vector3(a.x+c*x-s*z,a.y+y,a.z+s*x+c*z),t,power,direction
+   );
+   hit(1.04,.6,0,0);
+   if(a.damage)throw Error('Aim probe applied damage');
+   const body=hit(1.04,.6,0),marks=models[1].getObjectByName('Body bullet marks').children.length;
+   const afterBody=a.damage;
+   const tire=hit(1.04,.34,-1.43),afterTire=a.damage;
+   const glass=hit(.8,1.09,0),afterGlass=a.damage;
+   const engine=hit(1.02,.58,-1.86),afterEngine=a.damage;
+   const normal=new THREE.Vector3(0,1,0),point=new THREE.Vector3(a.x,a.y,a.z);
+   world.worldRoundImpact({
+    start:point.clone().addScaledVector(normal,1),dir:normal.clone().negate(),speed:300,travel:1.06
+   },.94,'road');
+   const street=scene.getObjectByName('Street bullet impacts');
+   if(street.children.length!==1||Math.abs(street.children[0].position.y-a.y-.012)>.015)throw Error('Road mark is off the surface');
+   const preview=new THREE.WebGLRenderer(),closeup=new THREE.Scene();
+   const camera=new THREE.PerspectiveCamera(48,1,.02,6),mark=street.children[0].clone();
+   mark.position.set(0,0,0);camera.position.set(.4,1,.7);camera.lookAt(0,0,0);
+   closeup.add(mark);preview.setSize(128,128);preview.render(closeup,camera);preview.dispose();
+   for(let i=0;i<130;i++)fx.bulletImpact(point,direction,'stone',normal);
+   return {body,marks,tire,glass,engine,afterBody,afterTire,afterGlass,afterEngine,
+    engineLoad:a.crashDamage.engine,tireMask:a.tireMask,streetMarks:scene.getObjectByName('Street bullet impacts').children.length};
+  });
+  assert.deepEqual([hits.body,hits.tire,hits.glass,hits.engine],['metal','rubber','glass','metal']);
+  assert.equal(hits.marks,1);assert.equal(hits.tireMask,2);assert.equal(hits.streetMarks,112);
+  assert(hits.afterEngine-hits.afterGlass>hits.afterBody&&hits.afterTire-hits.afterBody<hits.afterBody);
+  await key('e');await page.evaluate(()=>{for(let i=0;i<38;i++)test.render(.03)});
+  assert.deepEqual(await page.evaluate(()=>[test.p.mode,test.p.crashDamage.engine,test.p.tireMask]),[1,hits.engineLoad,2]);
+  await page.evaluate(()=>test.world.repair());
+  assert.equal(await page.evaluate(()=>test.models[1].getObjectByName('Body bullet marks').children.length),0);
+  assert.deepEqual(errors,[]);console.log('Body marks, tire punctures, glass, engine damage and bounded street marks passed');return;
+ }
  if(process.env.SHOTS_TEST){await require("./shots.cjs")(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.ARMS_TEST){await require('./arms.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.ARREST_TEST){await require('./arrest.cjs')(page,assert);assert.deepEqual(errors,[]);return}
@@ -167,6 +307,9 @@ server.listen(0,'127.0.0.1',async()=>{
  if(process.env.FLOW_TEST){await require('./flow.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.STEER_TEST){await require('./steer.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.DRIVE_TEST){await require("./drive.cjs")(page,assert);assert.deepEqual(errors,[]);return}
+ if(process.env.SFX_TEST){
+  await require('./audio.cjs').effects(page,assert);assert.deepEqual(errors,[]);return;
+ }
  if(process.env.AUDIO_TEST){
   await require('./audio.cjs')(page,assert);assert.deepEqual(errors,[]);return;
  }
@@ -295,16 +438,23 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.mouse.down();await tick(.6);await page.mouse.up();assert.deepEqual(await check(),init);
   await page.evaluate(()=>test.world.open('Gear'));await page.locator('[data-gear="2"]').click();await key('Escape');await tick(.55);
   await page.mouse.move(400,250);await page.mouse.move(480,250);await tick(.55);
+  const armed=await check();
   await page.mouse.down();await tick(.04,process.env.SYSTEMS?null:'window');await tick(.51);await page.mouse.up();
   const shot=await check();console.log(shot);assert(shot.visible&&shot.cross&&!shot.heat);assert.equal(shot.ammo,10);
   await key('1');await tick(1.15);const foot=await check();assert.equal(foot.mode,0);assert(!foot.visible);assert.equal(foot.ammo,10);
   await key('e');await tick(1.25);assert.equal((await check()).ammo,10);
   await page.evaluate(()=>test.p.damage=.33);
-  await key('r');await tick(1.4);const reloaded=await check();assert.equal(reloaded.ammo,12);assert.equal(reloaded.reserve,init.reserve-2);assert.equal(reloaded.damage,.33);
+  await key('r');await tick(1.4);const reloaded=await check();assert.equal(reloaded.ammo,12);assert.equal(reloaded.reserve,armed.reserve-2);assert.equal(reloaded.damage,.33);
   await key('z');await tick(.45);await page.mouse.click(480,250);await tick(.3);
   const unarmed=await check();assert(!unarmed.visible&&!unarmed.cross);assert.equal(unarmed.ammo,12);
   await key('r');await tick(.1);assert.equal((await check()).damage,0);
-  await key('z');await tick(.55);await key('t');await tick(.8);assert.equal((await check()).gear,3);
+  await page.evaluate(()=>test.world.open('Gear'));
+  await page.locator('[data-gear="3"]').click();
+  await key('Escape');await tick(.8);assert.equal((await check()).gear,3);
+  await key('t');await tick(.8);assert.equal((await check()).gear,2);
+  await key('z');await tick(.55);assert.equal((await check()).gear,0);
+  await key('t');await tick(.8);assert.equal((await check()).gear,2);
+  await key('t');await tick(.8);assert.equal((await check()).gear,3);
   for(const id of [1,8]){
    await page.evaluate(()=>test.world.open('Gear'));await page.locator('[data-gear="'+id+'"]').click();await key('Escape');await tick(.85);
    const before=await page.evaluate(()=>test.world.data.mag[8]);

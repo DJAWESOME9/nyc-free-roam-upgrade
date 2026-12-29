@@ -322,7 +322,7 @@ test('player sounds use proximity and interior boundaries', async t => {
     post('pose', outdoor, speaker), post('pose', { ...outdoor, x: 12 }, near),
     post('pose', { ...outdoor, y: 90 }, far), post('pose', indoor, inside), post('pose', outdoor, elsewhere)
   ]);
-  const published = await post('pose', { ...outdoor, voice: 9, shots: 2 }, speaker);
+  const published = await post('pose', { ...outdoor, voice: 9, shots: 2, shotWeapons: [6, 4] }, speaker);
   assert.equal(published.status, 200);
   await post('pose', { ...outdoor, voice: 10 }, speaker);
   await post('pose', { ...outdoor, voice: 32 }, near);
@@ -337,7 +337,7 @@ test('player sounds use proximity and interior boundaries', async t => {
     if(engine){assert.equal(engine.vx,-19);assert.equal(engine.surface,'puddle');break}
   }
   await post('pose', indoor, near);
-  await post('pose', { ...indoor, voice: 1, audioSpeed: 2, grounded: true }, inside);
+  await post('pose', { ...indoor, voice: 1, shots: 1, shotWeapons: [8], audioSpeed: 2, grounded: true }, inside);
 
   const heard = await Promise.all(readers.map(async (stream,index) => {
     const sounds = index===1?[...outdoorSounds]:[];
@@ -351,9 +351,10 @@ test('player sounds use proximity and interior boundaries', async t => {
   assert.deepEqual(heard, [
     [], [
       { event: 'voice', speaker: speaker.id, take: 9, x: 0, y: 0, z: 0, room: null },
-      { event: 'shot', speaker: speaker.id, count: 2, x: 0, y: 0, z: 0, room: null },
+      { event: 'shot', speaker: speaker.id, count: 2, weapons: [6, 4], x: 0, y: 0, z: 0, room: null },
       { event: 'horn', speaker: speaker.id, x: 0, y: 0, z: 0, room: null },
-      { event: 'voice', speaker: inside.id, take: 1, x: 2, y: 0, z: 3, room: '10,20,0' }
-    ], [{ event: 'shot', speaker: speaker.id, count: 2, x: 0, y: 0, z: 0, room: null }], [], []
+      { event: 'voice', speaker: inside.id, take: 1, x: 2, y: 0, z: 3, room: '10,20,0' },
+      { event: 'shot', speaker: inside.id, count: 1, x: 2, y: 0, z: 3, room: '10,20,0' }
+    ], [{ event: 'shot', speaker: speaker.id, count: 2, weapons: [6, 4], x: 0, y: 0, z: 0, room: null }], [], []
   ]);
 });

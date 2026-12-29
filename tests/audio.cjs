@@ -1,5 +1,6 @@
 module.exports=async function(page,assert){
  const key=k=>page.keyboard.press(k);
+ await page.evaluate(()=>$('audioBtn').click());
  await key('y');
  assert.equal(await page.evaluate(()=>clips.length),0);
  await page.evaluate(()=>{test.p.weather='Rain'});
@@ -12,7 +13,8 @@ module.exports=async function(page,assert){
   const connect=AudioNode.prototype.connect;
   AudioNode.prototype.connect=function(to,...args){this.nextNode=to;return connect.call(this,to,...args)};
  });
- await key('m');
+ await page.evaluate(()=>$('audioBtn').click());
+ await key('x');
  const groups=['cashier','pedestrian','cash','escape'];
  const takes=await page.evaluate(async groups=>{
   const offsets=[];
@@ -319,7 +321,7 @@ module.exports=async function(page,assert){
  assert(profiles[8][1]<.0002&&profiles[8][0]>200);
  assert(profiles[4][1]>profiles[5][1]*2);
  assert(profiles[9][0]>profiles[10][0]*1.8);
- await key('m');await key('y');await silent();
+ await page.evaluate(()=>$('audioBtn').click());await key('y');await silent();
  await page.evaluate(()=>{
   const map={};
   for(const code of ['KeyW','KeyY'])map[code]=controls.resolve(code);
@@ -334,6 +336,7 @@ module.exports=async function(page,assert){
  await page.reload();await page.waitForFunction(()=>window.test);
  assert.deepEqual(await page.evaluate(()=>[controls.resolve('KeyY'),controls.resolve('KeyI')]),['KeyW','KeyY']);
  console.log('Horn playback, rain gain, pause, mute and old custom bindings passed');
+ await module.exports.effects(page,assert);
  const tails=await page.evaluate(async()=>{
   const sampleRate=24000;
   async function tail(space,event){
@@ -375,4 +378,46 @@ module.exports=async function(page,assert){
   assert(tunnel>Math.max(dry*4,.00001),event+' tunnel echo');
  }
  console.log('Rendered footsteps and gunshots left audible tails in halls and tunnels');
+};
+
+module.exports.effects=async(page,assert)=>{
+ const rendered=await page.evaluate(async()=>{
+  const rate=24000;
+  async function sample(kind,id){
+   const offline=new OfflineAudioContext(1,rate,rate),Audio=window.Audio,Context=window.AudioContext;
+   const random=Math.random;let seed=7819;
+   offline.createMediaElementSource=()=>offline.createGain();
+   window.AudioContext=function(){return offline};
+   window.Audio=class {play(){return Promise.resolve()} pause(){}};
+   try{
+    Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+    const engine=soundEngine();
+    if(!engine.toggle({mode:1,disabled:true,paused:false,grounded:true,speed:0}))throw Error('Offline mixer unavailable');
+    const point={x:0,y:0,z:0,room:null};
+    if(kind==='shot')engine.gunshot(point,point,.65,0,id);
+    else if(kind==='impact')engine.bulletImpact(point,point,id,30);
+    else engine.crashImpact(id);
+   }finally{window.Audio=Audio;window.AudioContext=Context;Math.random=random}
+   const pcm=(await offline.startRendering()).getChannelData(0);
+   const rms=(from,to)=>{
+    const span=pcm.subarray(from*rate,to*rate);
+    return Math.sqrt(span.reduce((sum,v)=>sum+v*v,0)/span.length);
+   };
+   return {early:rms(0,.095),tail:rms(.13,.36),low:rms(.22,.47)};
+  }
+  const guns=await Promise.all([2,3,4,5,6,7,9,10,11].map(id=>sample('shot',id)));
+  const [metal,glass,stone,rubber,slow,medium,fast]=await Promise.all([
+   ...['metal','glass','stone','rubber'].map(id=>sample('impact',id)),
+   ...[4,19,46].map(id=>sample('crash',id))
+  ]);
+  return {guns,metal,glass,stone,rubber,slow,medium,fast};
+ });
+ const {guns,metal,glass,stone,rubber,slow,medium,fast}=rendered;
+ for(const effect of [...guns,metal,glass,stone,rubber,slow,medium,fast])assert(effect.early>.0001);
+ assert.equal(new Set(guns.map(gun=>[gun.early,gun.tail,gun.low].map(n=>n.toFixed(5)).join(','))).size,guns.length);
+ assert(guns[4].tail>guns[2].tail*2,'Shotgun has a heavier tail than the SMG');
+ assert(metal.tail>glass.tail,'The metal ring outlasts the glass shards');
+ assert(fast.early>medium.early&&medium.early>slow.early&&fast.low>medium.low&&medium.low>slow.low,
+  'Crash energy and tail rise with closing speed');
+ console.log('Rendered nine gun sounds, four impact surfaces and speed-scaled crash audio');
 };

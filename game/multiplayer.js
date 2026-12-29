@@ -4,7 +4,7 @@ const multiplayer = (() => {
  let session, stream, timer, posePending=false;
  let currentJob, pending=Promise.resolve();
  let scene, readPose, status, roster, jobs, join, leave, combatHandler, voiceHandler, shotHandler, pendingVoice;
- let audioPeers=[],shotTimes=[],hornUntil=0;
+ let audioPeers=[],shotSounds=[],hornUntil=0;
  let combatRevision=0, combatDead=false, respawnPending=false;
  let crew, sharedJob, ride, rideModel, receiptHandler, crewPanel, crewForm, crewLeave, crewInfo, board, crewHud;
  const acknowledged=new Set();
@@ -32,7 +32,7 @@ const multiplayer = (() => {
  function disconnect(message){
   const previous=session;
   session=null;currentJob=null;crew=sharedJob=ride=null;
-  pendingVoice=undefined;audioPeers=[];shotTimes=[];hornUntil=0;voiceHandler?.(null);
+  pendingVoice=undefined;audioPeers=[];shotSounds=[];hornUntil=0;voiceHandler?.(null);
   boardNoticeUntil=0;combatRevision=0;combatDead=false;respawnPending=false;
   updateCrew();
   updateBags([],null);
@@ -148,7 +148,7 @@ const multiplayer = (() => {
      if(combat.revision>combatRevision){
       combatRevision=combat.revision;
       combatDead=!combat.health;
-      if(combat.health<100)combatHandler(combat.health);
+      if(combat.health<100)combatHandler(combat.health,combat.fatalSource);
      }
      if(currentJob?.coop&&sharedJob?.id===currentJob.id)currentJob.observed=true;
      if(currentJob?.coop&&currentJob.observed&&sharedJob?.id!==currentJob.id&&!currentJob.settling)currentJob.lost=true;
@@ -172,8 +172,11 @@ const multiplayer = (() => {
        if(performance.now()<pendingVoice.until)pose.voice=pendingVoice.take;
        pendingVoice=undefined;
       }
-      pose.shots=shotTimes.filter(time=>performance.now()-time<350).length;
-      shotTimes=[];
+      const now=performance.now();
+      const weapons=shotSounds.filter(shot=>now-shot.time<350).map(shot=>shot.weapon);
+      pose.shots=weapons.length;
+      if(weapons.length)pose.shotWeapons=weapons;
+      shotSounds=[];
       if(hornUntil){pose.horn=performance.now()<hornUntil;hornUntil=0}
       await post('pose',pose,target);failures=0;
       if(session===target)tryCash(pose);
@@ -457,7 +460,11 @@ const multiplayer = (() => {
  }
  return {init,draw,reserve,phase,settle,boardCar,pickupNearby,hitPlayer,respawn,nearbyBag,pickupBag,abandonBag,claimSolo,
   speak(take){if(session)pendingVoice={take,until:performance.now()+500}},
-  fireSound(){if(session){if(shotTimes.length===2)shotTimes.shift();shotTimes.push(performance.now())}},
+  fireSound(weapon=2){
+   if(!session)return;
+   if(shotSounds.length===2)shotSounds.shift();
+   shotSounds.push({time:performance.now(),weapon});
+  },
   hornSound(){if(session)hornUntil=performance.now()+350},
   get soundPeers(){return audioPeers},
   voiceSource(id){return peers.get(id)?.model.position??(ride?.id===id?ride:null)},

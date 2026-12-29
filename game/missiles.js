@@ -1,5 +1,5 @@
 'use strict';
-function airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,currentAircraft){
+function airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,currentAircraft,playShot,playImpact){
  const reticle=$('missileAim'),fire=$('fireBtn'),up=new T.Vector3(0,1,0);
  const aim=new T.Vector3(),ray=new T.Vector3(),nose=new T.Vector3();
  const smokeMaterial=new T.MeshBasicMaterial({color:0xe6e8e7,transparent:true,opacity:.45,depthWrite:false});
@@ -131,7 +131,7 @@ function airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,cu
  }
  function machineGuns(t,dt,shot){
   if(shot){
-   nextRound=t+.13;pursuit.airWeaponFired(t);pursuit.trigger(1,false);sound.hit(.26);
+   nextRound=t+.13;pursuit.airWeaponFired(t);pursuit.trigger(1,false);playShot(p,.58,13);
    const orientation=new T.Euler(p.tilt,-p.yaw,p.roll,'YXZ');
    {
     sight.kick(13);
@@ -151,18 +151,27 @@ function airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,cu
   }
   for(const b of bullets){
    if(!b.visible)continue;
+   let part='';
+   const reportPart=value=>{part=value};
    for(let left=dt*740;left>0&&b.visible;left-=.8){
     const d=Math.min(.8,left);b.translateZ(-d);b.distance+=d;
     const v=b.position;
-    const hit=pursuit.missileHit(v,t,true,true,true)||life.missileHit(v,t,true,true);
+    life.lastHit='';
+    const hit=pursuit.missileHit(v,t,true,true,true,20,reportPart)||life.missileHit(v,t,true,true);
     if(hit==='damaged'){
-     b.visible=false;fx.spark(v.x,v.y,v.z,0,1,0,.55);sound.hit(.44);
+     b.visible=false;fx.spark(v.x,v.y,v.z,0,1,0,.55);
+     const surface=bulletSurface(part||life.lastHit);
+     if(surface)playImpact(v,surface,20);
     }else if(hit||city.flights?.missileHit(v,t,true)){
      if(!hit&&v.y>city.ground(v.x,v.z)+6)pursuit.trigger(5);
      b.visible=false;fx.blast(v.x,v.y,v.z);sound.blast();
-    }else if(repairs.panelHit(v,t,true)||v.y<=city.ground(v.x,v.z)||repairs.bullet(v,offset.copy(forward).applyQuaternion(b.quaternion),t)){
-     b.visible=false;fx.spark(v.x,v.y,v.z,0,1,0,.25);
-    }else if(b.distance>700)b.visible=false;
+    }else{
+     const panel=repairs.panelHit(v,t,true);
+     if(panel||v.y<=city.ground(v.x,v.z)||repairs.bullet(v,offset.copy(forward).applyQuaternion(b.quaternion),t)){
+      b.visible=false;fx.spark(v.x,v.y,v.z,0,1,0,.25);
+      playImpact(v,panel?'metal':'stone',20);
+     }else if(b.distance>700)b.visible=false;
+    }
    }
   }
  }

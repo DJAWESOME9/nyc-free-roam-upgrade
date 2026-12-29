@@ -482,12 +482,22 @@
     }
     const maskTex=damageAtlas();
     function panelFinish(material,isGlass){
-      material.customProgramCacheKey=()=>isGlass?'laminated-glass-2':'enamel-2';
+      material.customProgramCacheKey=()=>isGlass?'fractured-glass':'enamel-2';
       material.onBeforeCompile=shader=>{
         shader.uniforms.wreckMap={value:maskTex};
         shader.vertexShader='attribute vec3 restPoint; attribute float crush; varying vec3 vRestPoint; varying float vCrush;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRestPoint=restPoint;vCrush=crush;');
         shader.fragmentShader='uniform sampler2D wreckMap; varying vec3 vRestPoint; varying float vCrush;\n'+shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n'+(isGlass?
-          'vec2 glassUV=vec2(.5+vRestPoint.x*.55,(vRestPoint.z+1.09)*.358);float lineMask=texture2D(wreckMap,glassUV).b;float fracture=smoothstep(.07,.48,vCrush);float haze=smoothstep(.48,1.,vCrush);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.366,.399),haze*.55);diffuseColor.rgb+=vec3(.71,.81,.852)*min(1.,lineMask*2.9)*fracture;':
+          `vec2 glassUV=vec2(.5+vRestPoint.x*.55,(vRestPoint.z+1.09)*.358);
+            glassUV.x+=vRestPoint.y*.19*sign(vRestPoint.x);
+            float lineMask=texture2D(wreckMap,glassUV).b;
+            float fracture=smoothstep(.075,.44,vCrush);
+            float haze=smoothstep(.22,.86,vCrush);
+            float side=smoothstep(.64,.76,abs(vRestPoint.x));
+            float tempered=max(side,smoothstep(.48,.82,vRestPoint.z));
+            float edge=texture2D(wreckMap,glassUV*2.7+vec2(.21,.34)).b;
+            if(tempered*smoothstep(.48,.93,vCrush)>.64+edge*.24)discard;
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.477,.53),haze*.7);
+            diffuseColor.rgb+=vec3(.79,.89,.93)*min(1.,lineMask*3.6)*fracture;`:
           'vec2 abrasionUV=vec2(vRestPoint.x*.61+vRestPoint.z*.179+vRestPoint.y*.27,vRestPoint.z*.49-vRestPoint.y*.81);vec2 abrasion=texture2D(wreckMap,abrasionUV).rg;float loss=smoothstep(.025,.35,vCrush);float scrape=smoothstep(.03,.53,abrasion.r+abrasion.g*.71);diffuseColor.rgb*=1.-loss*(.13+.44*abrasion.g);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.054,.061,.066),loss*scrape);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.362,.378,.388),loss*smoothstep(.52,.94,abrasion.r));'
         ));
       };
@@ -530,10 +540,33 @@
       beam.visible=false;body.add(beam);headGlows.push(beam);
     }
     const dentsLog=car.userData.dentsLog=[];
-    function applyHit(x,z,strength){
+    const bulletMarks=group();bulletMarks.name='Body bullet marks';body.add(bulletMarks);
+    const panels=components.filter(part=>part.m===orange||part.m===glass).map(part=>part.mesh);
+    const bulletRay=new T.Raycaster(),markNormal=new T.Matrix3();
+    const bulletRim=new T.CircleGeometry(.046,9),bulletHole=new T.CircleGeometry(.027,8);
+    const rimFinish=mat(0x8b8880,14),holeFinish=mat(0x15191c,5);
+    function markBullet(x,z,bullet){
+      const [y,dx,dy,dz]=bullet;
+      body.updateWorldMatrix(true,true);
+      const dir=new T.Vector3(dx,dy,dz).transformDirection(body.matrixWorld);
+      const start=body.localToWorld(new T.Vector3(x,y,z)).addScaledVector(dir,-.72);
+      bulletRay.set(start,dir);bulletRay.far=1.6;
+      const hit=bulletRay.intersectObjects(panels,false)[0];
+      if(!hit||hit.object.material===glass)return;
+      const normal=hit.face.normal.clone().applyNormalMatrix(markNormal.getNormalMatrix(hit.object.matrixWorld));
+      const mark=group();
+      mark.position.copy(body.worldToLocal(hit.point.addScaledVector(normal,.008)));
+      normal.applyQuaternion(body.getWorldQuaternion(new T.Quaternion()).invert());
+      mark.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),normal);
+      add(mark,bulletRim,rimFinish);add(mark,bulletHole,holeFinish,0,0,.001);
+      if(bulletMarks.children.length>=32)bulletMarks.remove(bulletMarks.children[0]);
+      bulletMarks.add(mark);
+    }
+    function applyHit(x,z,strength,glassShock=strength*.68,bullet=null){
       if(!Number.isFinite(x+z+strength)||strength<=0)return;
       x=clamp(x,-1.04,1.04);z=clamp(z,-2.34,2.34);strength=clamp(strength,0,1);
-      if(dentsLog.length<48)dentsLog.push([x,z,strength]);
+      glassShock=Number.isFinite(glassShock)?clamp(glassShock,0,1):0;
+      if(dentsLog.length<48)dentsLog.push([x,z,strength,glassShock,bullet]);
       const weight=clamp((abs(z)/2.31-abs(x)) * 2.45+.74,0,1);
       const sx=x<0?-1:1,sz=z<0?-1:1,dx=sx*(1-weight),dz=sz*weight;
       const cx=mixNum(x,sx,.79*(1-weight)),cz=mixNum(z,sz*2.23,.67*weight);
@@ -551,21 +584,23 @@
         for(let i=0,q=0;i<P.count;i++,q+=3){
           const a=orig[q],b=orig[q+1],c=orig[q+2];
           const local=compress(a,c),upper=clamp((b-.75)*1.83,0,1);
-          const bend=local*strength*(1.115-upper*.55),edge=clamp((abs(c)-1.37)*1.15,0,1);
+          const bend=local**1.26*strength*(1.38-upper*.59),edge=clamp((abs(c)-1.37)*1.15,0,1);
           const wrinkle=sin(16*a+13*c+1.8*b)*.69+cos(26*c-9*a+4*b)*.31;
           const btm=clamp((.55-b)*3.7,0,1),lift=clamp((b-.47)*3,0,1);
-          dents[q]+=bend*(-dx*.405-dz*.099*a+.035*wrinkle);
+          dents[q]+=bend*(-dx*.54-dz*.099*a+.047*wrinkle);
           dents[q+1]+=bend*(.175*lift-.102*btm+wrinkle*(.064+.137*edge)+.067*sin(8*c+2*a));
-          dents[q+2]+=bend*(-dz*(.555+.205*edge)-dx*.059*c+.057*wrinkle);
-          load[i]=Math.min(1,load[i]+strength*(local*2.55+(m===glass?.27:.019)));
+          dents[q+2]+=bend*(-dz*(.65+.205*edge)-dx*.059*c+.069*wrinkle);
+          if(m===glass){
+            // Cabin glass responds to the impact transmitted from the nearest panel.
+            const paneZ=clamp(z,-1.14,1.22),paneX=x*(.82-.46*weight);
+            const shock=Math.exp(-(((a-paneX)/1.03)**2+((c-paneZ)/.86)**2));
+            load[i]=Math.min(1,load[i]+glassShock*(.045+1.44*shock));
+          }else load[i]=Math.min(1,load[i]+strength*(local*2.55+.019));
           const roof=clamp((b-.865)*2.26,0,1),severe=clamp((total-.32)/.68,0,1);
           out[q]=a+clamp(dents[q],-.464,.464)-twist*roof*.113+severe*roof*.026*sin(a*12+c*14);
           out[q+1]=Math.max(.061,b+clamp(dents[q+1],-.179,.373)-severe*roof*(.065+.054*cos(7*a+c*9))-.037*twist*a);
           out[q+2]=c+clamp(dents[q+2],-.77,.77)-severe*roof*.041*sin(7*c+a*9);
-          if(enamel){
-            const trauma=m===glass?Math.max(total*.874,local*strength*3.08):upper*severe*(.29+.11*wrinkle);
-            load[i]=Math.max(load[i],trauma);
-          }
+          if(m===orange)load[i]=Math.max(load[i],upper*severe*(.29+.11*wrinkle));
           if(lamp){
             const r=clamp(1-(load[i]-.183)*2.92,.035,1);
             g.attributes.color.setXYZ(i,r,r,r);
@@ -589,6 +624,7 @@
       plate.rotation.z=plateSkew;
       bonnet.visible=front>.184;
       bonnet.rotation.z=twist*.127;
+      if(bullet)markBullet(x,z,bullet);
     }
     function mixNum(a,b,f){return a+(b-a)*f;}
     for(const z of [-1.415,1.408])for(const s of [-1,1]){
@@ -619,8 +655,9 @@
     car.userData.finish=f=>Object.assign(orange,{metalness:f.metalness,roughness:f.roughness,clearcoat:f.clearcoat});
     // Swing an exterior door panel on the selected side of the cabin.
     const door=group();body.add(door);door.visible=false;
-    box(door,orange,0,.58,.63,.054,.58,1.26);
-    box(door,glass,0,1.035,.66,.034,.35,1.17);
+    const doorPaint=orange.clone();doorPaint.color=orange.color;
+    box(door,doorPaint,0,.58,.63,.054,.58,1.26);
+    box(door,glass.clone(),0,1.035,.66,.034,.35,1.17);
     box(door,silver,0,1.215,.66,.046,.03,1.17);
     box(door,black,0,.78,1.08,.075,.047,.19);
     car.userData.door=(s,angle)=>{
@@ -628,7 +665,7 @@
     };
     car.userData.damageHit=applyHit;
     car.userData.repair=()=>{
-      dentsLog.length=0;
+      dentsLog.length=0;bulletMarks.clear();
       for(const {g,P,N,orig,normals,load,dents,lamp,enamel} of components){
         P.array.set(orig);N.array.set(normals);load.fill(0);dents.fill(0);P.needsUpdate=N.needsUpdate=true;
         if(lamp){g.attributes.color.array.fill(1);g.attributes.color.needsUpdate=true;}
@@ -1249,6 +1286,60 @@
         }
       }
     };
+    const bodyBounds=new T.Box3(),fallAxis=new T.Vector3(),fallRotation=new T.Quaternion();
+    root.userData.collapse=(age,floor,yaw,travel,heading,clear)=>{
+      const {lerp,smoothstep}=T.MathUtils;
+      const dx=sin(heading),dz=-cos(heading),relative=heading-yaw;
+      const forward=cos(relative),lateral=sin(relative),side=lateral<-.08?-1:1;
+      const buckle=smoothstep(age,0,.20);
+      const tip=clamp((age-.06)/.53,0,1);
+      const impact=tip*tip;
+      const settle=smoothstep(age,.59,.91);
+      const rebound=.024*sin(PI*settle)*(1-settle);
+      const slide=.78*impact+.22*settle;
+      const x=root.position.x,z=root.position.z;
+      // Keep the slide continuous when a nearby wall stops the body.
+      let distance=0;
+      for(let step=.08;step<travel;step+=.08){
+        if(!clear(x+dx*step,z+dz*step))break;
+        distance=step;
+      }
+      const drift=Math.min(travel*slide,distance);
+      root.position.x+=dx*drift;
+      root.position.z+=dz*drift;
+      root.position.y=lerp(root.position.y,floor+.235,impact)-.09*buckle*(1-impact)+rebound;
+      fallAxis.set(dz,0,-dx);
+      fallRotation.setFromAxisAngle(fallAxis,1.57*impact+.14*buckle*(1-impact));
+      root.rotation.set(root.rotation.x*(1-buckle),-yaw,root.rotation.z*(1-buckle),'YXZ');
+      root.quaternion.premultiply(fallRotation);
+      hips.position.y-=.14*buckle*(1-impact);
+      chest.rotation.x=lerp(chest.rotation.x,-.18*forward,buckle*(1-impact));
+      chest.rotation.y=lerp(chest.rotation.y,.16*side,buckle);
+      head.rotation.x=lerp(head.rotation.x,.17+.10*Math.max(0,-forward),buckle);
+      head.rotation.y=lerp(head.rotation.y,.24*side,buckle);
+      strideFrame.rotation.y*=1-buckle;
+      contactShadow.visible=buckle<.4;
+      for(const {thigh,shin,foot,arm,elbow,s,shade} of pairs){
+        const lead=s===side;
+        thigh.rotation.x=lerp(thigh.rotation.x,lerp(lead?.67:.43,lead?.12:.04,impact),buckle);
+        thigh.rotation.z=lerp(thigh.rotation.z,s*.13,buckle);
+        shin.rotation.x=lerp(shin.rotation.x,lerp(lead?-1.2:-.87,lead?-.18:-.09,impact),buckle);
+        foot.rotation.set(lerp(foot.rotation.x,.19,buckle),0,0);
+        const reach=(lead?.48:.31)*forward;
+        const spread=.31+(lead?.34:.10)*Math.abs(lateral);
+        arm.rotation.set(lerp(arm.rotation.x,lerp(reach,lead?-.20:-.08,settle),buckle),
+          lerp(arm.rotation.y,0,buckle),lerp(arm.rotation.z,s*lerp(spread,lead?.66:.38,settle),buckle));
+        elbow.rotation.x=lerp(elbow.rotation.x,lerp(lead?.72:.46,lead?.28:.14,settle),buckle);
+        if(buckle>.4)shade.visible=false;
+      }
+      // The lowest limb changes as the knees buckle and the forearms hit.
+      // Keep the silhouette above the floor and settle it onto the point of contact.
+      hips.updateWorldMatrix(true,false);
+      bodyBounds.setFromObject(hips,true);
+      const clearance=bodyBounds.min.y-floor-.012;
+      const contact=smoothstep(tip,.73,1);
+      root.position.y-=clearance<0?clearance:Math.max(0,clearance-rebound)*contact;
+    };
     root.scale.setScalar(1.052);root.userData.update(0,0);return root;
   }
   const PATROL=3;
@@ -1611,6 +1702,56 @@
     }
     const pullingOver=new Set(),drivers=[];
     const driverModels=[];
+    function incidentBlocked(a,b,heightA=1.2,heightB=1.25){
+      const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+      for(let k=.65;k<d-.45;k+=1.4){
+        const f=k/d,x=a.x+dx*f,z=a.z+dz*f,y=mix(a.y+heightA,b.y+heightB,f);
+        if(city.obstacle(x,z,.08)>y||city.ground(x,z,y)>y+.08)return true;
+      }
+      return false;
+    }
+    update.incidentSignal=(source,target,range)=>{
+      const dy=abs(source.y-target.y),distance=Math.hypot(source.x-target.x,source.z-target.z,dy*1.8);
+      if(distance>=range||dy>18)return 0;
+      const reach=incidentBlocked(source,target)?range*.46:range;
+      return Math.max(0,1-distance/reach);
+    };
+    function alertDriver(car,at,source,time,strength,gunfire){
+      if(car.kind===PATROL||car.jacking||car.driverLeft||car.alert?.until>time+.3)return;
+      const c=cos(at.yaw),s=sin(at.yaw),dx=source.x-at.x,dz=source.z-at.z;
+      const ahead=dx*s-dz*c,across=dx*c+dz*s;
+      if(!gunfire&&(ahead< -5||abs(across)>14))return;
+      const stop=car.pullOver||strength>.61&&ahead> -1&&!gunfire;
+      const away=stop?1:across<0?1:-1;
+      const offset=away*(stop?2.1:.65+1.13*strength);
+      const x=at.x+c*offset+s*2,z=at.z+s*offset-c*2;
+      const clear=abs(city.ground(x,z,at.y)-at.y)<.65&&city.obstacle(x,z,1.08)<at.y+.32&&
+        !nearby.some(other=>other.car!==car&&Math.hypot(other.x-x,other.z-z)<2.4&&abs(other.y-at.y)<1.5);
+      car.alert={until:time+(stop?4.6:1.55+strength*.8),offset:clear?offset:0,
+        speed:stop?0:Math.max(3,abs(car.speed)*(gunfire?.67:.46)),strength};
+    }
+    update.reactIncident=(source,time,kind,strength)=>{
+      const gunfire=kind==='gunfire',range=gunfire?52:kind==='blast'?73:14+strength*35;
+      for(const a of update.footTargets){
+        const ped=a.ped;
+        if(!ped||ped.impact||ped.gang||ped.driver)continue;
+        const heard=update.incidentSignal(source,a,range);
+        if(heard<.16)continue;
+        const active=ped.panic;
+        if(active&&active.until>time&&active.threat){
+          active.until=Math.min(time+8,Math.max(time+3.5,active.until));
+          continue;
+        }
+        const near=heard>.46||Math.hypot(source.x-a.x,source.z-a.z)<11;
+        ped.panic={x:a.x,z:a.z,fromX:source.x,fromZ:source.z,threat:{x:source.x,y:source.y,z:source.z},
+          start:time,until:time+4+3*heard,run:gunfire||near,flinch:true,coverAfter:time+.22};
+      }
+      for(const a of nearby){
+        if(!a.car)continue;
+        const heard=update.incidentSignal(source,a,gunfire?38:range);
+        if(heard>.23)alertDriver(a.car,a,source,time,heard*strength,gunfire);
+      }
+    };
     function upsetDriver(car,damage){
       if(!update.driverReport||car.kind===PATROL||car.returnAt>update.towTime||car.driverLeft||car.pullOver)return;
       car.grievance=Math.min(1,(car.grievance||0)+damage);
@@ -1626,6 +1767,7 @@
       const ruined=damagePart(car,0,.64,2.28,Math.round(strength*115));
       if(ruined)car.disabled=true;
       upsetDriver(car,strength);
+      if(car.pullOver)alertDriver(car,contact,contact,update.towTime,1,false);
     };
     function driverStep(dt,time,player){
       if(!player)return;
@@ -1647,7 +1789,7 @@
           model.name='Confronting driver';scene.add(model);
           const line=Math.floor(Math.random()*2);
           drivers.push({car,model,x:ox,y:floor,z:oz,seatX:x+side*c*.54,seatZ:z+side*s*.54,
-            yaw,side,line,start:time,warn:time+4.35,call:time+8.7,report:update.driverReport(target),
+            yaw,side,line,start:time,warn:time+4.35,call:time+8.7,report:update.driverReport(target,true),
             ped:{driver:true,sz:1}});
           car.driverLeft=true;car.pullOver=false;car.speed=0;pullingOver.delete(car);
           break;
@@ -1875,7 +2017,9 @@
         b.spin*=Math.exp(-2.72*dt);
       }else{
         // Critically damped return to the original lane after contact.
-        const drift=b.car.towYield?.offset??(b.car.drift||0)*(b.road.horiz?1:-1)*b.lane.sign;
+        const alert=b.car.alert;
+        const dodge=alert?alert.offset*(b.road.horiz?sin(b.yaw):cos(b.yaw)):0;
+        const drift=b.car.towYield?.offset??(dodge+(b.car.drift||0)*(b.road.horiz?1:-1)*b.lane.sign);
         b.lateral+=(-5.7*b.lateral-8.2*(b.offset-drift))*dt;
         const steer=clamp(b.lateral*.117*(b.road.horiz?1:-1)*b.lane.sign,-.33,.33);
         b.spin+=((steer+(b.car.swerve||0)-b.angle)*14.6-b.spin*6.7)*dt;
@@ -2028,7 +2172,8 @@
               forward.applyAxisAngle(axis,-car.swerve);
             }
           }
-          const target=blocked||car.disabled||car.driverLeft||car.pullOver||flat?0:Math.min(path.corridor?22:13,Math.sqrt(10*Math.max(0,gap-7)));
+          if(car.alert?.until<=time)car.alert=null;
+          const target=blocked||car.disabled||car.driverLeft||car.pullOver||flat?0:Math.min(car.alert?.speed??Infinity,path.corridor?22:13,Math.sqrt(10*Math.max(0,gap-7)));
           car.speed+=clamp(target-car.speed,-(flat?car.damageParts.drag:10)*dt,3*dt);
           const nextU=car.u+Math.min(car.speed*dt,Math.max(0,gap-6));
           if(open&&nextU>=length&&(visibleEndpoint(end.x,end.y,end.z,px,pz,1100)||
@@ -2081,24 +2226,62 @@
       const u=clamp(age/hit.duration,0,1);
       return (hit.low?1:.73)*sin(PI*u)**2+.06*u;
     }
+    function walkClear(x,z,height){
+      const y=city.ground(x,z,height);
+      return y>=0&&abs(y-height)<.6&&city.obstacle(x,z,.35)<=y+.25;
+    }
+    function nearbyCover(a,dx,dz,height){
+      let best=null,score=Infinity;
+      for(const angle of [0,.55,-.55,1,-1,1.47,-1.47]){
+        const fx=dx*cos(angle)-dz*sin(angle),fz=dz*cos(angle)+dx*sin(angle);
+        for(let d=1.4;d<15;d+=1.4){
+          const x=a.x+d*fx,z=a.z+d*fz;
+          if(!walkClear(x,z,height))break;
+          if(d<4||d>=score)continue;
+          const y=city.ground(x,z,height);
+          if(incidentBlocked(a.threat,{x,y,z},1.15,.82)){best={x,z};score=d}
+        }
+      }
+      return best;
+    }
     function reaction(p,time,dt){
       const a=p.panic;
       if(!a||p.impact)return null;
       const age=time-a.start;
       if(time>a.until){p.panic=null;return null}
       if(a.run&&age>.19){
-        const dx=a.x-a.fromX,dz=a.z-a.fromZ,d=Math.hypot(dx,dz)||1;
+        const height=city.ground(a.x,a.z);
+        let dx=a.x-a.fromX,dz=a.z-a.fromZ,d=Math.hypot(dx,dz);
+        if(d<.01){dx=1;d=1}
+        dx/=d;dz/=d;
+        if(a.threat&&!a.cover&&time>=a.coverAfter){
+          a.cover=nearbyCover(a,dx,dz,height);
+          a.coverAfter=time+.78;
+        }
         const stride=a.limp?2.4+.7*sin(age*9):4.95;
         const step=Math.min(1,(age-.19)*4)*dt*stride;
-        for(const angle of [0,.85,-.85,1.4,-1.4]){
-          const fx=(dx*cos(angle)-dz*sin(angle))/d,fz=(dz*cos(angle)+dx*sin(angle))/d;
-          const X=a.x+step*fx,Z=a.z+step*fz;
-          const ground=city.ground(X,Z);
-          if(ground<0||city.obstacle(X,Z,.36)>ground+.35||abs(ground-city.ground(a.x,a.z))>.35)continue;
-          a.x=X;a.z=Z;a.fx=fx;a.fz=fz;break;
+        if(a.cover){
+          const x=a.cover.x-a.x,z=a.cover.z-a.z,len=Math.hypot(x,z);
+          if(len<Math.max(.28,step)){
+            a.run=false;a.sheltered=true;a.until=Math.max(a.until,time+2);
+            a.fx=-dx;a.fz=-dz;
+            return a;
+          }
+          dx=x/len;dz=z/len;
         }
+        for(const angle of [0,.85,-.85,1.4,-1.4]){
+          const fx=dx*cos(angle)-dz*sin(angle),fz=dz*cos(angle)+dx*sin(angle);
+          const x=a.x+step*fx,z=a.z+step*fz;
+          if(!walkClear(x,z,height))continue;
+          if(a.cover&&angle!==0)a.cover=null;
+          a.x=x;a.z=z;a.fx=fx;a.fz=fz;return a;
+        }
+        a.cover=null;
       }
       return a;
+    }
+    function panicPose(panic,time){
+      return panic.sheltered?.52:panic.flinch?.76*sin(PI*clamp((time-panic.start)/.42,0,1)):0;
     }
     const visitors=new Map();
     function shopVisitors(time,px,pz,dt){
@@ -2135,7 +2318,7 @@
             const o=walkers[guest.kind];if(o.count>=96)continue;
             const fx=panic.fx||site.u,fz=panic.fz??site.v;
             m.makeRotationY(Math.atan2(-fx,-fz)).scale(walkSize.setScalar(guest.sz)).setPosition(panic.x,site.y+.02,panic.z);
-            if(panic.flinch)o.geometry.attributes.flinch.array[o.count]=.76*sin(PI*clamp((time-panic.start)/.42,0,1));
+            o.geometry.attributes.flinch.array[o.count]=panicPose(panic,time);
             o.geometry.attributes.swing.array[o.count]=panic.run?.76*sin(time*13):0;
             plant(o,site.y,panic.run?cos(time*13):0);o.setMatrixAt(o.count++,m);
             update.footTargets.push({x:panic.x,z:panic.z,y:site.y,fx,fz,ped:guest,speed:panic.run?3.6:0});continue;
@@ -2238,6 +2421,7 @@
           for(let j=0;j<cars.length;j++){
             const car=cars[j],b=car.body;
             if(car.jacking)continue;
+            if(car.alert?.until<=time)car.alert=null;
             const flat=car.damageParts?.flat;
             if(flat)vehicleDamage.step(car,dt,car.speed,player?.weather==='Rain');
             if(car.towYield&&(!player?.towTruck||Math.hypot(b.hit.x-player.towTruck.x,b.hit.z-player.towTruck.z)>18))car.towYield=null;
@@ -2260,7 +2444,7 @@
             }
             const inertial=b&&b.brake>0;
             if(!inertial){
-              const target=car.disabled||car.driverLeft||car.pullOver||flat||car.towYield?0:Math.min(car.max,Math.sqrt(10*Math.min(gap,playerStop)));
+              const target=car.disabled||car.driverLeft||car.pullOver||flat||car.towYield?0:Math.min(car.alert?.speed??Infinity,car.max,Math.sqrt(10*Math.min(gap,playerStop)));
               car.speed+=clamp(target-car.speed,-dt*(flat?car.damageParts.drag:8),dt*3.75);
             }
             if(car.speed<=pedestrianYieldSpeed)gap=Math.min(gap,playerStop);
@@ -2379,7 +2563,7 @@
           matrix(x,upland(x,z)+y+lift+.18*Math.sin(tilt)+.028*step*step,z,crossing?!r.horiz:r.horiz,crossing||walkDir,p.sz);
           if(panic?.fx!=null)m.makeRotationY(Math.atan2(-panic.fx,-panic.fz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+.03*step*step,z);
           if(hit?.shot)m.makeRotationY(Math.atan2(hit.vx,hit.vz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+lift+.18*sin(tilt),z);
-          if(panic?.flinch)o.geometry.attributes.flinch.array[o.count]=.76*sin(PI*clamp((time-panic.start)/.42,0,1));
+          if(panic)o.geometry.attributes.flinch.array[o.count]=panicPose(panic,time);
           if(hit?.shot)o.geometry.attributes.flinch.array[o.count]=reactionPose(hit,time-hit.time);
           if(tilt)m.multiply(fallRotation.makeRotationX(tilt));
           o.geometry.attributes.swing.array[o.count]=step*.44;
@@ -2440,7 +2624,7 @@
                 const parts=o.car.damageParts;
                 const damage=(body-parts.body)/150+(engine-parts.engine)/170+
                   .2*(parts.tires.size-tires)+.11*(parts.glass.size-glass);
-                if(damage>0)upsetDriver(o.car,damage);
+                if(damage>0)alertDriver(o.car,{x:o.x,y:o.y-.88,z:o.z,yaw:o.yaw},v,t,.9,true);
                 return 'damaged';
               }
               o.car.damageParts=null;o.car.engineOut=false;o.car.drift=o.car.swerve=0;o.car.disabled=false;update.lastHit='Vehicle destroyed';

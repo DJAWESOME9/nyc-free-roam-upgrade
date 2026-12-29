@@ -1,10 +1,16 @@
 'use strict';
+function bulletSurface(part){
+  if(part==='Tire punctured')return 'rubber';
+  if(part==='Glass shattered')return 'glass';
+  if(part==='Medic hit'||part==='Officer hit')return null;
+  return 'metal';
+}
 // Web Audio effects and two local ambience loops start on user input.
 function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   let ctx,master,bus,noise,wind,engine,exhaust,rotor,bladeRate,turbine,wash,
     skid,gravel,overrun,echoSend,on=false,audible=false;
   let lastTime=-1,oldSpeed=0,oldMode=-1,load=0,decel=0,gear=0,lastShift=-1;
-  let lastHit=-1,lastBlast=-5,stepPhase=0,idleTimer=0;
+  let lastHit=-1,lastCrash=-1,lastBlast=-5,stepPhase=0,idleTimer=0;
   let roomEcho,stepEcho,quietEcho,activeEcho=null;
   const roomEchoes={};
   const surfaces={
@@ -294,12 +300,12 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     const when=ctx.currentTime+.002+delay,end=when+length;
     const tonal=type==='sine'||type==='triangle';
     const node=tonal?ctx.createOscillator():ctx.createBufferSource();
-    const env=gain(0,output);let tone;
+    const env=gain(0,output);let tone,shaping;
     if(tonal){
       node.type=type;tone=node.frequency;node.connect(env);
     }else{
       node.buffer=noise;node.loop=true;
-      const cut=filter(type,hz,q);tone=cut.frequency;node.connect(cut);cut.connect(env);
+      shaping=filter(type,hz,q);tone=shaping.frequency;node.connect(shaping);shaping.connect(env);
     }
     if(output===bus){
       if(reflect){env.connect(echoSend);env.connect(roomEcho)}
@@ -310,7 +316,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     env.gain.setValueAtTime(0,when);env.gain.linearRampToValueAtTime(level,when+attack);
     env.gain.exponentialRampToValueAtTime(level*.19,when+length*.419);
     env.gain.exponentialRampToValueAtTime(.000053,end);
-    node.onended=()=>{node.disconnect();env.disconnect()};
+    node.onended=()=>{node.disconnect();shaping?.disconnect();env.disconnect()};
     if(tonal)node.start(when);else node.start(when,rnd(0,noise.duration));
     node.stop(end+.009);
   }
@@ -319,9 +325,76 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     lastHit=ctx.currentTime;
     impactSound(strength,1);
   }
-  function gunshot(origin,listener,strength=.65,delay=0){
+  // Crack frequency, body filter, bass resonance, decay, level and action pitch.
+  const weaponSounds={
+    2:[3650,1050,133,.12,.76,2640], // Pistol
+    3:[3000,840,105,.195,.98,1790], // Revolver
+    4:[5100,1570,172,.084,.54,3540], // SMG
+    5:[5800,1880,138,.147,.85,2930], // Rifle
+    6:[2370,715,76,.278,1.08,1220], // Shotgun
+    7:[6800,1230,98,.238,1.04,1920], // Sniper
+    9:[4120,1210,153,.10,.67,3210], // Dual pistols
+    10:[5450,1450,118,.118,.79,3100], // Burst carbine
+    11:[4410,970,91,.174,.92,2270], // LMG
+    13:[3850,1240,83,.16,.88,1670] // Aircraft guns
+  };
+  function gunshot(origin,listener,strength=.65,delay=0,weapon=2){
     const volume=distanceGain(origin,listener,125,28);
-    if(audible&&volume>.001)impactSound(strength,volume,delay,spatialTail(origin,listener,.75+delay,.95,true));
+    if(!audible||volume<=.001)return;
+    const [crack,body,bass,decay,weight,action]=weaponSounds[weapon]??weaponSounds[2];
+    const v=volume*limit(strength/.8)*weight,pitch=rnd(.96,1.04);
+    const output=spatialTail(origin,listener,.52+delay,.95,true);
+    const presence=.4+.6*Math.sqrt(volume);
+    accent('highpass',crack*pitch,crack*.63,.76*v*presence,.026+decay*.19,delay,.0008,.65,true,output);
+    accent('lowpass',body*pitch,body*.24,.83*v,decay,delay+.002,.0018,.7,true,output);
+    accent('sine',bass*pitch,bass*.46,.23*v,decay*.87,delay+.001,.0025,.52,true,output);
+    accent('bandpass',action*pitch,action*.74,.16*v*presence,.049,delay+.023+decay*.14,.0018,2.9,true,output);
+    if(weapon===6||weapon===7)accent('lowpass',460,116,.27*v,decay*1.21,delay+.026,.009,.61,true,output);
+  }
+  function glassTick(level,output=bus,delay=0,scale=1){
+    accent('highpass',4400,2390,.32*level,.077*scale,delay,.001,.62,true,output);
+    for(let i=0;i<4;i++){
+      const hz=rnd(2700,6900);
+      accent('bandpass',hz,hz*.88,.15*level,rnd(.036,.081)*scale,delay+i*.019*scale,.0018,5,true,output);
+    }
+  }
+  function bulletImpact(origin,listener,surface,power){
+    if(!audible||power<=0)return;
+    const volume=distanceGain(origin,listener,54,21);
+    if(volume<=.001)return;
+    const output=spatialTail(origin,listener,.31,.48,true);
+    const v=volume*(.28+.72*Math.sqrt(limit(power/52)));
+    if(surface==='glass'){glassTick(v,output);return}
+    if(surface==='metal'){
+      const bell=rnd(1960,2630);
+      accent('bandpass',4800,1270,.31*v,.071,0,.00085,1.82,true,output);
+      accent('sine',bell,bell*.985,.068*v,.157,.002,.0013,.52,true,output);
+      accent('sine',bell*1.48,bell*1.46,.031*v,.087,.004,.002,.52,true,output);
+      return;
+    }
+    if(surface==='rubber'){
+      accent('bandpass',1130,510,.29*v,.093,0,.003,.91,true,output);
+      accent('lowpass',354,119,.19*v,.069,0,.003,.55,true,output);
+      return;
+    }
+    accent('bandpass',rnd(1460,2210),570,.28*v,.088,0,.0016,.86,true,output);
+    accent('lowpass',570,173,.24*v,.11,.002,.002,.62,true,output);
+  }
+  function crashImpact(speed,slide=0,glass=0,wet=false){
+    if(!audible||ctx.currentTime-lastCrash<.075)return;
+    lastCrash=ctx.currentTime;
+    const severity=limit((speed-1)/52),weight=severity**.76;
+    const level=.075+.925*weight,grind=limit(slide/22);
+    accent('lowpass',wet?530:1170-480*weight,90,.72*level,.10+.40*weight,0,.002,.65);
+    accent('sine',141-53*weight,64-26*weight,.28*level,.13+.43*weight,0,.003);
+    accent('bandpass',wet?580:2050-660*weight,570-320*weight,.34*level,.076+.16*weight,.003,.0017,1.4);
+    if(wet){
+      accent('bandpass',1930,440,.53*level,.24+.44*weight,.016,.014,.81);
+    }else{
+      if(grind>.15)accent('bandpass',2870,520,.34*level*grind,.13+.45*grind,.021,.012,2.1);
+      if(weight>.27)accent('lowpass',427,75,.40*level,.25+.46*weight,.045,.009,.68);
+      if(glass>.35)glassTick(level*glass,bus,.019,1.35);
+    }
   }
   function impactSound(strength,volume,delay=0,output=bus){
     const s=limit(strength),v=(.132+.868*Math.sqrt(s))*volume;
@@ -531,5 +604,5 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     source.onended=()=>{source.disconnect();level.disconnect()};
     source.start();
   }
-  return {volume,update,toggle,wake,hit,gunshot,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  return {volume,update,toggle,wake,hit,gunshot,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

@@ -123,13 +123,16 @@ function manhattanTraffic(streets,random,makeCar){
    c.held=behindStopped!==null&&!red&&c.speed<1&&!c.disabled&&!c.damageParts?.flat?(c.held||0)+dt:0;
    if(c.held>2.5){c.around={offset:behindStopped+(behindStopped<-.5?3.2:-3.2)};c.held=0}
    else if(c.around&&!c.passing)c.around=null;
-   const offset=c.towYield?.offset??c.around?.offset??(center+(c.lane?-lane:lane))*Math.min(1,remaining/9,c.u/9);
+   if(c.alert?.until<=t)c.alert=null;
+   const laneOffset=(center+(c.lane?-lane:lane))*Math.min(1,remaining/9,c.u/9);
+   const dodge=clamp(laneOffset+(c.alert?.offset||0),-e.r.width/2+1.1,e.r.width/2-1.1);
+   const offset=c.towYield?.offset??c.around?.offset??dodge;
    c.offset+=clamp((offset-c.offset)*(1-Math.exp(-dt*4)),-dt*3.4,dt*3.4);
    const flat=c.damageParts?.flat;
    if(flat)vehicleDamage.step(c,dt,c.speed,player?.weather==='Rain');
    // Brake for pedestrians, but let a fast car carry momentum into foot contact.
    const brakingGap=Math.min(gap,pedestrianGap);
-   const target=flat||c.disabled||c.driverLeft||c.pullOver?0:Math.min(c.around?(Math.abs(c.offset-c.around.offset)>.9?1.2:5):c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
+   const target=flat||c.disabled||c.driverLeft||c.pullOver?0:Math.min(c.alert?.speed??Infinity,c.around?(Math.abs(c.offset-c.around.offset)>.9?1.2:5):c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
    c.speed+=clamp(target-c.speed,-dt*(flat?c.damageParts.drag:10),dt*3.4);
    if(c.speed<=pedestrianYieldSpeed)gap=brakingGap;
    c.u+=Math.min(dt*c.speed,Math.max(0,gap));

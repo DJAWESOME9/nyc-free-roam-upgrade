@@ -91,6 +91,12 @@ function storeResponse(k,D){
   if(!grabUntil)return;
   if(++taps>=7){grabUntil=0;immuneUntil=time+2.5}
  }
+ function spawn(police){
+   const outfit=police?employers['Police patrol']:['','','SECURITY',0x626c7a,0x202734,0xdac88b,'officer'];
+   const unit=createWalker(3,0,false,outfit);
+   unit.position.set(squad.length%2?-.66:.66,0,D+1.48);
+   scene.add(unit);squad.push(unit);
+ }
  function update(dt,room,level,police,playerState,hurt){
   const player=room.location;
   routes??=storeRoutes(room.walkable,D);
@@ -98,10 +104,7 @@ function storeResponse(k,D){
   door(Math.min(1,time*2.4));
   lights.forEach((l,i)=>l.intensity=Math.floor(time*6)%2===i?10:0);
   if(squad.length<(police?Math.min(4,level):1)&&time>.25+squad.length*1.7){
-   const outfit=police?employers['Police patrol']:['','','SECURITY',0x626c7a,0x202734,0xdac88b,'officer'];
-   const unit=createWalker(3,0,false,outfit);
-   unit.position.set(squad.length%2?-.66:.66,0,D+1.48);
-   scene.add(unit);squad.push(unit);
+   spawn(police);
   }
   routes.track(player.x,player.z);
   let near=Infinity;
@@ -124,9 +127,9 @@ function storeResponse(k,D){
    }
    if(entering||room.walkable(x,z))a.set(x,0,z);
    if(length>.01)unit.rotation.y=-Math.atan2(dx,-dz);
-   if(police&&close&&!grabUntil&&time>=nextStrike&&time>=immuneUntil){
+   if(dt&&police&&close&&!grabUntil&&time>=nextStrike&&time>=immuneUntil){
     unit.userData.punchAt=time;nextStrike=time+1.2;
-    hurt(12);
+    hurt(12,a);
     if(playerState.health>0&&playerState.health<=55){grabUntil=time+2.55;taps=0}
    }
    unit.userData.update(time,dt,speed);
@@ -136,7 +139,18 @@ function storeResponse(k,D){
   contact=near<1.36?contact+dt:0;
   return {count:squad.length,near,contact,caught:contact>=1.8};
  }
- return {update,squad,door,resist};
+ function snapshot(){
+  return {time,contact,nextStrike,grabUntil,taps,immuneUntil,units:squad.map(o=>({position:o.position.toArray(),yaw:o.rotation.y}))};
+ }
+ function restore(saved,room,level,police,p){
+  ({time,contact,nextStrike,grabUntil,taps,immuneUntil}=saved);
+  for(const unit of saved.units){
+   spawn(police);
+   const o=squad.at(-1);o.position.fromArray(unit.position);o.rotation.y=unit.yaw;
+  }
+  return update(0,room,level,police,p,()=>{});
+ }
+ return {update,squad,door,resist,snapshot,restore};
 }
 
 // Test the center of the shoulder view against the cashier and store geometry.

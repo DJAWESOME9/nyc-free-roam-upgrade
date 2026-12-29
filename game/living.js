@@ -249,8 +249,9 @@ function freeLife(ctx){
   const old=job?.bay?job.condition:data.conditions[p.carStyle||0];
   const damage=car.disabled?1:clamp(car.damage||0,0,1),flatTires=!!car.flatTires;
   const tireMask=flatTires?car.tireMask||15:0;
-  if((old?.damage||0)===damage&&!!old?.flatTires===flatTires&&(old?.tireMask||0)===tireMask)return;
-  const record={damage,flatTires,tireMask,dents:models[1].userData.dentsLog.slice()};
+  const crashDamage=car.crashDamage||null;
+  if((old?.damage||0)===damage&&!!old?.flatTires===flatTires&&(old?.tireMask||0)===tireMask&&(old?.crashDamage||null)===crashDamage)return;
+  const record={damage,flatTires,tireMask,crashDamage,dents:models[1].userData.dentsLog.slice()};
   if(job?.bay)job.condition=record;
   else{data.conditions[p.carStyle||0]=record;save()}
  }
@@ -258,6 +259,7 @@ function freeLife(ctx){
   const record=job?.bay?job.condition:data.conditions[p.carStyle||0];
   const model=models[1].userData;
   model.repair();
+  p.crashDamage=record?.crashDamage||null;
   p.damage=record?.damage||0;p.disabled=p.damage>=1;p.flatTires=!!record?.flatTires;p.tireMask=p.flatTires?record.tireMask||15:0;
   for(const hit of record?.dents||[])model.damageHit(...hit);
  }
@@ -445,7 +447,7 @@ function freeLife(ctx){
   const cost=repairCost();
   if(cost&&!pay(cost,'Repair'))return;
   if(p.lifeMode)delete data[towKey];
-  p.flatTires=false;p.tireMask=0;p.damage=0;p.disabled=false;models[1].userData.repair();rememberCar();
+  p.flatTires=false;p.tireMask=0;p.damage=0;p.crashDamage=null;p.disabled=false;models[1].userData.repair();rememberCar();
   if(target?.service)clearGPS();
   if(menu)close();
   if(shopVisit)showShopActions();
@@ -682,17 +684,8 @@ function freeLife(ctx){
   const [,type,base]=careers.find(a=>a[0]===name);
   const bay=type<=1?shiftBay(site,city):null;
   if(type<=1&&!bay)return say('No open curb here · Try another branch');
-  let launch;
-  if(type===2||type===3){
-   const plane=type===2?0:p.lifeMode?aircraftCatalog.findIndex((a,i)=>i>0&&!a.fighter&&has(a.name)):1;
-   if(p.lifeMode&&(plane<0||!has(aircraftCatalog[plane].name)))return say('Buy a '+(type===2?'helicopter':'passenger plane')+' in Aircraft first');
-   const base=realNY?null:airfield(site.x,site.z);
-   launch=()=>{
-    if(!atWork(site))return false;
-    if(realNY){ctx.mode(2,true);return true}
-    return ctx.takeoff({...base,jetSize:plane-1},true);
-   };
-  }
+  const launch=shiftLaunch(type,site);
+  if(launch===false)return;
   if(inside)leave();else close();
   clearGPS();
   const pay=wage(base);
@@ -702,6 +695,45 @@ function freeLife(ctx){
   job.control=startShift(ctx,job,endJob,operate);
   navigate(0,0);
   say('On duty · '+site.name+' · Uniform issued');
+ }
+ function shiftLaunch(type,site){
+  if(type===2||type===3){
+   const plane=type===2?0:p.lifeMode?aircraftCatalog.findIndex((a,i)=>i>0&&!a.fighter&&has(a.name)):1;
+   if(p.lifeMode&&(plane<0||!has(aircraftCatalog[plane].name))){
+    say('Buy a '+(type===2?'helicopter':'passenger plane')+' in Aircraft first');return false;
+   }
+   const base=realNY?null:airfield(site.x,site.z);
+   return ()=>{
+    if(!atWork(site))return false;
+    if(realNY){ctx.mode(2,true);return true}
+    return ctx.takeoff({...base,jetSize:plane-1},true);
+   };
+  }
+ }
+ function jobPosition(){
+  if(!job)return null;
+  const {name,site,pay,base,gear,condition}=job;
+  const cab=trip?.cab?{line:trip.l.id,index:trip.index,end:trip.end,view:trip.view,state:trip.cab}:null;
+  return {name,site:{name:site.name,x:site.x,z:site.z},pay,base,gear,condition,cab,progress:job.control.snapshot()};
+ }
+ function restoreJob(saved){
+  if(!saved?.progress||job||tow||shopVisit)return;
+  const career=careers.find(([name])=>name===saved.name);
+  const site=workplaces.get(saved.name)?.find(a=>a.name===saved.site?.name&&a.x===saved.site.x&&a.z===saved.site.z);
+  if(!career||!site)return;
+  const [name,type]=career,bay=type<=1?shiftBay(site,city):null,launch=shiftLaunch(type,site);
+  if(type<=1&&!bay||launch===false)return;
+  const {pay,base,gear,condition,cab}=saved;
+  job={name,type,pay,base,gear,condition,site,bay,launch};
+  job.control=startShift(ctx,job,endJob,operate,saved.progress);
+  equip();
+  if(bay&&p.mode===1&&condition)restoreCar();
+  const line=cab&&type===4&&rail&&railLines.find(l=>l.id===cab.line);
+  if(line&&line.stops[cab.index]&&line.stops[cab.end]&&cab.index!==cab.end){
+   operate(line,cab.index,cab.end);
+   Object.assign(trip.cab,cab.state);trip.view=cab.view;
+  }
+  navigate(0,0);
  }
  function wage(base){
   return Math.round(base*(1+Math.min(.3,data.dispatch*.01)+Math.min(.8,Math.floor(data.shifts/3)*.1)+Math.max(0,data.rep)*.005));
@@ -744,6 +776,7 @@ function freeLife(ctx){
  const pole=new T.Mesh(new T.CylinderGeometry(.32,.32,22,8),new T.MeshBasicMaterial({color:0x58efdd,transparent:true,opacity:.38}));pole.position.y=11;pin.add(pole);
  const ring=new T.Mesh(new T.TorusGeometry(4,.085,8,72),new T.MeshBasicMaterial({color:0x50cfff,transparent:true,opacity:.48,depthWrite:false}));ring.rotation.x=PI/2;ring.position.y=.08;pin.add(ring);pin.visible=false;
  function endJob(success=false){
+  if(job)ctx.clearActivitySave('job');
   if(success&&job){
    data.dispatch++;
    if(job.type===1)data.drivers+=2;
@@ -872,11 +905,24 @@ function freeLife(ctx){
    bar.hidden=true;$('groundActions').hidden=p.mode===2;$('rise').hidden=p.mode!==2;camera.up.set(0,1,0);
   }
  }
- const heists=heistSystem({p,doors,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
+ const heists=heistSystem({p,doors,clearActivitySave:ctx.clearActivitySave,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
-  getaway(){const car=ctx.getaway();findCar(car);return car},
+  getaway(){const car=ctx.getaway();findCar(car);return car},findGetaway:findCar,
   city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
+  fireIndoor(){
+   const i=data.gear;
+   if(!firearms.includes(i)||!data.mag[i]){say('Reload · '+controls.name('KeyR'));return false}
+   data.mag[i]--;save();ctx.worldGunshot(p,.65,i);multiplayer.fireSound(i);
+   return true;
+  },
+  reloadIndoor(){
+   const i=data.gear;
+   if(!firearms.includes(i))return;
+   const rounds=Math.min(data.reserve[i]||0,gearList[i][2]-(data.mag[i]||0));
+   if(rounds<=0)return;
+   data.mag[i]=(data.mag[i]||0)+rounds;data.reserve[i]-=rounds;save();
+  },
   secureGear(gear){
    const items=new Map();
    for(const [i,rounds,weapon] of gear){
@@ -918,10 +964,12 @@ function freeLife(ctx){
   get room(){return room},get inside(){return inside},get data(){return data},get job(){return job},
   restoreBar(){selectGear(0);bar.hidden=false}
  });
- const storeAimPose={draw:1};
- function armedInStore(){return !!room?.store&&firearms.includes(data.gear)}
- function toggleStoreGun(){
-  if(armedInStore())selectGear(0);
+ const indoorAimPose={draw:1};
+ function inRepairShop(){return inside?.kind==='Garage'}
+ function canDrawIndoors(){return !!room?.store||inRepairShop()&&!shopDriving&&!bayUnload}
+ function indoorGunDrawn(){return canDrawIndoors()&&firearms.includes(data.gear)}
+ function toggleIndoorGun(){
+  if(indoorGunDrawn())selectGear(0);
   else{
    const gun=[data.lastGun,...firearms].find(id=>firearms.includes(id)&&owns(id));
    if(gun)selectGear(gun);
@@ -939,12 +987,25 @@ function freeLife(ctx){
   if(shopVisit)showShopActions();
   else barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open(nearGunCounter()?'Gun counter':'Inside')],['Exit',leave]]);
   bar.children[1].append(Object.assign(document.createElement('kbd'),{textContent:controls.name('KeyL')}));
-  if(room.store&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw / holster',toggleStoreGun);
+  if(!shopVisit&&canDrawIndoors()&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw / holster',toggleIndoorGun);
+ }
+ function indoorPosition(){
+  if(!room||!inside||trip||jail||shopVisit)return null;
+  const {name,x,z}=inside;
+  return {name,x,z,floor,pose:room.pose()};
+ }
+ function restoreIndoorPosition(saved){
+  if(!saved||inside||tow||job)return;
+  const a=doors.find(a=>a.name===saved.name&&a.x===saved.x&&a.z===saved.z);
+  if(!a||!Number.isInteger(saved.floor)||saved.floor<0||saved.floor>topFloor(a))return;
+  enter(a,saved.floor);
+  room.restorePose(saved.pose);
  }
  function showShopActions(){
   barText(inside.name,needsRepair()?
    [['Repair estimate',()=>open('Repair shop')],['Exit',leave]]:
    [['Get in car',boardShopCar]]);
+  if(canDrawIndoors())btn(bar,controls.name('KeyZ')+' · Draw / holster',toggleIndoorGun);
  }
  function boardShopCar(){
   if(!shopVisit||needsRepair()||shopDriving)return;
@@ -1306,7 +1367,7 @@ function freeLife(ctx){
    if(target)say('Follow the marker to Terminal 4 · E to enter');
   }
  }
- function special(dt,t,dir,turn){
+ function special(dt,t,dir,turn,deathAge,deathHeading){
   if(trip){
    rail.ambient(t,p);
    if(trip.cab){driveTrain(dt,dir);if(!trip)return true}
@@ -1316,6 +1377,10 @@ function freeLife(ctx){
    if(r.done)alight();return true;
   }
   if(!inside)return false;
+  if(deathAge!==null&&room){
+   room.render(camera,renderer,t,dt,0,0,0,0,false,null,models[0],p.crouch,deathAge,deathHeading);
+   return true;
+  }
   if(bayUnload){
    towStep(dt);
    if(bayUnload){room.renderDelivery(camera,renderer,tow.truck,bayUnload.pose);return true}
@@ -1335,8 +1400,8 @@ function freeLife(ctx){
   if(p.wanted){
    bar.firstChild.textContent='Police searching outside';
   }
-  const armed=armedInStore()&&!room.exiting;
-  const crossed=room?.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),armed?storeAimPose:null,models[0],p.crouch);
+  const armed=indoorGunDrawn()&&!room.exiting;
+  const crossed=room?.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),armed?indoorAimPose:null,models[0],p.crouch);
   if(crossed?.floor!==undefined){if(!jail)rideTo(crossed.floor);return true}
   if(crossed&&!jail){leave(true);return true}
   heists.aimAtCashier(dt,armed&&!menu&&!p.paused);
@@ -1526,7 +1591,7 @@ function freeLife(ctx){
  const windowRig=new T.Group(),windowArm=new T.Mesh(sleeveShape,sleeveFinish);
  const windowHand=gloveModel(-1),windowFlash=new T.Mesh(flareGeometry,sparks);
  const windowStart=new T.Vector3(),elbow=new T.Vector3(),windowRay=new T.Vector3(),barrelAxis=new T.Vector3(0,0,-1);
- let windowGun=null,windowShot=-Infinity,windowSide=-1;
+ let windowGun=null,windowShot=-Infinity,windowSide=-1,windowRound=null;
  const tracer=new T.Mesh(new T.BoxGeometry(.016,.016,1),new T.MeshBasicMaterial({color:0xffd389,transparent:true,opacity:.8,depthWrite:false}));
  tracer.visible=false;windowRig.add(tracer);
  windowRig.name='Window weapon';windowRig.visible=false;
@@ -1553,11 +1618,11 @@ function freeLife(ctx){
   windowGun.quaternion.setFromUnitVectors(barrelAxis,windowRay);
   windowGun.rotateX(.113*kick+.65*lower);
   windowFlash.visible=t-windowShot<.075;
-  tracer.visible=t-windowShot<.052;
+  tracer.visible=false;
  }
  function equip(){
   if(windowGun)windowGun.removeFromParent();
-  windowGun=null;windowShot=-Infinity;windowRig.visible=false;
+  windowGun=null;windowRound=null;windowShot=-Infinity;windowRig.visible=false;
   if(firearms.includes(data.gear)){
    windowGun=carriedModel(data.gear);windowRig.add(windowGun);
    windowGun.add(windowFlash);windowFlash.position.set(0,.069,-windowGun.userData.muzzle-.08);
@@ -1758,7 +1823,7 @@ function freeLife(ctx){
    for(let a=.24;a<d-.2;a+=.32)if(city.obstacle(v.x+dir.x*a,v.z+dir.z*a,.04)>v.y+dir.y*a)return false;
    return true;
   }
-  if(!inside&&exposed(new T.Vector3(p.x,p.y+.85,p.z)))ctx.hurt(Math.ceil(92*(1-v.distanceTo(p)/8)));
+  if(!inside&&exposed(new T.Vector3(p.x,p.y+.85,p.z)))ctx.hurt(Math.ceil(92*(1-v.distanceTo(p)/8)),v);
   for(const o of life.footTargets){
    const pt=new T.Vector3(o.x,o.y+.85,o.z);
    if(exposed(pt))strike(o,pt,dir,80,t,true);
@@ -1771,9 +1836,9 @@ function freeLife(ctx){
    if(exposed(pt))life.medical.hit(pt,t,true,false);
   }
   for(const car of life.nearby)if(car.model?.visible&&exposed(car))pursuit.missileHit(car.model.position,t,true);
-  repairs.missile(v,new T.Vector3(0,-1,0),t);p.reportCrime(35);
+  repairs.missile(v,new T.Vector3(0,-1,0),t);ctx.streetIncident(v,'blast',1,false);
  }
- function parkedHit(v,t,power=0){
+ function parkedHit(v,t,power=0,dir=null){
   const a=p.parkedVehicle;
   if(!a||p.mode!==0||p.changingSeat)return false;
   const dx=v.x-a.x,dz=v.z-a.z,c=Math.cos(a.yaw),s=Math.sin(a.yaw);
@@ -1781,17 +1846,64 @@ function freeLife(ctx){
   if(Math.abs(x)>1.08||Math.abs(z)>2.4||h<.04||h>(Math.abs(z)<1.32?1.48:.88))return false;
   if(!power)return true;
   const tire=Math.abs(x)>.62&&Math.hypot(Math.abs(z)-1.43,h-.34)<.46;
-  const engine=z< -1.25&&!tire,glass=h>.92;
+  const glass=h>.92&&!tire,engine=z< -1.25&&h>.28&&!tire&&!glass;
   if(tire){
    a.tireMask=(a.flatTires?a.tireMask||15:0)|((x<0?1:2)<<(z<0?0:2));
    a.flatTires=true;
   }
-  const strength=power*(tire?.0005:engine?.006:glass?.001:.002);
-  a.damage=Math.min(1,(a.damage||0)+strength);a.disabled=a.damage>=1;
-  models[1].userData.damageHit(x,z,strength);
+  const strength=power*(tire?.0005:engine?.0055:glass?.0009:.002);
+  if(engine){
+   const old=a.crashDamage||{engine:0,fl:0,fr:0,rl:0,rr:0};
+   a.crashDamage={...old,engine:Math.min(1,old.engine+power*.0125)};
+  }
+  a.damage=Math.min(1,(a.damage||0)+strength);
+  a.disabled=a.damage>=1||a.crashDamage?.engine>=1;
+  if(a.disabled)a.damage=1;
+  const mark=dir&&!glass&&!tire?[h,dir.x*c+dir.z*s,dir.y,dir.z*c-dir.x*s]:null;
+  models[1].userData.damageHit(x,z,strength,glass?Math.min(.8,power*.024):0,mark);
   models[1].userData.update(t,.04,0,0,a);
   rememberCar(a);confirmHit(t);
-  return true;
+  return tire?'rubber':glass?'glass':'metal';
+ }
+ function roundPoint(round,distance,point){
+  point.copy(round.start).addScaledVector(round.dir,distance);
+  point.y-=4.905*(distance/round.speed)**2;
+  return point;
+ }
+ function drawWindowTracer(t){
+  const r=windowRound;
+  if(!r||!windowRig.visible||t-windowShot>=.052)return;
+  const end=Math.min(16+r.muzzle,r.travel);
+  if(end<=r.muzzle)return;
+  roundPoint(r,(r.muzzle+end)/2,tracer.position);
+  tracer.quaternion.setFromUnitVectors(barrelAxis,r.dir);
+  tracer.scale.z=end-r.muzzle;tracer.visible=true;
+ }
+ const impactProbe=new T.Vector3(),impactNormal=new T.Vector3();
+ function worldRoundImpact(round,previous,surface){
+  let low=previous,high=round.travel;
+  const wall=surface==='wall';
+  const blocked=(x,y,z)=>wall?city.obstacle(x,z,0)>y:y<city.ground(x,z,y);
+  for(let i=0;i<6;i++){
+   const d=(low+high)/2;
+   const {x,y,z}=roundPoint(round,d,impactProbe);
+   if(blocked(x,y,z))high=d;else low=d;
+  }
+  roundPoint(round,high,impactProbe);
+  const {x,y,z}=impactProbe,dir=round.dir,epsilon=.035;
+  if(!wall)impactNormal.set(0,1,0);
+  else{
+   impactNormal.set(
+    Number(blocked(x-epsilon,y,z))-Number(blocked(x+epsilon,y,z)),
+    Number(blocked(x,y-epsilon,z))-Number(blocked(x,y+epsilon,z)),
+    Number(blocked(x,y,z-epsilon))-Number(blocked(x,y,z+epsilon))
+   );
+   if(!impactNormal.lengthSq())impactNormal.copy(dir).negate();
+   else impactNormal.normalize();
+  }
+  round.travel=high;round.point?.copy(impactProbe);
+  fx.bulletImpact(impactProbe,dir,'stone',impactNormal);
+  ctx.worldBulletImpact(impactProbe,'stone',round.power);
  }
  function projectiles(dt,t){
   if(t>hitUntil&&cross.dataset.hit)delete cross.dataset.hit;
@@ -1828,34 +1940,44 @@ function freeLife(ctx){
     detonate(v,t);g.model.removeFromParent();grenadePool.push(g.model);grenades.splice(i,1);
    }
   }
-  for(let j=rounds.length-1;j>=0;j--){
-   const r=rounds[j],stop=Math.min(r.range,r.travel+dt*r.speed);
-   let done=false;
+  let remaining=0;
+  for(const r of rounds){
+   const stop=Math.min(r.range,r.travel+dt*r.speed);
+   let hit=false,surface=null,power=r.power;
+   const reportPart=part=>{surface=bulletSurface(part)};
    while(r.travel<stop){
-    const s=r.travel=Math.min(stop,r.travel+.16);
-    const v=r.point.copy(r.start).addScaledVector(r.dir,s);
-    v.y-=4.905*(s/r.speed)**2;
-    done=true;
-    if(city.obstacle(v.x,v.z,.05)>v.y||v.y<city.ground(v.x,v.z,v.y)||repairs.panelHit(v,t,true))break;
-    const power=Math.round(r.power*(1-.26*Math.max(0,s/r.range-.4)));
-    if(heists.truck.hit(v,power)){confirmHit(t);fx.spark(v.x,v.y,v.z,0,1,0,.3);break}
-    if(parkedHit(v,t,power))break;
+    const previous=r.travel,s=r.travel=Math.min(stop,previous+.12);
+    const v=roundPoint(r,s,r.point);
+    hit=true;
+    if(city.obstacle(v.x,v.z,0)>v.y){worldRoundImpact(r,previous,'wall');break}
+    if(v.y<city.ground(v.x,v.z,v.y)){worldRoundImpact(r,previous,'road');break}
+    power=Math.round(r.power*(1-.26*Math.max(0,s/r.range-.4)));
+    if(repairs.panelHit(v,t,true)){surface='metal';break}
+    if(heists.truck.hit(v,power)){confirmHit(t);surface='metal';break}
+    const parked=parkedHit(v,t,power,r.dir);
+    if(parked){surface=parked;break}
     if(power&&typeof multiplayer!=='undefined'&&multiplayer.hitPlayer(v,killed=>{if(killed)p.reportMurder();confirmHit(t)}))break;
-    if(pursuit.missileHit(v,t,true,true,false,power)){confirmHit(t);break}
+    if(pursuit.missileHit(v,t,true,true,false,power,reportPart)){confirmHit(t);break}
     life.lastHit='';
     const result=life.missileHit(v,t,true,true,power);
     if(result){
      if(life.lastHit)confirmHit(t);
-     if(result!=='damaged'){fx.blast(v.x,v.y,v.z);sound.blast()}
+     if(result==='damaged')surface=bulletSurface(life.lastHit);
+     else{fx.blast(v.x,v.y,v.z);sound.blast()}
      break;
     }
     const person=life.footTargets.find(o=>!o.ped.impact&&(o.x-v.x)**2+(o.z-v.z)**2<.34**2&&v.y>=o.y&&v.y<=o.y+1.86*(o.ped.sz||1));
     if(person){strike(person,v,r.dir,power,t);break}
-    done=false;
+    hit=false;
    }
-   if(done)fx.spark(r.point.x,r.point.y,r.point.z,0,1,0,.36);
-   if(done||r.travel>=r.range)rounds.splice(j,1);
+   if(surface){
+    fx.bulletImpact(r.point,r.dir,surface);
+    ctx.worldBulletImpact(r.point,surface,power);
+   }
+   if(!hit&&r.travel<r.range)rounds[remaining++]=r;
   }
+  rounds.length=remaining;
+  drawWindowTracer(t);
  }
  function shoot(t){
   const i=data.gear,[,,cap,rate,range]=gearList[i];
@@ -1870,62 +1992,64 @@ function freeLife(ctx){
   if(i===10&&!burst)burst=Math.min(3,data.mag[i]);
   if(burst)burst--;
   nextShot=t+(i===10&&!burst ? .42 : rate);
+  const shotHand=i===9&&leftShot?-1:1;
   if(cap){
    data.mag[i]--;save();
    if(i!==8){
-    const side=i===9&&leftShot?-1:1;
-    for(const w of weapons)if(w.side===side)w.fired=t;
+    for(const w of weapons)if(w.side===shotHand)w.fired=t;
     if(i===9)leftShot=!leftShot;
    }
   }
   if(firearms.includes(i)){
-   ctx.worldGunshot(p,.65);
-   multiplayer.fireSound();
+   ctx.worldGunshot(p,.65,i);
+   multiplayer.fireSound(i);
   }else if(i!==8)sound.hit(.2);
   const dir=sight.ray(camera);
   if(i===8){throwGrenade(t,dir);return}
   const focus=range+camera.position.distanceTo(new T.Vector3(p.x,p.y,p.z));
   const aim=new T.Vector3();
   const limit=pursuit.aimDistance(camera.position,dir,focus);
-  // Find the visible surface, then trace again from the player to respect intervening cover.
-  for(let d=.2;d<limit+.25;d+=.25){
-   aim.copy(camera.position).addScaledVector(dir,Math.min(d,limit));
+  // Trace from the camera for aim, then fire from the player to respect nearby cover.
+  const origin=camera.position;
+  for(let d=Math.min(.2,limit);;){
+   aim.copy(origin).addScaledVector(dir,d);
    if(city.obstacle(aim.x,aim.z,.05)>aim.y||aim.y<=city.ground(aim.x,aim.z,aim.y)||heists.truck.hit(aim,0)||parkedHit(aim,t)||life.missileHit(aim,t,false,true)||
-      pursuit.missileHit(aim,t,false,true,false,0))break;
+      pursuit.missileHit(aim,t,false,true,false,0)||d>=limit)break;
+   d=Math.min(limit,d+.25);
   }
-  for(const o of life.footTargets){
-   const delta=new T.Vector3(o.x,o.y+.95,o.z).sub(camera.position),d=delta.dot(dir);
-   if(d<=0||d>=aim.distanceTo(camera.position))continue;
-   delta.addScaledVector(dir,-d);
-   if(Math.hypot(delta.x,delta.z)<.46&&Math.abs(delta.y)<.92)aim.copy(camera.position).addScaledVector(dir,d);
+  // Use horizontal depth for a standing target so steep views still aim at
+  // the torso intersection, where the round actually travels.
+  const horizontal=dir.x**2+dir.z**2;
+  let depth=aim.distanceTo(origin);
+  if(horizontal>.001)for(const o of life.footTargets){
+   if(o.ped.impact)continue;
+   const dx=o.x-origin.x,dz=o.z-origin.z;
+   const d=(dx*dir.x+dz*dir.z)/horizontal;
+   if(d<=0||d>=depth||Math.hypot(dx-d*dir.x,dz-d*dir.z)>=.34)continue;
+   const height=origin.y+d*dir.y-o.y;
+   if(height<0||height>1.86*(o.ped.sz||1))continue;
+   depth=d;
+   aim.copy(origin).addScaledVector(dir,d);
   }
-  sight.kick(i);
+  sight.kick(i,i===9?shotHand:0);
   const driving=p.mode===1;
   const start=driving?windowGun.position.clone():p.close&&firearms.includes(i)?camera.position.clone():new T.Vector3(p.x,p.y+1.34-(p.eyeDrop||0),p.z);
   if(driving){
    start.y+=.069;windowShot=t;windowFlash.visible=true;
   }
-  const v=start.clone();dir.subVectors(aim,start).normalize();
+  // A third-person camera can see a surface behind the muzzle. Keep the
+  // shot forward along the sight in that case.
+  const muzzleRay=aim.sub(start);
+  if(muzzleRay.dot(dir)>.01)dir.copy(muzzleRay).normalize();
   if(driving)windowGun.quaternion.setFromUnitVectors(barrelAxis,dir);
   const speed=[0,300,365,425,350,815,395,900,0,350,710,765][i];
   const shot={start,dir,range,speed,power:i===1?0:officerDamage[i],travel:0,point:start.clone()};
   rounds.push(shot);
-  v.copy(aim);
-  if(cap){
-   // A nearby sound can scare someone who never saw the shooter.
-   pursuit.trigger(1,false);
-   for(const a of life.footTargets)if(!a.ped.gang&&!a.ped.impact&&!a.ped.panic&&Math.hypot(a.x-p.x,a.z-p.z)<20){
-    a.ped.panic={x:a.x,z:a.z,fromX:p.x,fromZ:p.z,start:t,until:t+3.6,run:Math.random()<.72};
-   }
-  }
   if(driving){
-   const gap=windowGun.userData.muzzle+.08;
-   const length=Math.min(16,start.distanceTo(v)-gap);
-   if(length>0){
-    tracer.position.copy(start).addScaledVector(dir,gap+length/2);
-    tracer.quaternion.copy(windowGun.quaternion);tracer.scale.z=length;tracer.visible=true;
-   }else windowShot=-Infinity;
+   shot.muzzle=windowGun.userData.muzzle+.08;
+   windowRound=shot;
   }
+
  }
  // A brief sweep of the sight should not panic the whole sidewalk.
  let aimedPed=null,aimTime=0,nextCry=0;
@@ -1991,6 +2115,7 @@ function freeLife(ctx){
  function respawn(){
   heists.finish(false);
   const due=bill('Hospital',clamp(total()*.08,100,5000)*(data.insurance?.5:1));
+  if(inside)leave();
   endJob();p.health=100;pursuit.reset();const a=nearest(doors.filter(a=>a.kind==='Hospital'));
   if(a)ctx.arrive(a);else ctx.recover();
   const receipt=(a?.name||'Hospital')+(p.lifeMode?' · Medical bill '+due:' · Free treatment');
@@ -2069,8 +2194,8 @@ function freeLife(ctx){
   }
   if(trip){if(k==='KeyC')trip.view=(trip.view+1)%3;if(!p.lifeMode&&(k==='KeyE'||k==='Escape'))alight(true);return true}
   if(heists.keyPress(k))return true;
-  if(inside&&room.store&&(k==='KeyZ'||k==='KeyQ')){
-   if(k==='KeyQ')choose();else toggleStoreGun();
+  if(canDrawIndoors()&&(k==='KeyZ'||k==='KeyQ')){
+   if(k==='KeyQ')choose();else toggleIndoorGun();
    return true;
   }
   if(shopDriving){
@@ -2126,5 +2251,5 @@ function freeLife(ctx){
   earn(receipt.amount,data.sandbox?label+' · '+money(receipt.amount):label);
   save();
  }
- return {drawVenue,wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ return {drawVenue,wheel,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

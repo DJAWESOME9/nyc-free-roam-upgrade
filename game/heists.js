@@ -80,6 +80,22 @@ function heistFloor(k,place,D){
   const o=guest(x,0,z,0,PI+turn);people.push(o);return o;
  });
  const clerk=guest(-2.25,0,D-6.38,0,PI,['','','STAFF',bank?0x235367:gems?0x402d46:0x657382,0x1b2534,0xffdc85,bank||gems?'suit':'apron']);
+ const cashierFights=arms&&random()<.42;
+ let cashierGun=null,cashierFlash=null;
+ if(arms){
+  cashierGun=carriedModel(2);
+  cashierGun.traverse(o=>{
+   if(o.geometry)o.geometry=o.geometry.clone();
+   if(o.material)o.material=o.material.clone();
+  });
+  cashierFlash=new T.Mesh(new T.OctahedronGeometry(.105),new T.MeshBasicMaterial({color:0xffcc70}));
+  cashierFlash.position.set(0,.07,-cashierGun.userData.muzzle-.075);
+  cashierFlash.visible=cashierGun.visible=false;
+  cashierGun.add(cashierFlash);clerk.sockets.hands[1].add(cashierGun);
+  motion.push((t,dt)=>{
+   if(clerk.userData.counterCrouch)clerk.userData.update(t,dt,0,0,{crouch:clerk.userData.counterCrouch});
+  });
+ }
  // The live marker follows the current interaction rather than a fixed camera angle.
  const marker=group(scene);marker.visible=false;
  const light=new T.MeshBasicMaterial({color:0xffbc40});
@@ -214,7 +230,7 @@ function heistFloor(k,place,D){
   o.userData.surrender=true;o.userData.held=true;
   o.rotation.order='YXZ';o.rotation.x=down?-PI/2+.04:0;o.position.y=down?.2:0;
  }
- return {exit,points,response,clerk,hostages,drill,
+ return {exit,points,response,clerk,hostages,drill,cashierFights,cashierGun,cashierFlash,
   inSight:camera=>cashierInSight(camera,clerk,people,k.walls),
   aimedAt:(camera,o)=>aimingAt(camera,o.position,k.walls),
   down:o=>stand(o,true),
@@ -276,6 +292,9 @@ function heistSystem(api){
  const stars=h=>Math.min(5,h.spec.stars+Number(!!h.prize)+Number(!!h.big)+Number(h.time<=0));
  const crew=()=>heistCrew.filter(c=>(api.data.crew||[]).includes(c.id));
  const escapeRange=h=>h.has.driver?60:75;
+ const returnFire=document.createElement('button');
+ returnFire.textContent='Fire';returnFire.hidden=true;returnFire.onclick=fireAtCashier;
+ choices.insertBefore(returnFire,exit);
  const aim=make('div','cashierAim','');
  // The Big Score: case a bank, collect the gear, then take the vault for four times the money.
  const goal=make('div','heistGoal','<em></em><span></span><button>GPS</button>');
@@ -704,6 +723,50 @@ function heistSystem(api){
    flash(h,'Vault open · Grab the reserve');callout(h,'muscle','She is open! Fill the bag!','We are in.');
   }
  }
+ function cashierFight(h,dt){
+  if(h.task?.clerk||h.cashierDown)return;
+  const {store}=h,{clerk,cashierGun,cashierFlash}=store,v=clerk.position;
+  const at=api.room.location,dx=at.x-v.x,dz=at.z-v.z;
+  cashierFlash.visible=h.elapsed<(h.cashierFlashUntil||0);
+  if(!h.cashierDraw){
+   h.cashierNerve=store.aimedAt(api.camera,clerk)?0:(h.cashierNerve||0)+dt;
+   if(h.cashierNerve<1.2)return;
+   h.cashierDraw=h.elapsed+.8;clerk.userData.held=true;
+   clerk.userData.surrender=false;
+   flash(h,'Cashier reaching under the counter');
+  }
+  clerk.rotation.y=-Math.atan2(dx,-dz);
+  if(h.elapsed<h.cashierDraw){
+   clerk.userData.counterCrouch=Math.sin(Math.PI*(h.cashierDraw-h.elapsed)/.8)*.83;
+   return;
+  }
+  clerk.userData.counterCrouch=0;
+  if(!cashierGun.visible){
+   cashierGun.visible=clerk.userData.armed=true;
+   flash(h,'Cashier armed · Take cover');
+  }
+  const clear=Math.hypot(dx,dz)<15&&!api.room.blocksSound(v,{...at,y:at.y-(p.crouch||0)*.48});
+  if(!clear){h.cashierFireAt=0;return}
+  h.cashierFireAt||=h.elapsed+.65;
+  if(h.elapsed<h.cashierFireAt)return;
+  h.cashierFireAt=h.elapsed+1.45;h.cashierFlashUntil=h.elapsed+.09;
+  cashierFlash.visible=true;api.gunshot(p);api.hurt(13,v);
+ }
+ function fireAtCashier(){
+  const h=run;
+  if(!h||h.phase!=='collect'||!h.store.cashierGun?.visible||h.cashierDown||h.response?.grabbed||p.paused||h.elapsed<(h.nextCounterShot||0))return;
+  h.nextCounterShot=h.elapsed+.3;
+  if(!api.fireIndoor())return;
+  const {store}=h;
+  if(!store.aimedAt(api.camera,store.clerk))return;
+  h.cashierHits=(h.cashierHits||0)+1;
+  h.cashierFireAt=h.elapsed+.95;
+  if(h.cashierHits<2){flash(h,'Cashier staggered');return}
+  h.cashierDown=true;
+  store.cashierFlash.visible=store.cashierGun.visible=store.clerk.userData.armed=false;
+  store.down(store.clerk);
+  flash(h,'Cashier down');
+ }
  function cashierEscape(h,dt){
   const {store}=h,clerk=store.clerk,v=clerk.position;
   const exit={x:store.exit.x,z:store.exit.z+.9};
@@ -772,7 +835,7 @@ function heistSystem(api){
   if(!h||h.phase==='escape'||h.response?.grabbed)return;
   if(h.phase==='approach'){
    if(typeof multiplayer!=='undefined')multiplayer.phase('end');
-   h.store.focus(null);aim.hidden=true;run=null;panel.hidden=true;api.restoreBar();return;
+   h.store.focus(null);aim.hidden=true;if(!h.online)api.clearActivitySave('heist');run=null;panel.hidden=true;api.restoreBar();return;
   }
   if(h.task?.clerk){flash(h,'Wait for the clerk to hand over the cash');return}
   if(!target(h).atExit){
@@ -787,19 +850,79 @@ function heistSystem(api){
   if(h.has.driver||h.coop)h.car=api.getaway();
   if(typeof multiplayer!=='undefined')multiplayer.phase('escape',h.coop?{car:{x:h.car.x,z:h.car.z}}:undefined);
   callout(h,'driver','Car is at the curb. Get in and drive!','Outside. Now lose them.');
+  makeBag();street();
+ }
+ function makeBag(){
   // A separate mesh follows the avatar even when the player's outfit changes.
   bag=new T.Group();
   const geo=new T.BoxGeometry();
   for(const [x,y,z,w,height,d,c] of [[0,.19,.41,.55,.35,.32,0x152432],[-.16,.19,.41,.047,.37,.34,0xd0a15f],[.16,.19,.41,.047,.37,.34,0xd0a15f],[0,.23,.58,.16,.07,.012,0xffc069]]){
    const m=new T.Mesh(geo,new T.MeshLambertMaterial({color:c}));m.scale.set(w,height,d);m.position.set(x,y,z);bag.add(m);
   }
-  street();
+ }
+ function snapshot(){
+  if(!run||run.online)return null;
+  const h=run,store=h.store;
+  const state=Object.fromEntries(Object.entries(h).filter(([,v])=>
+   typeof v==='boolean'||typeof v==='string'||Number.isFinite(v)));
+  return {site:key(h.site),state,crew:h.hired.map(c=>c.id),gear:h.gear,
+   car:h.car?{x:h.car.x,y:h.car.y,z:h.car.z,yaw:h.car.yaw}:null,
+   pending:pursuit.dispatchPending,draw:h.weapon?.draw,
+   points:store?.points.map(a=>({value:a.value,got:a.got,taken:!!a.taken,open:!!a.open,appraise:a.appraise,broken:a.broken})),
+   selected:store?.points.indexOf(h.selected),
+   task:h.task?{...h.task,a:store.points.indexOf(h.task.a)}:null,
+   hero:h.hero?{left:h.hero.left,held:h.hero.held,index:store.hostages.indexOf(h.hero.o)}:null,
+   clerk:store?{position:store.clerk.position.toArray(),yaw:store.clerk.rotation.y,armed:!!store.cashierGun?.visible}:null,
+   response:h.response?store.response.snapshot():null};
+ }
+ function restore(saved){
+  if(!saved||run||api.job||!['approach','collect','escape'].includes(saved.state?.phase))return;
+  const site=doors.find(a=>a.b&&key(a)===saved.site),state=saved.state;
+  if(!site)return;
+  const indoors=state.phase!=='escape',store=indoors&&api.inside===site?api.room.store:null;
+  if(indoors&&(!store||saved.points?.length!==store.points.length))return;
+  const weapon=indoors?api.draw():null;
+  if(indoors&&!weapon)return;
+  const hired=heistCrew.filter(c=>saved.crew?.includes(c.id)),has=Object.fromEntries(hired.map(c=>[c.id,true]));
+  const h=run={...state,site,spec:kindOf(site),store,weapon,hired,has,gear:saved.gear||[],
+   car:saved.car,coop:false,online:false};
+  if(h.forced&&!p.police)pursuit.enable(true);
+  if(!indoors){
+   if(saved.pending&&!p.wanted)pursuit.alarm(stars(h),null,true);
+   if(h.car&&!h.drove&&p.parkedVehicle)api.findGetaway(p.parkedVehicle);
+   makeBag();street(0);return;
+  }
+  weapon.draw=saved.draw||0;
+  put(cycle,controls.name('KeyT')+' · Next');
+  api.bar.hidden=true;panel.hidden=false;goal.hidden=true;
+  aim.hidden=h.phase!=='approach';
+  if(h.phase==='collect'){
+   h.witness=store.clerk;store.panic();
+   saved.points.forEach((point,i)=>{
+    const a=store.points[i];
+    Object.assign(a,point);
+    if(a.door&&a.open)a.door.rotation.y=-1.77;
+    if(a.cover&&a.broken!=null)a.cover.visible=false;
+    if(a.taken)a.stock.visible=false;
+   });
+   const a=store.points[saved.task?.a];
+   if(a)h.task={...saved.task,a};
+   const o=store.hostages[saved.hero?.index];
+   if(o){h.hero={o,left:saved.hero.left,held:saved.hero.held};store.rise(o)}
+   if(saved.clerk){
+    store.clerk.position.fromArray(saved.clerk.position);store.clerk.rotation.y=saved.clerk.yaw;
+    if(h.cashierDown)store.down(store.clerk);
+    if(store.cashierGun)store.cashierGun.visible=store.clerk.userData.armed=saved.clerk.armed;
+   }
+   if(saved.response)h.response=store.response.restore(saved.response,api.room,stars(h),p.police,p);
+  }else saved.points.forEach((point,i)=>Object.assign(store.points[i],point));
+  h.selected=store.points[saved.selected]||store.priority;
  }
  function finish(success,settled=false){
   // Arrest and hospital both end here, so a truck job in progress is lost too.
   if(!success&&truck.active)truck.fail(p.health?'BUSTED':'WASTED','The Sentinel job went bad');
   if(!run)return;
-  const h=run;run=null;panel.hidden=aim.hidden=true;holding=false;
+  const h=run;if(!h.online)api.clearActivitySave('heist');run=null;panel.hidden=aim.hidden=true;holding=false;
   if(!settled&&typeof multiplayer!=='undefined')multiplayer.phase('end');
   if(h.car)api.clearGPS();
   if(h.forced)setTimeout(()=>{if(!run&&!p.wanted)pursuit.enable(false)},0);
@@ -875,6 +998,7 @@ function heistSystem(api){
   if(!h||h.phase==='escape')return;
   if(h.coop&&multiplayer.jobLost)return h.phase==='approach'?depart():finish(false);
   h.elapsed+=dt;
+  returnFire.hidden=!h.store.cashierGun?.visible||!!h.response?.grabbed;
   if(h.phase==='approach'){
    const cashier=h.store.clerk.position,{x,z}=api.room.location;
    const dist=Math.hypot(cashier.x-x,cashier.z-z);
@@ -899,14 +1023,18 @@ function heistSystem(api){
   if(before>8&&h.time<=8)callout(h,'driver','Sirens two blocks out. Wrap it up!','Sirens. Wrap it up.');
   if(h.time<=0){
    h.response=h.store.response.update(Math.min(dt,-h.time),api.room,stars(h),p.police,p,api.hurt);
-   if(!p.health){finish(false);api.leave();return}
+   if(!p.health)return;
    if(h.response.caught){
     if(p.police){finish(false);api.caught(stars(h))}
     else{finish(false);api.leave()}
     return;
    }
   }
-  if(h.site.kind==='Arms')cashierEscape(h,dt);
+  if(h.site.kind==='Arms'){
+   if(h.store.cashierFights)cashierFight(h,dt);
+   else cashierEscape(h,dt);
+   if(!p.health)return;
+  }
   else crowd(h,dt);
   let {a,d,arrow,back,done,atExit}=target(h);
   const task=h.task;
@@ -971,12 +1099,14 @@ function heistSystem(api){
  function keyPress(code){
   if(!run||run.phase==='escape')return false;
   if(run.response?.grabbed){if(code==='KeyG')run.store.response.resist();return true}
-  if(code==='KeyZ'&&run.phase==='approach')depart();
+  if(code==='KeyG'&&run.site.kind==='Arms')fireAtCashier();
+  else if(code==='KeyR'&&run.site.kind==='Arms')api.reloadIndoor();
+  else if(code==='KeyZ'&&run.phase==='approach')depart();
   else if(code==='KeyJ'){api.keys.add(code);act()}
   else if(code==='KeyT')nextLoot();
   else if(code==='KeyE'||code==='Escape')depart();
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {truck,turf,tick:scoreTick,directory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {snapshot,restore,truck,turf,tick:scoreTick,directory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
 }

@@ -80,3 +80,45 @@ const left=puncture(1),right=puncture(2),rear=puncture(8),both=puncture(3);
 assert(left.x<0&&Math.abs(left.x+right.x)<.001&&rear.x>0&&rear.x<right.x);
 assert(Math.abs(both.x)<.01&&both.speed<right.speed);
 console.log('Personal car puncture direction, axle and drag checks passed');
+
+function railImpact(height){
+ const p={x:48,y:0,z:8,mode:1,yaw:0,carStyle:0};
+ const rail={x:20,z:0,w:.2,d:30,u:0,v:1,h:1.15,base:-.12,rail:true};
+ const impacts=[];
+ const physics=ctx.createPhysics({
+  real:true,ground:()=>0,obstacle:()=>-4,highway:()=>null,crossing:()=>null,rails:[rail],
+  closest:()=>({d:0,r:{width:8}})
+ },p,{}, {impact:hit=>impacts.push(hit)});
+ Object.assign(p,{y:height,vz:-18,vy:height?3:0,speed:18,grounded:height===0});
+ for(let i=0;i<48;i++)physics.step(1/120);
+ return {p,impacts};
+}
+const low=railImpact(.1),high=railImpact(3);
+assert(low.p.z>2.49&&low.impacts.length===1,'Airborne car at bumper height hits the rotated rail across the grid boundary');
+assert(high.p.z<1&&high.impacts.length===0,'Airborne car clears the rail above its height');
+assert.equal(low.impacts[0].impactSpeed,18,'Crash audio receives the closing speed before the bounce');
+console.log('Rotated rail contact and airborne clearance passed.');
+
+function damagedDrive(side,front){
+ const wall={x:side*1.73,z:0,w:1,d:.2,h:2};
+ const p={x:0,y:0,z:front?8:-8,mode:1,yaw:0,carStyle:0};
+ const physics=ctx.createPhysics({
+  real:true,ground:()=>0,obstacle:()=>-4,highway:()=>null,crossing:()=>null,colliders:[wall],
+  closest:()=>({d:0,r:{width:8}})
+ },p,{});
+ const speed=front?22:-22;
+ Object.assign(p,{vz:-speed,speed});
+ for(let i=0;i<80&&!p.crashDamage;i++)physics.step(1/120);
+ assert(p.crashDamage&&p.damage>0);
+ const damage=p.damage,condition=p.crashDamage;
+ Object.assign(p,{x:10,z:10,yaw:0});
+ physics.reset();
+ assert.equal(p.crashDamage,null);
+ Object.assign(p,{damage,crashDamage:condition});
+ for(let i=0;i<270;i++)physics.step(1/120,{dir:1});
+ return p;
+}
+const nose=damagedDrive(1,true),mirror=damagedDrive(-1,true),tail=damagedDrive(1,false);
+assert(nose.crashDamage.engine>.25&&tail.crashDamage.engine===0&&nose.speed<tail.speed);
+assert(nose.crashDamage.fr>nose.crashDamage.fl&&nose.x>10&&mirror.x<10);
+console.log('Front impacts reduce power, and left and right corner damage pull the steering in opposite directions.');

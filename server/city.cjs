@@ -175,7 +175,12 @@ function createCityServer({ capacity = 8 } = {}) {
         }
         if (Number.isInteger(data.shots) && data.shots > 0 && data.shots <= 2 && now >= (player.nextShotSound || 0)) {
           player.nextShotSound = now + (data.shots === 2 ? 90 : 45);
-          relaySound(player, 'shot', { count: data.shots }, 125, 28);
+          const payload = { count: data.shots };
+          if (Array.isArray(data.shotWeapons) && data.shotWeapons.length === data.shots
+            && data.shotWeapons.every(weapon => [2, 3, 4, 5, 6, 7, 9, 10, 11].includes(weapon))) {
+            payload.weapons = data.shotWeapons;
+          }
+          relaySound(player, 'shot', payload, 125, 28);
         }
         if (data.horn === true && mode === 1 && !player.pose.indoors && now >= (player.nextHorn || 0)) {
           player.nextHorn = now + 330;
@@ -222,6 +227,7 @@ function createCityServer({ capacity = 8 } = {}) {
       combat.health = Math.max(0, combat.health - 25);
       combat.revision++;
       if (!combat.health) {
+        combat.fatalSource = { x: from.x, z: from.z };
         target.respawnAt = now + 2000;
         const amount = Math.min(500, Math.floor((target.carriedCash || 0) / 10));
         if (amount) {
@@ -246,6 +252,7 @@ function createCityServer({ capacity = 8 } = {}) {
         return reply(res, 409, { error: 'Respawn is unavailable' });
       }
       player.combat.health = 100;
+      delete player.combat.fatalSource;
       player.combat.revision++;
       player.protectedUntil = Date.now() + 4000;
     } else if (route === 'bag/pickup') {

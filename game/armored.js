@@ -150,7 +150,7 @@ function armoredSystem(api){
     job.bump=.8;p.damage=Math.min(.85,(p.damage||0)+.04);api.blast(true);damage(Math.min(30,closing*1.5));
    }
    p.speed*=.55;p.vx*=.55;p.vz*=.55;
-  }else if(job.speed>4&&!job.bump){job.bump=1;api.hurt(18)}
+  }else if(job.speed>4&&!job.bump){job.bump=1;api.hurt(18,job)}
  }
  function guards(dt){
   for(const g of job.guards){
@@ -165,7 +165,7 @@ function armoredSystem(api){
    if(near&&clock>=g.fireAt){
     g.fireAt=clock+1.6+Math.random();g.shot=clock;api.gunshot(v);
     const landed=Math.random()<Math.max(.15,.65-d*.017)*(p.mode===1?.5:1);
-    if(landed)api.hurt(5);
+    if(landed)api.hurt(5,v);
     const from=new T.Vector3(v.x,v.y+1.35,v.z),to=new T.Vector3(p.x+(landed?0:2),p.y+1,p.z);
     g.tracer.position.lerpVectors(from,to,.5);g.tracer.scale.z=from.distanceTo(to);g.tracer.lookAt(to);
    }

@@ -231,7 +231,7 @@ function createImpactFX(scene,city) {
   const heliMetal=[0xe49b1b,0x26333d,0x252729,0xffb216,0x939a9b,0x222c39,0x3e4248];
   const carMetal=[0xff590e,0x718590,0x263238,0x111518,0x252e39];
   function blast(x,y,z,vx=0,vy=0,vz=0,water=false) {
-    clear();
+    clear(true);
     const surface=floorAt(x,z),close=water||Math.abs(surface-y)<3.51;
     const base=water?-2.92:y+.753;
     const ratio=Math.min(1,49/Math.max(1,Math.hypot(vx,vz)));
@@ -296,6 +296,56 @@ function createImpactFX(scene,city) {
       puff(x,y+.11,z,range(-1.82,1.82)-vx*.103,range(.44,1.43),range(-1.82,1.82)-vz*.103,
         .226,range(1.04,1.45+q),.551+q*.5,grit,.22+.265*q);
     flash={x,y:y+.17,z,q,age:0};
+  }
+  function glass(x,y,z,vx,vz,intensity){
+    group.visible=true;
+    const speed=Math.min(1,28/Math.max(1,Math.hypot(vx,vz)));
+    const colors=[0xbddce8,0x749cad,0xd8f1ff];
+    for(let i=0;i<Math.round(8+intensity*18);i++){
+      const a=random()*twice,v=range(1,4.4);
+      fragment(x+range(-.23,.23),y+range(0,.43),z+range(-.24,.24),
+        Math.cos(a)*v+.19*vx*speed,range(.9,4.6),Math.sin(a)*v+.19*vz*speed,
+        range(.024,.099),colors[i%colors.length],range(.54,1.65));
+    }
+  }
+  const bulletMarks=new T.Group();
+  bulletMarks.name='Street bullet impacts';scene.add(bulletMarks);
+  const markGeo=new T.PlaneGeometry(1,1);
+  const markMaterial=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
+    vertexShader:`varying vec2 at;void main(){at=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 at;void main(){
+      float r=length(at)+.055*sin(17.*atan(at.y,at.x));
+      float crater=1.-smoothstep(.18,.38,r);
+      float rim=smoothstep(.26,.44,r)*(1.-smoothstep(.48,.83,r));
+      gl_FragColor=vec4(mix(vec3(.48,.44,.39),vec3(.079,.069,.058),crater),max(crater*.88,rim*.64));
+    }`
+  });
+  const normalAxis=new T.Vector3(0,0,1);
+  let nextMark=0;
+  function bulletImpact(point,dir,surface,normal){
+    const {x,y,z}=point;
+    group.visible=true;
+    if(surface==='glass'){
+      glass(x,y,z,dir.x*5,dir.z*5,.12);
+      return;
+    }
+    const metal=surface==='metal';
+    const rubber=surface==='rubber';
+    if(metal)for(let i=0;i<8;i++){
+      tracer(x,y,z,-dir.x*3+range(-2.5,2.5),range(.3,4),-dir.z*3+range(-2.5,2.5),range(.013,.03),range(.08,.24));
+    }
+    for(let i=0;i<(rubber?2:4);i++){
+      puff(x,y,z,-dir.x*1.2+range(-.65,.65),range(.15,.85),-dir.z*1.2+range(-.65,.65),
+        .045,range(.21,.39),range(.18,.45),rubber?soot:metal?warm:grit,.66);
+    }
+    if(!normal)return;
+    let mark=bulletMarks.children[nextMark];
+    if(!mark){mark=new T.Mesh(markGeo,markMaterial);bulletMarks.add(mark)}
+    mark.position.copy(point).addScaledVector(normal,.012);
+    mark.quaternion.setFromUnitVectors(normalAxis,normal);
+    mark.rotateZ(random()*twice);mark.scale.setScalar(range(.105,.17));
+    nextMark=(nextMark+1)%112;
   }
   const tracks=[],lastWheel=[null,null],trackCap=468;
   const tireGeom=instanced(trackCap,['aMark','bMark']);
@@ -513,12 +563,13 @@ function createImpactFX(scene,city) {
     vehicle(dt,p);fire(dt);updateClouds(dt);updateDebris(dt);drawTracks();
     group.visible=!!(gas.length||fragments.length||streaks.length||tracks.length||burst||flash);
   }
-  function clear() {
+  function clear(keepBulletMarks=false) {
+    if(!keepBulletMarks){bulletMarks.clear();nextMark=0}
     gas.length=fragments.length=streaks.length=tracks.length=0;
     lastWheel[0]=lastWheel[1]=null;burst=flash=null;carPuffs=tirePuffs=downwash=0;
     for(const mesh of group.children)mesh.visible=false;
     group.visible=false;pieces.count=cloudGeom.instanceCount=streakGeom.instanceCount=tireGeom.instanceCount=0;
   }
   clear();
-  return {blast,spark,update,clear};
+  return {blast,spark,glass,bulletImpact,update,clear};
 }

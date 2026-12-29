@@ -270,10 +270,10 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   x=offset;z=D-1.16;yaw=0;pitch=.08;opening=1;openTime=1.1;
   if(walkHeight(x,z,0)===null)go(directory[0]);
  }
- function follow(camera,dt,aiming,crouch){
+ function follow(camera,dt,aiming,crouch,pull=0){
   const s=Math.sin(yaw),c=Math.cos(yaw);
   const shoulder=aiming?.66:.28;
-  const back=aiming?2.12:3.18;
+  const back=(aiming?2.12:3.18)+2.45*pull;
   const angle=clamp(.195+pitch,-.86,1.12);
   const dx=-s*Math.cos(angle)*back+c*shoulder,dz=c*Math.cos(angle)*back+s*shoulder;
   const dy=Math.sin(angle)*back,base=y+1.39-.44*crouch;
@@ -296,7 +296,12 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   camera.position.set(x+dx*arm,mix(height,y+3.08,tight),z+dz*arm);
   const elevation=Math.atan2(camera.position.y-(y+.98-.36*crouch),Math.max(.34,back*arm+.43));
   camera.rotation.set(mix(-pitch-(aiming?.045:.15),-elevation,tight),-yaw,0,'YXZ');
-  camera.fov=66;camera.updateProjectionMatrix();
+  if(pull){
+   const target=new T.Quaternion().setFromRotationMatrix(
+    new T.Matrix4().lookAt(camera.position,new T.Vector3(x,y+.36,z),camera.up));
+   camera.quaternion.slerp(target,pull);
+  }
+  camera.fov=66+6*pull;camera.updateProjectionMatrix();
   return arm;
  }
  function preview(renderer,target){
@@ -368,8 +373,18 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    drawBayVehicle(truck,pose.truckOffset,0,0,()=>renderer.render(scene,camera));
   });
  }
- const api={compose:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
-  render(camera,renderer,t,dt,dir,turn,drag,lift,run=false,weapon=null,avatar,crouch=0){
+ const api={compose:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+  restorePose(pose){
+   if(!pose)return;
+   const {x:X,y:Y,z:Z,yaw:heading,pitch:look}=pose;
+   if(![X,Y,Z,heading,look].every(Number.isFinite))return;
+   const h=walkHeight(X,Z,Y);
+   if(h===null)return;
+   x=X;y=h;z=Z;yaw=heading;pitch=clamp(look,-.98,.98);
+   forward=side=0;
+  },
+  render(camera,renderer,t,dt,dir,turn,drag,lift,run=false,weapon=null,avatar,crouch=0,deathAge=null,deathHeading=yaw){
+   if(deathAge!==null)forward=side=0;
    const strafe=matchMedia('(pointer:fine)').matches?turn:0;
    yaw+=(turn-strafe)*dt*2.06+drag;pitch=clamp(pitch+lift,-.98,.98);
    const speed=(crouch>.05?2.75*(1-.53*crouch):run?8.25:2.75)/Math.max(1,Math.hypot(dir,strafe));
@@ -382,7 +397,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
     const a=walkHeight(X,z);if(a!==null){x=X;y=a}
     const b=walkHeight(x,Z);if(b!==null){z=Z;y=b}
    }
-   if(!weapon){
+   if(!weapon&&deathAge===null){
     // Walking at the door of a walk-in venue opens it.
     if(api.compose&&dir&&nearExit()&&Math.sign(dir)*Math.cos(yaw)<-.6)openExit();
     openTime=Math.max(0,openTime-dt);
@@ -398,7 +413,8 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
     // Once aboard and standing still, turn to face the doors.
     if(riding&&!dir&&!turn&&!weapon){const gap=Math.atan2(Math.sin(PI-yaw),Math.cos(PI-yaw));yaw+=gap*(1-Math.exp(-7*dt));pitch=0}
    }
-   if(riding&&!weapon)elevator.view(camera,x,y,ride.shake||0);else follow(camera,dt,!!weapon,crouch);
+   if(riding&&!weapon&&deathAge===null)elevator.view(camera,x,y,ride.shake||0);
+   else follow(camera,dt,!!weapon,crouch,deathAge===null?0:T.MathUtils.smoothstep(deathAge,0,1.4));
    const owner=avatar.parent,visible=avatar.visible;
    const dx=(x-ox)/Math.max(dt,.0001),dz=(z-oz)/Math.max(dt,.0001);
    walkSpeed=Math.hypot(dx,dz);
@@ -407,6 +423,8 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    avatar.userData.aimPitch=pitch;avatar.userData.aimYaw=0;
    avatar.userData.lower=weapon?1-weapon.draw:1;avatar.userData.loadPose=avatar.userData.reach=0;
    avatar.userData.update(t,dt,v,0,{sideSpeed:dx*c+dz*s,turnInput:turn,footHeight,crouch});
+   if(deathAge!==null)avatar.userData.collapse(deathAge,y,yaw,.42,deathHeading,
+    (X,Z)=>walkHeight(X,Z)!==null);
    avatar.visible=true;
    // The city owns this avatar and its attachments even when the room is disposed.
    scene.add(avatar);

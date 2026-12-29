@@ -19,9 +19,24 @@ const shiftCatalog=[
  ['Train operator',4,900,'Drive two station stops and work the doors']
 ];
 const shiftFleet=new Map();
-function startShift(ctx,job,finish,operate){
+function raceLeg(from,to,path){
+ const points=[from,...(path||[]),to];
+ let length=0,angle=0;
+ for(let i=1;i<points.length;i++){
+  const dx=points[i].x-points[i-1].x,dz=points[i].z-points[i-1].z;
+  const distance=Math.hypot(dx,dz);
+  length+=distance;
+  // Ignore the final pin offset when the route ends at a snapped road point.
+  if(distance>.01&&(!path||i<points.length-1))angle=Math.atan2(dx,dz);
+ }
+ return {length,angle};
+}
+function startShift(ctx,job,finish,operate,saved){
  const {scene,p,models,city,doors,camera,notify}=ctx;
  const {name,type}=job;
+ const origin=saved?.origin??{x:p.x,z:p.z};
+ const seed=saved?.seed??Math.floor(Math.random()*2**32);
+ let randomState=seed,restoring=!!saved,flightOrigin=saved?.flightOrigin;
  const previousView=p.close;
  const personal=models[1],style=p.carStyle;
  let vehicle,privateAircraft;
@@ -69,8 +84,11 @@ function startShift(ctx,job,finish,operate){
  const gap=(a,b=p)=>Math.hypot(a.x-b.x,a.z-b.z);
  const grade=a=>city.ground(a.x,a.z,a.y??upland(a.x,a.z));
  const nearest=(list,from=p)=>list.reduce((best,a)=>!best||gap(a,from)<gap(best,from)?a:best,null);
- const random=list=>list[Math.floor(Math.random()*list.length)];
- const corners=city.intersections.filter(a=>gap(a)<2600&&gap(a)>45&&grade(a)>=0&&city.obstacle(a.x,a.z,2)<upland(a.x,a.z)+.4&&!city.highway(a.x,a.z));
+ const random=list=>{
+  randomState=(Math.imul(randomState,1664525)+1013904223)>>>0;
+  return list[Math.floor(randomState/2**32*list.length)];
+ };
+ const corners=city.intersections.filter(a=>gap(a,origin)<2600&&gap(a,origin)>45&&grade(a)>=0&&city.obstacle(a.x,a.z,2)<upland(a.x,a.z)+.4&&!city.highway(a.x,a.z));
  const used=[];
  function street(from,min,max,title){
   const pool=corners.filter(c=>used.every(u=>gap(c,u)>65));
@@ -311,9 +329,9 @@ function startShift(ctx,job,finish,operate){
   const flag=group(site,7,0,-1.8);
   part(flag,0,1.37,0,.09,2.7,.09,black);
   sign(flag,bus?'CITY BUS':executive?'CAR SERVICE':'TAXI',0,2.55,0,2.9,bus?'#135280':'#b47200');
-  const a=street(p,125,430),b=street(a,260,600);
+  const a=street(flightOrigin||origin,125,430),b=street(a,260,600);
   const runs=bus?[a,b,street(b,360,720)]:[a,executive?service('Hotel',a,'Hotel entrance'):street(a,520,1100)];
-  let miles=0;
+  stats.fareStart=0;
   const aboard=group(kit);aboard.visible=false;
   for(let j=0;j<(bus?3:1);j++){
    const x=bus?-.55:.45,y=bus?1.88:1.04,z=bus?4.69:.4;
@@ -331,11 +349,11 @@ function startShift(ctx,job,finish,operate){
    const off=bus?[0,2,3][j]:j,on=bus?[3,2,0][j]:1-j;
    step(stop,1,bus?'Stop '+(j+1)+' · '+[off?off+' exiting':'',on?on+' boarding':''].filter(Boolean).join(', '):j?executive?'Unload bags at the hotel':'Pull over and settle the fare':executive?'Welcome the client':'Stop for the waving passenger',bus?'Open doors':j?'Let out':'Board',{
     duration:bus?4:2.2,range:12,
-    enter(){miles=mileage;aboard.visible=j>0;riders.forEach((o,i)=>o.visible=i<on)},
+    enter(){stats.fareStart=mileage;aboard.visible=j>0;riders.forEach((o,i)=>o.visible=i<on)},
     info(){
      if(bus)return ['First stop','3 aboard','Last stop'][j];
      if(!j)return 'Pull in beside the sign';
-     return executive?'Comfort '+Math.round(quality)+'% · Avoid sharp turns':'Meter $'+Math.min(180,Math.floor((mileage-miles)*.14))+' · Tip $'+Math.round(quality*.8);
+     return executive?'Comfort '+Math.round(quality)+'% · Avoid sharp turns':'Meter $'+Math.min(180,Math.floor((mileage-stats.fareStart)*.14))+' · Tip $'+Math.round(quality*.8);
     },
     animate(k){
      const door=local(1.25,0,bus?-1.55:.52);
@@ -349,7 +367,7 @@ function startShift(ctx,job,finish,operate){
      });
      if(executive&&j){bag.visible=k>.22;bag.position.lerpVectors(local(0,1,2),new T.Vector3(6,0,0),k)}
     },
-    done(){if(!bus&&j)stats.bonus=executive?Math.round(quality*2):Math.round(quality*.8)+Math.min(180,Math.floor((mileage-miles)*.14))}
+    done(){if(!bus&&j)stats.bonus=executive?Math.round(quality*2):Math.round(quality*.8)+Math.min(180,Math.floor((mileage-stats.fareStart)*.14))}
    });
   });
  }
@@ -366,13 +384,13 @@ function startShift(ctx,job,finish,operate){
   part(parcel,0,h+.012,0,pizza?.4:.085,.023,.51,pizza?red:0xe5ba7c);
   sign(parcel,pizza?'PIZZA':'EXPRESS',0,h/2,.257,.56,pizza?'#c92f23':'#194574');
   const label=random(pizza?['Maya','Nico','Lee']:['3A','4B','7C']),choices=pizza?['Maya','Nico','Lee']:['3A','4B','7C'];
-  let heat=100;
+  stats.heat=100;
   step(a,1,pizza?'Check the order and pack it':'Scan the shipping label',pizza?'Pack order':'Scan parcel',{
    range:12,duration:1.6,info:()=>pizza?'Order for '+label+' · Two pies':'Signature required · Apt '+label,
    animate(k){parcel.position.set(5,1.2+.5*k,.05+k);parcel.rotation.y=k*.8},
    done(){desk.visible=false;recipient.visible=true;parcel.rotation.y=0;kit.add(parcel);parcel.position.set(0,1.03,1.84)}
   });
-  step(b,1,'Park near the customer',pizza?'Take pizzas':'Unload parcel',{duration:.7,info:()=>pizza?label+' · '+Math.round(heat)+'% heat':'Apt '+label,animate(k,dt){heat=Math.max(0,heat-dt*.65)},done(){carry.add(parcel);parcel.position.set(0,1,-.39);ctx.mode(0)}});
+  step(b,1,'Park near the customer',pizza?'Take pizzas':'Unload parcel',{duration:.7,info:()=>pizza?label+' · '+Math.round(stats.heat)+'% heat':'Apt '+label,animate(k,dt){stats.heat=Math.max(0,stats.heat-dt*.65)},done(){carry.add(parcel);parcel.position.set(0,1,-.39);if(!restoring)ctx.mode(0)}});
   step(b,0,pizza?'Confirm the customer’s name':'Match the apartment buzzer','Confirm',{
    range:7,options:choices,correct:choices.indexOf(label),retry:'Wrong recipient · Check the order',info:()=>pizza?'Ticket for '+label:'Label reads '+label,done(){recipient.rotation.y=PI/2}
   });
@@ -383,11 +401,11 @@ function startShift(ctx,job,finish,operate){
     if(parcel.parent!==site)site.attach(parcel);
     const from=site.worldToLocal(models[0].localToWorld(new T.Vector3(0,1,-.4)));
     parcel.position.lerpVectors(from,new T.Vector3(3.7,1,0),k);
-   },done(){stats.bonus=Math.round((pizza?heat:quality)*.65)}
+   },done(){stats.bonus=Math.round((pizza?stats.heat:quality)*.65)}
   });
  }
  function roadside(){
-  const a=street(p,110,420,'Breakdown'),car=sedan(site,0x437d91,6);
+  const a=street(flightOrigin||origin,110,420,'Breakdown'),car=sedan(site,0x437d91,6);
   const cones=group(site);
   for(let i=0;i<4;i++){
    part(cones,4,.21,i*1.7-2.5,.26,.41,.26,0xf57421);part(cones,4,.32,i*1.7-2.5,.27,.08,.27,white);
@@ -418,14 +436,14 @@ function startShift(ctx,job,finish,operate){
    const station={...a,x:a.x+4,z:a.z-2};
    // Keep the vehicle alongside the road marker.
    car.position.x-=4;car.position.z+=2;driver.position.set(4,0,3);cones.position.set(-4,0,2);
-   step(station,1,'Drive the service van to the breakdown','Park & get tools',{duration:.7,done(){ctx.mode(0)}});
+   step(station,1,'Drive the service van to the breakdown','Park & get tools',{duration:.7,done(){if(!restoring)ctx.mode(0)}});
    step(station,0,'Inspect the car and read the fault','Run diagnostics',{duration:2,animate(k){hood.rotation.x=1.2*k}});
    step(station,0,'Choose the replacement','Repair',{options:tools,correct:issue,info:()=>faults[issue],duration:2.5,retry:'Part mismatch · Check the fault',done(){lamp.material=part(car,0,1.08,-1.55,.65,.11,.4,0x24dc86,true).material}});
    step(station,0,'Verify the repair and close the hood','Test engine',{duration:2,animate(k){hood.rotation.x=1.2*(1-k);car.position.y=.018*Math.sin(150*k)}});
   }
  }
  function medic(){
-  const a=street(p,120,570,'Medical call'),stretcher=group(site,6,0,0);
+  const a=street(flightOrigin||origin,120,570,'Medical call'),stretcher=group(site,6,0,0);
   part(stretcher,0,.69,0,.8,.2,2.13,white);
   for(const s of [-1,1]){
    part(stretcher,s*.34,.37,0,.065,.63,1.86,yellow);
@@ -441,7 +459,7 @@ function startShift(ctx,job,finish,operate){
   step(service('Hospital',a,'Emergency room'),1,'Transfer the patient to the ER','Hand over',{duration:2.7,range:20,info:()=>'Patient comfort '+Math.round(quality)+'%',animate(k){stretcher.visible=k>0;medic.visible=true;stretcher.rotation.y=-p.yaw*(1-k);stretcher.position.lerpVectors(local(0,.74,2.25),new T.Vector3(6,0,0),k)},done(){stats.bonus=Math.round(quality)}});
  }
  function fire(){
-  const a=street(p,160,620,'Street fire'),stream=group(site),flames=[];
+  const a=street(flightOrigin||origin,160,620,'Street fire'),stream=group(site),flames=[];
   const hose=part(site,0,0,0,1,1,1,black);hose.visible=stream.visible=false;
   const hydrant=group(site,7,0,4);
   part(hydrant,0,.55,0,.42,1.1,.42,red);
@@ -478,7 +496,7 @@ function startShift(ctx,job,finish,operate){
   });
  }
  function patrol(){
-  const a=street(p,90,430,'Witness'),b=street(a,245,580,'Reported vehicle');
+  const a=street(flightOrigin||origin,90,430,'Witness'),b=street(a,245,580,'Reported vehicle');
   const witness=person(site,6,0,4);witness.rotation.y=PI/2;
   const plates=['NY 328','NY 823','NY 238'],match=random([0,1,2]);
   const cars=plates.map((plate,i)=>{
@@ -490,30 +508,28 @@ function startShift(ctx,job,finish,operate){
   step(b,1,'Report the vehicle location','Radio dispatch',{duration:1.5,info:()=>plates[match]+' confirmed',done(){stats.bonus=Math.round(quality*.75)}});
  }
  function race(){
-  let prev=street(p,165,410,'Starting line');
+  let prev=street(flightOrigin||origin,165,410,'Starting line');
   const gate=group(site);
   for(const s of [-1,1])part(gate,s*8,3.8,0,.43,7.6,.5,yellow,true);
   for(let j=0;j<32;j++)for(let i=0;i<2;i++)part(gate,j*.5-7.75,7.55+i*.5,0,.5,.5,.4,(j+i)%2?white:black,true);
+  const plan=navigationNetwork(city);
   step(prev,1,'Line up at the checkered gate','Start race',{duration:3,info:()=>working?String(Math.ceil(3*(1-phase))):'Four checkpoints · No stopping'});
   let length=0;
   for(let j=1;j<=4;j++){
    const a=street(prev,240,510,j===4?'Finish line':'Gate '+j);
-   const angle=Math.atan2(a.x-prev.x,a.z-prev.z);
-   const route=navigationNetwork(city)(a,false)(prev);
-    let distance=0,from=prev;
-    for(const point of route||[]){distance+=gap(point,from);from=point}
-    length+=distance+gap(a,from);prev=a;
+   const leg=raceLeg(prev,a,plan(a,false)(prev));
+   length+=leg.length;prev=a;
    step(a,1,j===4?'Cross the finish line':'Pass checkpoint '+j+' / 4',null,{
-    range:18,moving:true,enter(){if(j===1)clock=Math.max(85,length/10);gate.rotation.y=angle},
+    range:18,moving:true,enter(){if(j===1)clock=Math.max(85,length/10);gate.rotation.y=leg.angle},
     done(){if(j===4)stats.bonus=Math.min(500,Math.round(clock*5))}
    });
   }
  }
  function photo(){
-  const a=street(p,90,250,'Street portrait'),b=street(a,120,295,'Yellow cab');
+  const a=street(flightOrigin||origin,90,250,'Street portrait'),b=street(a,120,295,'Yellow cab');
   const model=person(site,0,0,2),cab=sedan(site,yellow);cab.visible=false;
   part(cab,0,1.66,0,.64,.26,.25,white);
-  step(a,1,'Drive the press wagon to the shoot','Park & get camera',{duration:.7,done(){ctx.mode(0)}});
+  step(a,1,'Drive the press wagon to the shoot','Park & get camera',{duration:.7,done(){if(!restoring)ctx.mode(0)}});
   const shot=()=>{job.shutter=true;working=true;notify('Photo captured · Saved to Jobs')};
   for(const [i,spot] of [a,b].entries())step(spot,0,'Frame the '+(i?'yellow taxi':'person in green'),'Take photo',{
    range:21,moving:true,enter(){p.close=p.photoMode=true;model.visible=!i;cab.visible=!!i},
@@ -529,7 +545,7 @@ function startShift(ctx,job,finish,operate){
  }
  function aviation(){
   const rescue=name==='Rescue pilot';
-  const base=ctx.currentAirport()||nearest(airports);
+  const base=nearest(airports,flightOrigin);
   const ring=group(site);
   for(let i=0;i<32;i++){
    const a=i*Math.PI/16;
@@ -540,14 +556,14 @@ function startShift(ctx,job,finish,operate){
    ring.rotation.y=Math.atan2(p.x-site.position.x,p.z-site.position.z);
   }
   if(type===3){
-   const dest=airports[(airports.indexOf(base)+1)%airports.length],a={...base,x:p.x,z:p.z,name:base.code+' departure'};
+   const dest=airports[(airports.indexOf(base)+1)%airports.length],a={...base,...flightOrigin,name:base.code+' departure'};
    step(a,2,'Board passengers and close the doors','Board flight',{range:100,duration:3,test:()=>p.grounded&&Math.abs(p.speed)<1,enter(){ring.visible=false},info:()=>working?Math.floor(phase*[8,128,296][p.jetSize])+' aboard':'Stop on the runway'});
    step({...dest,name:dest.code+' departure route'},2,'Take off and climb above 120 m',null,{range:40000,test:()=>!p.grounded&&p.y>120,info:()=>'W accelerate · E lift at 72 mph · Release between climbs'});
    step({...dest,name:dest.code+' airspace'},2,'Enter destination airspace',null,{range:1850,test:()=>!p.grounded&&p.y>40,info:()=>'Stay above 40 m until approach',animate(){beacon(120,93)}});
    step({...dest,name:dest.code+' runway'},2,'Land on the marked runway',null,{range:1140,test:()=>p.grounded&&Math.abs(p.z-dest.z)<32,enter(){ring.visible=false},info:()=>'Runway runs east–west · Q descends'});
    step({...dest,name:dest.code+' apron',z:dest.z+dest.dir*118},2,'Taxi in and park at the terminal','Disembark',{range:120,duration:3,test:()=>p.grounded&&Math.abs(p.speed)<2,info:()=>'Brake with S · Stop at the marker'});
   }else if(rescue){
-   const a=realNY?street(p,250,700,'Street rescue'):{x:-1260,z:-815,name:'Hudson rescue raft'};
+   const a=realNY?street(flightOrigin||origin,250,700,'Street rescue'):{x:-1260,z:-815,name:'Hudson rescue raft'};
    const boat=group(site,0,-grade(a),0);part(boat,0,.33,0,4,.6,6,0xff7624);
    const survivor=person(boat,0,0,4);survivor.position.y=.67;
    const line=part(site,0,0,0,.05,1,.05,yellow,true);line.visible=ring.visible=false;
@@ -562,7 +578,7 @@ function startShift(ctx,job,finish,operate){
    });
    step(realNY?street(a,310,720,'Rescue base'):{x:base.x,z:base.z,name:base.code+' rescue base'},2,'Land for the medical handoff','Transfer survivor',{range:realNY?27:360,duration:2,test:()=>p.grounded&&Math.abs(p.speed)<2,info:()=>'Survivor aboard · Touch down'});
   }else{
-   const views=realNY?[street(p,310,650),street(p,860,1200),street(p,1500,1950)]:
+   const views=realNY?[street(flightOrigin||origin,310,650),street(flightOrigin||origin,860,1200),street(flightOrigin||origin,1500,1950)]:
     [{x:1040,z:1224,name:'Brooklyn Bridge'},{x:-630,z:2760,name:'Statue of Liberty'},{x:-1140,z:1200,name:'Lower Manhattan'}];
    views.forEach((a,i)=>step(a,2,'Give passengers a steady view · '+(i+1)+'/3',null,{range:135,duration:3.5,test:()=>p.y>105&&p.y<310&&Math.abs(p.speed)<24,info:()=>'105–310 m altitude · Below 53 mph',animate(){beacon(200,80)}}));
   }
@@ -609,13 +625,12 @@ function startShift(ctx,job,finish,operate){
    sign(kit,'PARK AVE',0,.64,2.33,.7,'#171721');
   }
   site.visible=false;
-  p.view=p.yaw=Math.atan2(x-p.x,p.z-z);p.orbit=p.pitch=0;
+  if(!restoring){p.view=p.yaw=Math.atan2(x-p.x,p.z-z);p.orbit=p.pitch=0}
   step({...job.bay,name:p.workName},0,'Collect your '+p.workName.toLowerCase(),'Start engine',{range:9,onPress:enterCar});
  }
  function flightFleet(){
   const rescue=name==='Rescue pilot';
-  step(job.site,0,'Report for boarding','Board '+p.workName,{range:8,info:()=>job.site.name,onPress(){
-   if(!job.launch())return;
+  function boardFlight(){
    privateAircraft=models[2];
    const jet=p.jetSize>0;
    assign(2,()=>type===2?createHelicopter():jet?makeAirliner(0x086b86,p.jetSize===2):makePlane());
@@ -631,8 +646,14 @@ function startShift(ctx,job,finish,operate){
      part(kit,1.76,1.92,0,.07,.32,.07,black);
     }
    }else for(const s of [-1,1])sign(kit,'HUDSON AIR',s*(jet?2.26:1.09),jet?3.31:1.31,0,jet?5:2.5,'#045a78',s*PI/2);
-   aviation();next();
+   aviation();
+  }
+  step(job.site,0,'Report for boarding','Board '+p.workName,{range:8,info:()=>job.site.name,onPress(){
+   if(!job.launch())return;
+   flightOrigin={x:p.x,z:p.z};
+   boardFlight();next();
   }});
+  if(flightOrigin)boardFlight();
  }
  if(job.bay)roadFleet();
  switch(name){
@@ -657,5 +678,26 @@ function startShift(ctx,job,finish,operate){
   default:flightFleet();
  }
  next();
- return {update,dispose,choose,nearCar,enterCar};
+ if(saved){
+  const stage=Math.min(stops.length-1,Math.max(0,saved.stage|0));
+  while(index<stage){current.done?.();next()}
+  if(job.bay){
+   site.visible=index>0;
+   if(saved.vehicle){
+    const {x,y,z,yaw}=saved.vehicle;
+    if([x,y,z,yaw].every(Number.isFinite)){
+     vehicle.position.set(x,y,z);vehicle.rotation.set(0,-yaw,0);
+    }
+   }
+  }
+  ({elapsed,working,quality,lastDamage,mileage,clock}=saved);
+  Object.assign(stats,saved.stats);
+  restoring=false;
+ }
+ function snapshot(){
+  const parked=job.bay&&p.mode===0?vehicle:null;
+  return {seed,origin,flightOrigin,stage:index,elapsed,working,quality,lastDamage,mileage,clock,stats,
+   vehicle:parked?{x:parked.position.x,y:parked.position.y,z:parked.position.z,yaw:-parked.rotation.y}:null};
+ }
+ return {update,dispose,choose,nearCar,enterCar,snapshot};
 }

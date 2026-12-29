@@ -10,14 +10,16 @@ function createPhysics(city,p,life,callbacks={}) {
   const damp=(a,b,k,dt)=>a+(b-a)*(1-exp(-k*dt));
   const slow=(v,delta)=>sign(v)*max(0,abs(v)-delta);
   const allowed=callbacks.allowed||((x,z,r)=>city.ground(x,z)>=0&&city.obstacle(x,z,r)<=0);
-  let mode,spin,yawRate,springV,hitDelay,reverseDelay,pedal,boostLevel;
+  let mode,spin,yawRate,springV,hitDelay,reverseDelay,pedal,boostLevel,handbrakeSlip;
   const empty=[],grid=new Map(),treesByCell=new Map(),key=(i,j)=>i*1024+j;
   // Each cell includes a halo wider than the tail rotor. A single lookup covers
   // the whole vehicle even at cell boundaries, without scanning the skyline.
   function insert(box) {
     const {x,z,w,d}=box;
-    for(let i=Math.floor((x-w-9)/48);i<=Math.floor((x+w+9)/48);i++)
-      for(let j=Math.floor((z-d-9)/48);j<=Math.floor((z+d+9)/48);j++){
+    const u=abs(box.u??1),v=abs(box.v??0);
+    const reachX=w*u+d*v,reachZ=w*v+d*u;
+    for(let i=Math.floor((x-reachX-9)/48);i<=Math.floor((x+reachX+9)/48);i++)
+      for(let j=Math.floor((z-reachZ-9)/48);j<=Math.floor((z+reachZ+9)/48);j++){
         const id=key(i,j);
         if(!grid.has(id))grid.set(id,[]);
         grid.get(id).push(box);
@@ -136,9 +138,9 @@ function createPhysics(city,p,life,callbacks={}) {
   }
   function reset(){
     jumpFlight=null;loop=null;pullTime=p.loopPitch=0;barrel=null;
-    mode=p.mode;spin=yawRate=springV=hitDelay=reverseDelay=pedal=boostLevel=0;
+    mode=p.mode;spin=yawRate=springV=hitDelay=reverseDelay=pedal=boostLevel=handbrakeSlip=0;
     Object.assign(p,{vx:0,vy:0,vz:0,speed:0,throttle:0,tilt:0,roll:0,steer:0,accel:0,lateral:0,
-      braking:false,slip:0,damage:0,disabled:false,crashed:false,suspension:0,
+      braking:false,slip:0,damage:0,crashDamage:null,disabled:false,crashed:false,suspension:0,
       clearance:0,landing:0,knockdown:0,grounded:true});
     if(mode===2){
       const surface=terrain(p.x,p.z,p.y);
@@ -184,7 +186,7 @@ function createPhysics(city,p,life,callbacks={}) {
     p.vx=damp(p.vx,s*speed+c*lateralSpeed,k,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,k,dt);
     let x=p.x+dt*p.vx,z=p.z+dt*p.vz;
     function hitsPost(x,z){
-      for(const ob of nearby(x,z))if(ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5){callbacks.hurt?.(hypot(p.vx,p.vz)-3);return true}
+      for(const ob of nearby(x,z))if(ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5){callbacks.hurt?.(hypot(p.vx,p.vz)-3,ob);return true}
       return false;
     }
     if(!hitsPost(x,p.z)&&allowed(x,p.z,.35)&&!treeAt(x,p.z))p.x=x;else p.vx=0;
@@ -207,7 +209,7 @@ function createPhysics(city,p,life,callbacks={}) {
       const closing=(p.vx-(car.vx||0))*nx+(p.vz-(car.vz||0))*nz;
       if(closing<0){
         const impactSpeed=(car.vx||0)*nx+(car.vz||0)*nz;
-        callbacks.hurt?.(max(0,-closing-2)*3);
+        callbacks.hurt?.(max(0,-closing-2)*3,{x:p.x-nx,z:p.z-nz});
         p.vx-=nx*closing*.72;p.vz-=nz*closing*.72;
         car.kick?.(nx*closing*.18,nz*closing*.18);
         if(!down&&impactSpeed>=7&&closing<=-7){
@@ -232,7 +234,7 @@ function createPhysics(city,p,life,callbacks={}) {
     const i=Math.floor(x/48),j=Math.floor(z/48);
     for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)
       for(const tree of treesByCell.get(key(i+dx,j+dz))||empty)
-        if(hypot(x-tree[0],z-tree[1])<.68){callbacks.hurt?.(hypot(p.vx,p.vz)-3);return true;}
+        if(hypot(x-tree[0],z-tree[1])<.68){callbacks.hurt?.(hypot(p.vx,p.vz)-3,{x:tree[0],z:tree[1]});return true;}
     return false;
   }
 
@@ -263,17 +265,30 @@ function createPhysics(city,p,life,callbacks={}) {
     p.y=h;
   }
 
+  function damageRunningGear(x,z,strength,landing=false){
+    const old=p.crashDamage;
+    const wheelLoad=(side,axle)=>strength*(landing?.7:
+      max(0,1-abs(x-side*.88)/1.16)*max(0,1-abs(z-axle*1.42)/1.38)*1.85);
+    p.crashDamage={
+      engine:min(1,(old?.engine||0)+strength*max(0,(-z-.75)/1.55)*1.25),
+      fl:min(1,(old?.fl||0)+wheelLoad(-1,-1)),
+      fr:min(1,(old?.fr||0)+wheelLoad(1,-1)),
+      rl:min(1,(old?.rl||0)+wheelLoad(-1,1)),
+      rr:min(1,(old?.rr||0)+wheelLoad(1,1))
+    };
+  }
+
   // Contact normal points from the other body into the player. Only the
   // closing component of relative velocity causes damage; sideswipes slide.
-  function impulse(nx,nz,other=null){
+  function impulse(nx,nz,other=null,contact=null){
     const s=sin(p.yaw),c=cos(p.yaw);
     const right=-nx*c-nz*s,back=nx*s-nz*c;
-    let localX=limit(right*5,-1,1),localZ=limit(back*5,-1,1)*2.3;
-    if(other){
-      const x=other.x-p.x,z=other.z-p.z;
-      if(abs(right)<.16)localX=limit((x*c+z*s)*.5,-1,1);
-      if(abs(back)<.16)localZ=limit((z*c-x*s)*.5,-2.3,2.3);
-    }
+    const bike=garageCars[p.carStyle||0]?.bike&&!p.workRig;
+    const halfWidth=bike?.42:.99,halfLength=bike?1.15:2.3;
+    const localX=abs(right)>.16?sign(right)*halfWidth:
+      limit(contact?contact.x*c+contact.z*s:0,-halfWidth,halfWidth);
+    const localZ=abs(back)>.16?sign(back)*halfLength:
+      limit(contact?contact.z*c-contact.x*s:0,-halfLength,halfLength);
     const armX=localX*c-localZ*s,armZ=localX*s+localZ*c;
     const arm=armX*nz-armZ*nx;
     const vx=p.vx,vz=p.vz,dx=vx-(other?.vx||0),dz=vz-(other?.vz||0);
@@ -281,7 +296,8 @@ function createPhysics(city,p,life,callbacks={}) {
     if(closing<=0)return;
     const restitution=closing>3?.23:.025;
     const j=(1+restitution)*closing/((other?1.9:1)+arm*arm*.16);
-    const friction=limit((dx*nz-dz*nx)*.17,-j*.33,j*.33);
+    const tangential=dx*nz-dz*nx;
+    const friction=limit(tangential*.17,-j*.33,j*.33);
     const jx=nx*j-nz*friction,jz=nz*j+nx*friction;
     p.vx+=jx;p.vz+=jz;
     spin=limit(spin+arm*j*.135,-2.75,2.75);
@@ -293,22 +309,27 @@ function createPhysics(city,p,life,callbacks={}) {
     p.damage=min(1,p.damage+strength);
     p.disabled=p.damage>=.999;
     if(p.disabled)p.damage=1;
+    damageRunningGear(localX,localZ,strength);
+    const glassShock=limit((severity-8)/29,0,1);
     springV-=min(1.35,closing*.055);hitDelay=.115;
-    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength,other});
+    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength,glassShock,other,impactSpeed:closing,slide:abs(tangential)});
   }
   // Separating-axis test for two oriented rectangles. The dynamic hull follows
   // the visible bumpers, even when the car is yawed sideways during a slide.
   function carContact(ob,traffic){
     if(ob.belowDeck&&city.crossing(p.x,p.z,10))return;
     const dx=p.x-ob.x,dz=p.z-ob.z,w=traffic?1:ob.w,d=traffic?2.32:ob.d;
-    if(abs(dx)>(ob.rail?d+w:w)+(traffic?3.9:2.55)||abs(dz)>d+2.55)return;
     if(traffic?abs(p.y-ob.y)>1.45:(p.y>=ob.h||p.y+1.42<(ob.base??-5)))return;
     const s=sin(p.yaw),c=cos(p.yaw),u=traffic?cos(ob.yaw):ob.u??1,v=traffic?sin(ob.yaw):ob.v??0;
+    const bike=garageCars[p.carStyle||0]?.bike&&!p.workRig;
+    const halfWidth=bike?.42:.99,halfLength=bike?1.15:2.3;
+    const extentX=w*abs(u)+d*abs(v)+halfWidth*abs(c)+halfLength*abs(s);
+    const extentZ=w*abs(v)+d*abs(u)+halfWidth*abs(s)+halfLength*abs(c);
+    if(abs(dx)>=extentX||abs(dz)>=extentZ)return;
     let depth=Infinity,nx=0,nz=0;
     function overlap(x,z){
       const dist=x*dx+z*dz;
-      const slim=garageCars[p.carStyle||0]?.bike&&!p.workRig;
-      const penetration=abs(c*x+s*z)*(slim?.42:.99)+abs(c*z-s*x)*(slim?1.15:2.3)+
+      const penetration=abs(c*x+s*z)*halfWidth+abs(c*z-s*x)*halfLength+
         w*abs(u*x+v*z)+d*abs(u*z-v*x)-abs(dist);
       if(penetration<=0)return false;
       if(penetration<depth){
@@ -323,16 +344,21 @@ function createPhysics(city,p,life,callbacks={}) {
     const correction=traffic?min(.17,depth*.61+.002):ob.rail?depth+.002:min(.7,depth+.002);
     p.x+=nx*correction;p.z+=nz*correction;
     if(!traffic&&buildings.has(ob))callbacks.building?.(ob,-nx*p.vx-nz*p.vz);
-    impulse(nx,nz,traffic&&!ob.wreck?ob:null);
+    const along=limit(dx*u+dz*v,-w,w),across=limit(dz*u-dx*v,-d,d);
+    const contact={x:along*u-across*v-dx,z:along*v+across*u-dz};
+    impulse(nx,nz,traffic&&!ob.wreck?ob:null,contact);
   }
   function airborneCar(dt){
     if(jumpFlight)jumpFlight.seconds+=dt;
     p.vy-=9.81*dt;
     p.x+=p.vx*dt;
     p.z+=p.vz*dt;
-    for(const ob of nearby(p.x,p.z))carContact(ob,false);
-    const floor=city.ground(p.x,p.z,p.y);
     p.y+=p.vy*dt;
+    p.yaw+=spin*dt;spin*=exp(-1.35*dt);
+    for(const ob of nearby(p.x,p.z))carContact(ob,false);
+    for(const ob of life.nearby||empty)carContact(ob,true);
+    p.speed=p.vx*sin(p.yaw)-p.vz*cos(p.yaw);
+    const floor=city.ground(p.x,p.z,p.y);
     p.tilt=damp(p.tilt,limit(Math.atan2(p.vy,max(8,abs(p.speed))),-.65,.42),3,dt);
     p.clearance=max(0,p.y-floor);
     if(p.y>floor||p.vy>0)return;
@@ -347,8 +373,8 @@ function createPhysics(city,p,life,callbacks={}) {
     if(strength>0){
       p.damage=min(1,p.damage+strength*.75);
       p.disabled=p.damage>=1;
-
-      callbacks.impact?.({x:p.x,y:p.y+.3,z:p.z,vx:p.vx,vy:p.vy,vz:p.vz,localX:0,localZ:-1,strength});
+      damageRunningGear(0,0,strength,true);
+      callbacks.impact?.({x:p.x,y:p.y+.3,z:p.z,vx:p.vx,vy:p.vy,vz:p.vz,localX:0,localZ:-1,strength,glassShock:strength*.52,impactSpeed:-p.vy,slide:0});
     }
     p.grounded=true;p.vy=0;p.suspension=-.07;
   }
@@ -363,43 +389,49 @@ function createPhysics(city,p,life,callbacks={}) {
     const mask=p.flatTires?p.tireMask||15:0;
     const fl=mask&1,fr=(mask>>1)&1,rl=(mask>>2)&1,rr=(mask>>3)&1;
     const flats=fl+fr+rl+rr;
-    const grip=(p.weather==='Rain'?.83:1)*(p.sport?1.18:1)*(1-.155*flats)*(offRoad?.68:1)*(1-.23*wear);
+    const damage=p.crashDamage;
+    const frontAxle=damage?(damage.fl+damage.fr)*.5:0;
+    const rearAxle=damage?(damage.rl+damage.rr)*.5:0;
+    const alignment=damage?(damage.fr-damage.fl)*.29+(damage.rr-damage.rl)*.13:0;
+    const engineDamage=damage?.engine||0;
+    const grip=(p.weather==='Rain'?.83:1)*(p.sport?1.18:1)*(1-.155*flats)*(offRoad?.68:1)*(1-.23*wear)*(1-.17*frontAxle-.12*rearAxle);
     const drift=brake&&abs(turn)>.13&&speed>3;
+    handbrakeSlip=damp(handbrakeSlip,drift?1:0,drift?18:7,dt);
     const reversing=drive*p.speed<-.1;
     if(reversing&&speed>.45)reverseDelay=.115;
     else reverseDelay=max(0,reverseDelay-dt);
     p.braking=!!(brake||reversing||reverseDelay>0||p.disabled);
-    // Increase lateral force with speed so a fast turn grips instead of sliding.
+    // Fade steering assistance as the handbrake breaks rear traction.
     const mph=speed/MPH_TO_MPS;
-    const agility=drift?0:limit((60-mph)/30,0,1);
-    const fast=drift?0:limit((mph-30)/120,0,1);
-    const cornering=fast*(2-fast);
+    const agility=limit((60-mph)/30,0,1)*(1-handbrakeSlip);
+    const fast=limit((mph-30)/120,0,1);
+    const cornering=fast*(2-fast)*(1-handbrakeSlip);
     // Give small stick movements more travel. Ramp keyboard inputs progressively
     // and unwind quickly on release so tapping a key does not keep turning.
     const high=speed*speed/(speed*speed+18*18);
     const input=turn*(.68+.32*turn*turn);
-    const pull=((fr-fl)*.105+(rr-rl)*.036)*min(1,speed/9);
-    const targetSteer=limit(input*(1-.16*(fl+fr))+pull,-1,1);
+    const pull=(alignment+(fr-fl)*.105+(rr-rl)*.036)*min(1,speed/9);
+    const targetSteer=limit(input*(1-.16*(fl+fr))*(1-.31*frontAxle)+pull,-1,1);
     const unwind=abs(targetSteer)<abs(p.steer)||targetSteer*p.steer<0;
     const response=fl+fr?5:unwind?13:drift?11:8.4-3.6*high;
     p.steer=damp(p.steer,targetSteer,response,dt);
     const model=garageCars[p.carStyle||0];
     const heavy=p.workRig==='bus'?.45:p.workRig==='tow'?.53:p.workRig?.62:1;
     const rubber=model.grip*(p.tuneGrip||1);
-    const lateralLimit=drift?32*rubber:(18+6*agility+46*cornering)*rubber;
+    const lateralLimit=(18+14*handbrakeSlip+6*agility+46*cornering)*rubber;
     const lock=min(speed*(.195+.08*agility),1.65+.49*agility,lateralLimit/(speed+1))*Math.sqrt(heavy);
-    yawRate=damp(yawRate,p.steer*sign(p.speed)*lock*(drift?1.18:1-.18*high),unwind?15:11,dt);
+    yawRate=damp(yawRate,p.steer*sign(p.speed)*lock*(1-.18*high+handbrakeSlip*.26)*(.65+.35*min(1,grip)),unwind?15:11,dt);
     p.yaw+=(yawRate+spin)*dt;spin*=exp(-2.8*dt);
     const s=sin(p.yaw),c=cos(p.yaw);
     let forward=p.vx*s-p.vz*c,side=p.vx*c+p.vz*s;
-    const engine=(1-.13*flats)*(1-.63*wear**1.6)*(offRoad?.74:1);
+    const engine=(1-.13*flats)*(1-.63*wear**1.6)*(1-.62*engineDamage)*(offRoad?.74:1);
     // Reset torque under braking and at direction changes. Ease into boost
     // instead of switching power and the speed governor in a single frame.
     if(p.braking||drive*pedal<0)pedal=0;
     pedal=damp(pedal,p.braking?0:drive,abs(drive)>abs(pedal)?6.6:18,dt);
     boostLevel=damp(boostLevel,boost&&drive>0&&!p.braking?1:0,7,dt);
     const maxMph=vehicleLimits.car[0]+(vehicleLimits.car[1]-vehicleLimits.car[0])*boostLevel;
-    const top=(flats?max(.32,.8-.12*flats):1)*(drive<0?14:maxMph*MPH_TO_MPS*heavy*(p.tuneTop||1))*(1-.5*wear**1.7);
+    const top=(flats?max(.32,.8-.12*flats):1)*(drive<0?14:maxMph*MPH_TO_MPS*heavy*(p.tuneTop||1))*(1-.5*wear**1.7)*(1-.38*engineDamage);
     const slopeForce=9.81*sin(p.tilt);
     if(!drive&&abs(forward)<.15&&abs(slopeForce)<3)forward=0;
     else forward-=slopeForce*dt;
@@ -414,9 +446,12 @@ function createPhysics(city,p,life,callbacks={}) {
     }else forward=slow(forward,(1.85+speed*.13+speed*speed*.0015)*dt);
     // A finite lateral tyre force makes inertia visible through turns. Locking
     // the rear tyres lowers available grip and releases it smoothly on exit.
-    if(flats)forward=slow(forward,flats*(.25+speed*.032)*dt);
-    const maxGrip=(drift?5.2:brake?13.5:(26+50*cornering)*rubber)*grip*(1-.14*(rl+rr));
-    side=slow(side,min(abs(side)*(1-exp(-(drift?2.8:14+18*cornering)*dt)),maxGrip*dt));
+    forward=slow(forward,(flats*(.25+speed*.032)+(frontAxle+rearAxle)*(.55+speed*.045))*dt);
+    const roadGrip=brake?13.5:(26+50*cornering)*rubber;
+    const maxGrip=(roadGrip+(5.2-roadGrip)*handbrakeSlip)*grip*(1-.14*(rl+rr));
+    const recovery=14+18*cornering;
+    const lateralDamping=recovery+(2.8-recovery)*handbrakeSlip;
+    side=slow(side,min(abs(side)*(1-exp(-lateralDamping*dt)),maxGrip*dt));
     if(abs(side)<.008)side=0;
     p.slip=damp(p.slip,limit((abs(side)-.7)/6+(brake?speed*.013:0),0,1),12,dt);
     p.vx=s*forward+c*side;p.vz=-c*forward+s*side;

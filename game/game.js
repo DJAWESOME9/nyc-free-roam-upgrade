@@ -124,11 +124,15 @@ function boot(){
  const p={...(lifeMode?streetStart:start),lifeMode,paused:false};
  const footHeight=city.soleHeight||((x,z)=>city.ground(x,z,p.y));
  models.forEach((m,i)=>m.visible=i===p.mode);let t=0,first=true,drag=null,stickX=0,stickY=0,interact=0,ui;
- city.lampPosts=street.lampPosts; p.health=100;let hitUntil=0,healAt=0;
- function hurt(amount){
+ city.lampPosts=street.lampPosts; p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
+ function hurt(amount,source){
   if(!p.health||t<hitUntil||amount<1)return;
   p.health=Math.max(0,p.health-Math.ceil(amount));hitUntil=t+.9;healAt=t+8;
-  if(!p.health)p.downUntil=t+2;
+  if(!p.health)startDeath(source);
+ }
+ function startDeath(source){
+  p.downUntil=t+2;
+  fatalSource=Number.isFinite(source?.x)&&Number.isFinite(source?.z)?{x:source.x,z:source.z}:null;
  }
  function recoverHealth(dt){
   if(p.health>0&&p.health<100&&!p.crashed&&t>=healAt)p.health=Math.min(100,p.health+dt*.65);
@@ -138,12 +142,7 @@ function boot(){
   p.crashed=true;
   crash({...p,water:false});
  }
- const pursuit=createPursuit(scene,city,p,life,hurt,shootDown,point=>{
-  fx.blast(point.x,point.y,point.z,0,0,0,false);sound.blast(false);
-  if(p.mode!==2&&Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z)<12){
-   hurt(5);p.damage=Math.min(1,p.damage+.22);p.disabled=p.damage>=1;shake=.42;
-  }
- },(strength,origin)=>worldGunshot(origin,strength),worldLine);
+ const pursuit=createPursuit(scene,city,p,life,hurt,shootDown,(strength,origin)=>worldGunshot(origin,strength),worldLine);
  life.onPedestrianHit=fatal=>fatal?p.reportMurder():p.reportCrime(22,false,null,false,0,pursuit.citations.collision);
  life.driverLine=worldLine;
  life.driverNotice=notifyPlayer;
@@ -178,7 +177,7 @@ function boot(){
   jumpUntil=t+4.5;jumpResult.hidden=false;
  }
  const repairs=buildingRepairs(scene,city,p,notifyPlayer,life,fx,impact);
- const missiles=airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,()=>models[2]);
+ const missiles=airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,()=>models[2],worldGunshot,worldBulletImpact);
  const physics=createPhysics(city,p,life,{building:(ob,speed)=>repairs.hit(ob,p.x,p.y,p.z,speed,t),allowed,impact,crash,hurt,landed});
  const respawnTime=2.95,history=[],crashEye=new T.Vector3();
  let shake=0,recordAt=0,queuedJump=false,sid;
@@ -215,12 +214,14 @@ function boot(){
   notifyPlayer('Thrown off the bike');
  }
  function impact(hit){
-  const {x,y,z,vx,vy,vz,strength,localX,localZ,other}=hit;
+  const {x,y,z,vx,vy,vz,strength,localX,localZ,glassShock,other,impactSpeed,slide}=hit;
   life.collisionDamage(other,strength);
-  if(strength>.19)p.reportCrime?.(4);
-  hurt(p.police?Math.min(5,Math.ceil(5*strength)):strength*65);models[1].userData.damageHit(localX,localZ,strength);
+  if(impactSpeed>=6)streetIncident(hit,'crash',Math.min(1,impactSpeed/34));
+  hurt(p.police?Math.min(5,Math.ceil(5*strength)):strength*65);models[1].userData.damageHit(localX,localZ,strength,glassShock);
   if(strength>.3&&p.mode===1&&riding())thrown=true;
-  fx.spark(x,y,z,vx,vy,vz,strength);sound.hit(strength);
+  fx.spark(x,y,z,vx,vy,vz,strength);
+  if(glassShock>.35&&!(riding()||p.workRig))fx.glass(x,y+.38,z,vx,vz,glassShock);
+  sound.crashImpact(impactSpeed,slide,riding()||p.workRig?0:glassShock);
   shake=Math.max(shake,Math.min(.25,.038+strength*.48));
  }
  function crash(hit,damage=p.police&&p.mode===1?5:75){
@@ -233,7 +234,8 @@ function boot(){
    pursuit.reset();
   }else hurt(damage);
   crashEye.copy(camera.position);p.recoverIn=respawnTime;p.waterImpact=water;
-  fx.blast(x,y,z,vx,vy,vz,water);sound.blast(water);
+  streetIncident(hit,'crash',Math.min(1,Math.hypot(vx,vy,vz)/34),false);
+  fx.blast(x,y,z,vx,vy,vz,water);sound.crashImpact(Math.hypot(vx,vy,vz),0,0,water);sound.blast(water);
   clear();shake=.44;
  }
  const rideButton=document.createElement('button');rideButton.id='interactButton';
@@ -307,7 +309,7 @@ function boot(){
  }
  function parkCurrentCar(){
   world.rememberCar();
-  parkedCar=p.parkedVehicle={x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll};
+  parkedCar=p.parkedVehicle={x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll};
  }
  let parkedCar=null,transfer=null;
  function nearCar(){
@@ -331,7 +333,7 @@ function boot(){
    return;
   }
   if(!enter&&(!p.grounded||Math.abs(p.speed)>(forcedSide?1.5:1)))return notifyPlayer('Stop before getting out');
-  const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll};
+  const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll};
   const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
   const preferred=enter&&((p.x-car.x)*c+(p.z-car.z)*s)>0?1:-1;
   for(const side of forcedSide?[forcedSide]:[preferred,-preferred]){
@@ -504,7 +506,7 @@ function boot(){
   car.speed=0;
   const index=life.nearby.indexOf(a);
   life.nearby.splice(index,1);
-  parkedCar=p.parkedVehicle={x,y:a.y,z,yaw,damage:0,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
+  parkedCar=p.parkedVehicle={x,y:a.y,z,yaw,damage:0,crashDamage:null,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
   models[1].position.set(x,parkedCar.y,z);models[1].rotation.set(0,-yaw,0);models[1].visible=true;
   if(car.col!=null)models[1].userData.paint(car.col?.getHex?.()??car.col);
   switchSeat(true);
@@ -685,10 +687,9 @@ function boot(){
  }
  const damp=(a,b,q,dt)=>mix(a,b,1-Math.exp(-q*dt));
  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
- let selector,walkHeading;
+ let selector;
  function clear(){
   selector?.close();
-  walkHeading=undefined;
   keys.clear();touchKeys.clear();stickX=stickY=0;drag=null;sid=null;queuedJump=false;$('stick').firstElementChild.style.transform='none';
  }
  function reset(){
@@ -939,7 +940,7 @@ function boot(){
  addEventListener('mouseup',e=>release(controls.resolve('Mouse'+e.button)));
  addEventListener('blur',clear);document.addEventListener('visibilitychange',()=>{clear();sound.volume(p);lastFrame=performance.now()});
  canvas.addEventListener('pointerdown',e=>{if(p.paused||p.crashed||p.callingTow)return;
-  if(e.pointerType==='mouse'&&(!world.room||world.onHeist||e.button!==0))return;
+  if(e.pointerType==='mouse'&&(!world.room||world.onHeist||world.inRepairShop||e.button!==0))return;
   canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,id:e.pointerId}});
  canvas.addEventListener('pointermove',e=>{
   if(!drag||drag.id!=e.pointerId)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
@@ -1026,11 +1027,11 @@ function boot(){
  $('health').onclick=()=>{if(!p.paused&&!world.onHeist)world.open('Health')};
  $('condition').onclick=()=>{if(!p.paused)world.repair()};
  const world=freeLife({hurt,p,city,scene,camera,renderer,life,fx,sound,models,pursuit,ui,doors,rail,clock:cityClock,notify:notifyPlayer,clear,rideButton,mode,takeoff,keys,down,nearby:physics.nearby,restart,recover,setTime,repairs,
-  currentAirport,applyMode,worldGunshot,
+  currentAirport,applyMode,worldGunshot,worldBulletImpact,streetIncident,clearActivitySave,
   // The getaway driver leaves your car running at the nearest curb.
   getaway(){
    const r=city.nearest(p.x,p.z,p.yaw),old=parkedCar||{};
-   parkedCar=p.parkedVehicle={x:r.x,y:city.ground(r.x,r.z,p.y),z:r.z,yaw:r.yaw,damage:old.damage||0,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
+   parkedCar=p.parkedVehicle={x:r.x,y:city.ground(r.x,r.z,p.y),z:r.z,yaw:r.yaw,damage:old.damage||0,crashDamage:old.crashDamage||null,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
    models[1].position.set(parkedCar.x,parkedCar.y,parkedCar.z);models[1].rotation.set(0,-r.yaw,0);models[1].visible=true;
    return parkedCar;
   },
@@ -1043,11 +1044,22 @@ function boot(){
   car(i){if(p.mode===2)return notifyPlayer('Exit the aircraft before ordering a car');const r=city.nearest(p.x,p.z,p.yaw);useCar(i,{x:r.x,z:r.z-54.5})}
  });
  selector=world.wheel;
- function worldGunshot(origin,strength){
+ function streetIncident(origin,kind,strength,responsible=true){
+  if(world.inside)return;
+  life.reactIncident(origin,t,kind,strength);
+  pursuit.streetIncident(origin,kind,strength,responsible);
+ }
+ function worldGunshot(origin,strength,weapon){
   const listener=audioListener();
   if(!listener)return;
   const source=origin===p?listener:{x:origin.x,y:origin.y,z:origin.z,room:null};
-  sound.gunshot(source,listener,strength);
+  sound.gunshot(source,listener,strength,0,weapon);
+  if(origin===p&&weapon)streetIncident(source,'gunfire',weapon===6||weapon===7?.96:.79);
+ }
+ function worldBulletImpact(point,surface,power){
+  const listener=audioListener();
+  if(!listener)return;
+  sound.bulletImpact({x:point.x,y:point.y,z:point.z,room:listener.room},listener,surface,power);
  }
  function worldLine(role,index,distance,origin){
   return sound.line(role,index,distance,origin,audioListener());
@@ -1111,9 +1123,10 @@ function boot(){
    vx:p.paused?0:p.vx,vy:p.paused?0:p.vy,vz:p.paused?0:p.vz,surface:world.inside?'pavement':soundSurface(p)};
  }
  let forcedBagChase=false;
- multiplayer.init(scene,cityPose,world.receiveCrewPayout,health=>{
+ multiplayer.init(scene,cityPose,world.receiveCrewPayout,(health,source)=>{
+  if(!p.health)return;
   p.health=Math.min(p.health,health);
-  if(!p.health)p.downUntil=t+2;
+  if(!p.health)startDeath(source);
   healAt=t+8;
  },bag=>{
   if(bag){
@@ -1128,13 +1141,13 @@ function boot(){
  },origin=>sound.remoteLine(origin,audioListener()),(event,origin)=>{
   const listener=audioListener();
   if(event==='horn')sound.remoteHorn(origin,listener);
-  else for(let i=0;i<origin.count;i++)sound.gunshot(origin,listener,.65,i*.077);
+  else for(let i=0;i<origin.count;i++)sound.gunshot(origin,listener,.65,i*.077,origin.weapons?.[i]);
  });
  const mouse=mouseLook(canvas,p,(dx,dy)=>{
   if(selector.active){selector.move(dx,dy);return}
   const sensitivity=p.scope?.00094:.0027;
   lookBy(dx*sensitivity,dy*sensitivity);
- },clear,()=>ui.show('pause'),()=>!!world.room&&!world.onHeist);
+ },clear,()=>ui.show('pause'),()=>!!world.room&&!world.onHeist&&!world.inRepairShop);
  // Free travel must never move the Life player, even via a mode switch.
  let lifeReturn=null;
  function applyMode(switching=false){
@@ -1159,9 +1172,75 @@ function boot(){
   }else restart(p.roofWalk);
   refreshPicker();
  }
+ function positionSaveKey(){
+  return 'nyc.position.1.'+(realNY?'manhattan':'regional')+'.'+(p.lifeMode?'life':'free');
+ }
+ let positionSaved='';
+ function clearActivitySave(activity){
+  const key=positionSaveKey();
+  try{
+   const saved=JSON.parse(localStorage.getItem(key));
+   if(!saved?.[activity])return;
+   delete saved[activity];
+   localStorage.setItem(key,JSON.stringify(saved));positionSaved='';
+  }catch{}
+ }
+ function savePosition(){
+  if(!p.health||p.crashed||p.cuffed||p.ride||p.towing||transfer||multiplayer.ride||
+     ui.practicing||p.chute)return;
+  const indoor=world.indoorPosition();
+  const job=world.jobPosition(),heist=world.heistPosition();
+  if(world.onHeist&&!heist||
+     !indoor&&(document.body.classList.contains('inRoom')&&!job?.cab||p.mode!==2&&!p.grounded))return;
+  const activity=job||heist?{health:p.health,wanted:p.wanted||0,score:p.crimeScore||0,police:p.police,
+   parked:parkedCar,style:p.carStyle,stolen:p.stolen}:null;
+  const {x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,vx,vy,vz,speed,throttle}=p;
+  const plane=p.plane?{code:p.plane.code,jetSize:p.jetSize}:null;
+  const saved=JSON.stringify({x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,plane,indoor,job,heist,activity,
+   flight:mode===2?[vx,vy,vz,speed,throttle]:null});
+  const key=positionSaveKey();
+  if(positionSaved===key+saved)return;
+  try{localStorage.setItem(key,saved);positionSaved=key+saved}catch{}
+ }
+ function restorePosition(){
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(positionSaveKey()))}catch{return}
+  if(!saved)return;
+  const {x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,plane,flight}=saved;
+  if(![0,1,2].includes(mode)||![x,y,z,yaw,view,orbit,pitch,zoom].every(Number.isFinite))return;
+  const airport=mode===2&&plane&&airports.find(a=>a.code===plane.code);
+  aircraft(airport&&fleet[plane.jetSize]?{...airport,jetSize:plane.jetSize}:null);
+  Object.assign(p,{x,y,z,yaw,view,orbit,pitch,mode,zoom,close:!!close});
+  restart(!!roofWalk);
+  p.y=y;
+  if(mode===2&&Array.isArray(flight)&&flight.length===5&&flight.every(Number.isFinite)){
+   [p.vx,p.vy,p.vz,p.speed,p.throttle]=flight;
+  }
+  return saved;
+ }
  if(!p.lifeMode&&world.data.chase)pursuit.enable(true);
  if(p.lifeMode||world.data.car)applyMode();
+ const savedPosition=restorePosition();
  if(p.lifeMode)world.resumeTow();
+ if(!world.tow&&!world.inside&&!world.job){
+  const {activity,job,heist,indoor}=savedPosition||{};
+  if(activity&&(job||heist)){
+   if(heist&&activity.stolen!=null&&Number.isInteger(activity.style)&&garageCars[activity.style]){
+    selectCar(activity.style);p.stolen=activity.stolen;
+   }
+   if(activity.parked&&p.mode===0&&!job?.progress?.vehicle){
+    parkedCar=p.parkedVehicle=activity.parked;
+    models[1].position.set(parkedCar.x,parkedCar.y,parkedCar.z);
+    models[1].rotation.set(parkedCar.tilt||0,-parkedCar.yaw,parkedCar.roll||0);
+    models[1].visible=true;
+   }
+   if(Number.isFinite(activity.health))p.health=clamp(activity.health,1,100);
+   pursuit.restoreActivity(activity);
+  }
+  world.restoreIndoorPosition(indoor);
+  world.restoreJob(job);
+  world.restoreHeist(heist);
+ }
  function allowed(x,z,r=p.mode==2?5.4:p.mode==1?1.55:.35){
   if(realNY)return p.mode===2?p.y>city.obstacle(x,z,r):city.onLand(x,z)&&city.obstacle(x,z,r)<0;
   if((x< -6800||x>10800)||z< -11720||z>6530)return false;
@@ -1233,14 +1312,14 @@ function boot(){
    input.dir*=scale;input.strafe=(input.strafe||0)*scale;input.boost=input.jump=false;
   }
   if(desktopWalk&&input.dir&&!p.knockdown){
-   // Keep the movement axes fixed until the player stops giving movement input.
    const view=p.yaw+p.orbit;
-   walkHeading??=view;
-   // Swing round over a few frames instead of snapping to the new direction.
-   p.yaw=wrap(p.yaw+wrap(walkHeading+Math.atan2(turn,dir)-p.yaw)*(1-Math.exp(-16*dt)));
+   const heading=view+Math.atan2(turn,dir);
+   p.yaw=wrap(p.yaw+wrap(heading-p.yaw)*(1-Math.exp(-16*dt)));
    p.orbit=wrap(view-p.yaw);
-  }else{
-   walkHeading=undefined;
+   // Movement follows the camera while the avatar turns toward the new heading.
+   const speed=input.dir,offset=heading-p.yaw;
+   input.dir=speed*Math.cos(offset);
+   input.strafe=speed*Math.sin(offset);
   }
   const steps=Math.ceil(dt*120);
   for(let i=0;i<steps&&!p.crashed;i++){
@@ -1259,6 +1338,7 @@ function boot(){
  let windowBlend=0,windowOffset=0;
  const windowRotation=new T.Quaternion(),windowAngles=new T.Euler();
  function positionCamera(){
+  if(deathAt!==null&&!p.crashed)return frameDeathCamera();
   if(p.cuffing&&!transfer)return frameCamera({...p,view:p.yaw+.78,pitch:0,zoom:.76,close:false});
   if(!transfer)return frameCamera(p.knockdown&&p.close?{...p,close:false}:p);
   const {enter,car,eye,orientation,fov,start}=transfer;
@@ -1274,6 +1354,27 @@ function boot(){
   camera.position.lerp(eye,1-u);
   camera.quaternion.slerp(orientation,1-u);
   camera.fov=mix(fov,camera.fov,u);camera.updateProjectionMatrix();
+ }
+ const deathEye=new T.Vector3(),deathOrientation=new T.Quaternion();
+ let deathAt=null,deathFov=51,deathView=0,deathHeading=0,deathTravel=0;
+ function frameDeathCamera(){
+  const pull=T.MathUtils.smoothstep(t-deathAt,0,1.4);
+  const foot=p.mode===0;
+  const body=models[p.mode].position;
+  aim.set(body.x,p.y+(foot?mix(1.18,.42,pull):1.35),body.z);
+  const range=(foot?7.4:13)*(camera.aspect<1?1.25:1);
+  v.set(aim.x-Math.sin(deathView)*range,aim.y+(foot?3.6:5.2),aim.z+Math.cos(deathView)*range);
+  v.lerp(deathEye,1-pull);
+  for(let f=.10;f<=1;f+=.035){
+   if(city.obstacle(mix(aim.x,v.x,f),mix(aim.z,v.z,f),.26)>mix(aim.y,v.y,f)-.28){
+    v.lerp(aim,1-Math.max(.05,f-.055));break;
+   }
+  }
+  camera.position.copy(v);
+  camera.lookAt(aim);
+  camera.quaternion.slerp(deathOrientation,1-pull);
+  camera.fov=mix(deathFov,Math.max(62,deathFov),pull);
+  camera.updateProjectionMatrix();
  }
  let camReach=1,camStamp=-1;
  function frameCamera(p){
@@ -1462,8 +1563,31 @@ function boot(){
   if(cityClock.automatic)cityClock.minutes=(cityClock.minutes+dt*1440/1800)%1440;
   atmosphere.cycle(cityClock.minutes/60);
   recoverHealth(dt);
+  if(p.health===0){
+   if(deathAt===null){
+    deathAt=t;deathEye.copy(camera.position);deathOrientation.copy(camera.quaternion);
+    deathFov=camera.fov;deathView=p.view;
+    const at=world.room?.location||p;
+    const dx=fatalSource?at.x-fatalSource.x:0,dz=fatalSource?at.z-fatalSource.z:0;
+    // Use the force direction. A hit from ahead sends the player onto their back.
+    if(Math.hypot(dx,dz)>.01)deathHeading=Math.atan2(dx,-dz);
+    else if(!world.room&&Math.hypot(p.vx,p.vz)>.35)deathHeading=Math.atan2(p.vx,-p.vz);
+    else deathHeading=at.yaw;
+    fatalSource=null;
+    deathTravel=clamp(.48+Math.abs(p.speed)*.075,.48,.95);
+    if(transfer){
+     if(transfer.driver?.jack)cancelJack();
+     models[1].userData.door(0,0);
+     transfer=null;
+    }
+   }
+   if(p.crashed)p.recoverIn=Math.max(0,p.downUntil-t);
+   if(t>=p.downUntil&&multiplayer.respawn())world.respawn();
+  }
+  if(p.health>0)deathAt=null;
+  $('deathScreen').hidden=deathAt===null||p.paused||t-deathAt<.84;
   const specialFrame=renderer.info.render.frame;
-  if(world.special(dt,t,clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1))){
+  if(world.special(dt,t,clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),deathAt===null?null:t-deathAt,deathHeading)){
    updateArrestVisuals();
    chatter(p,life.footTargets,t,cityClock.minutes,true);
    const listener=audioListener();
@@ -1471,16 +1595,13 @@ function boot(){
    if(renderer.info.render.frame!==specialFrame)optics(dt);
    sound.update(p,world.room?.speed);return
   }
-  if(p.health===0){
-   if(p.crashed)p.recoverIn=Math.max(0,p.downUntil-t);
-   if(t>=p.downUntil&&multiplayer.respawn())world.respawn();
-  }else if(p.crashed){
+  if(p.health>0&&p.crashed){
    p.recoverIn-=dt;
    if(p.recoverIn<=0){
     if(p.mode!==2&&p.lifeMode)notifyPlayer('Recovery · '+world.bill('Recovery',125));
     recover();
    }
-  }else if(!ride&&!p.ride&&!transfer&&!p.towing)advance(dt);
+  }else if(p.health>0&&!ride&&!p.ride&&!transfer&&!p.towing)advance(dt);
   if(!p.health&&p.knockdown>.46)p.knockdown=Math.max(.46,p.knockdown-dt);
   const fall=p.knockdown?Math.min(T.MathUtils.smoothstep(trafficKnockdownTime-p.knockdown,0,.23),
    T.MathUtils.smoothstep(p.knockdown,0,.46)):0;
@@ -1504,7 +1625,17 @@ function boot(){
   const hover=p.mode===2&&!p.plane?Math.sin(t*1.23)*.108*clamp(p.clearance/4,0,1):0;
   active.position.set(p.x,p.y+.012+hover+.22*fall,p.z);
   p.footHeight=p.mode===0&&p.grounded&&!p.roofWalk&&!transfer&&!fall?footHeight:null;
-  active.rotation.set(p.tilt+1.53*fall,-p.yaw,p.roll,'YXZ');active.userData.update(t,dt,fall?0:p.speed,p.steer,p);
+  active.rotation.set(p.tilt+1.53*fall,-p.yaw,p.roll,'YXZ');
+  active.userData.update(t,dt,!p.health||fall?0:p.speed,p.steer,p);
+  if(deathAt!==null&&p.mode===0&&!p.ride&&!ride){
+   if(!p.grounded&&p.clearance>0){
+    const drop=Math.min(p.clearance,-p.vy*dt+7.7*dt*dt);
+    p.vy-=15.4*dt;p.y-=drop;p.clearance-=drop;
+    active.position.y-=drop;
+   }
+   active.userData.collapse(t-deathAt,p.y,p.yaw,deathTravel,deathHeading,
+    (x,z)=>city.obstacle(x,z,.32)<p.y+.37);
+  }
   if(parkedCar&&p.mode===1&&!transfer&&!world.job)parkedCar=null;
   if(parkedCar&&!world.job)models[1].visible=true;
   if(transfer?.driver?.jack&&(!p.health||p.crashed))cancelJack();
@@ -1530,7 +1661,7 @@ function boot(){
   if(Math.abs(near-camera.near)>.005||near===.19&&near!==camera.near){
    camera.near=near;camera.updateProjectionMatrix();
   }
-  if(shake>.0005){
+  if(shake>.0005&&p.health>0){
    const a=shake*(matchMedia('(prefers-reduced-motion: reduce)').matches?.15:1);
    camera.position.y+=a*Math.sin(71*t);camera.rotateZ(.057*a*Math.cos(62*t));camera.rotateX(.061*a*Math.sin(91*t));shake*=Math.exp(-dt*5.3)
   }
@@ -1551,9 +1682,8 @@ function boot(){
    }
   }
   updateArrestVisuals();
-  $('deathScreen').hidden=p.health>0||p.paused;
   if(updateMirror&&(!drewReflection||forceReflection))rearView(mirrorActive);
-  if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&!p.knockdown&&!p.cuffing);
+  if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&p.health>0&&!p.knockdown&&!p.cuffing);
   const before=renderer.info.render.frame;renderer.render(scene,camera);
   world.drawVenue?.();
   if(renderer.info.render.frame!==before)optics(dt);
@@ -1567,6 +1697,7 @@ function boot(){
  }
  let lastFrame=performance.now();
  let nextFrame=0;
+ let nextPositionSave=0;
  function frame(now){
   // Book the next frame first, so one bad frame can never freeze the game.
   requestAnimationFrame(frame);
@@ -1589,10 +1720,16 @@ function boot(){
     renderer.render(scene,camera);
     timeChanged=false;
    }
+   if(now>=nextPositionSave){
+    nextPositionSave=now+1000;
+    savePosition();
+   }
   }
  }
  if(mouse.desktop&&!notice)notifyPlayer('Mouse to look · Hold Alt for cursor');
  render(0);$('startup').hidden=true;ui.firstPlay();lastFrame=performance.now();requestAnimationFrame(frame);
+ addEventListener('pagehide',savePosition);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)savePosition()});
 }
 function reportBoot(err){console.error(err);$('startupText').textContent='Couldn’t start the 3D view. '+(err.message||err)+' Try a browser with WebGL enabled.';$('startup').hidden=false}
 requestAnimationFrame(()=>requestAnimationFrame(()=>{try{boot()}catch(err){reportBoot(err)}}));

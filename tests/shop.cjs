@@ -132,7 +132,21 @@ module.exports=async(page,assert)=>{
  }
  await page.getByText('Repair bodywork, engine and tires').click();
  const repaired=await read();assert(!repaired.disabled&&repaired.interior===towed.interior);
+ assert(await page.evaluate(()=>{
+  const {world,render}=test;
+  const yaw=world.room.location.yaw;
+  document.dispatchEvent(new MouseEvent('mousemove',{movementX:45}));
+  render(.03);
+  return document.body.classList.contains('mousePlay')&&world.room.location.yaw!==yaw;
+ }),'Mouse movement turns the repair bay camera without dragging');
+ await page.evaluate(()=>{const {data}=test.world;data.assets.push('Pistol');data.lastGun=2});
+ await key('z');
+ assert.equal(await page.evaluate(()=>test.world.data.gear),2);
+ await key('z');
+ assert.equal(await page.evaluate(()=>test.world.data.gear),0);
+ await page.keyboard.down('Alt');
  await page.getByRole('button',{name:'Get in car'}).click();
+ await page.keyboard.up('Alt');
  await page.evaluate(()=>{for(let i=0;i<40;i++)test.render(.05)});
  assert.equal((await read()).interior,towed.interior);
  await page.keyboard.down('w');

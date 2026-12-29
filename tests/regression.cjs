@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),assert=require('node:assert/strict');
 const context=vm.createContext({clamp:(x,l,h)=>Math.min(h,Math.max(l,x)),mix:(a,b,u)=>a+(b-a)*u,upland:()=>0,manhattanData:{names:['Test Street']}});
-for(const script of ['navigation','traffic'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../game',script+'.js'),'utf8'),context);
+for(const script of ['navigation','traffic','shifts'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../game',script+'.js'),'utf8'),context);
 const {navigationNetwork,manhattanTraffic}=context;
 const edge=(x1,z1,x2,z2,dir=1)=>({x1,z1,x2,z2,dx:x2-x1,dz:z2-z1,len:Math.hypot(x1-x2,z1-z2),width:9,kind:1,name:0,dir});
 const streets=[edge(0,0,100,0),edge(100,0,100,100),edge(100,100,0,100),edge(0,100,0,0)];
@@ -11,6 +11,14 @@ assert.equal(plan(goal,true)(start).length,2,'walk against traffic');
 assert.equal(plan(start,false)(goal).length,2,'drive forward');
 assert.equal(navigationNetwork({real:true,streets:[edge(0,0,100,0,-1)]})(start,false)(goal),null);
 assert.equal(plan({x:100,z:0},false)({x:0,z:0}).length,2);
+const raceStart={x:100,z:0},raceFinish={x:20,z:0};
+const racePath=plan(raceFinish,false)(raceStart);
+const leg=context.raceLeg(raceStart,raceFinish,racePath);
+assert.equal(leg.length,320,'race timing includes the one-way detour');
+assert.equal(leg.angle,Math.PI/2,'gate faces the legal approach, even when the previous gate lies east');
+const offsetFinish={x:20,z:1};
+assert.equal(context.raceLeg(raceStart,offsetFinish,plan(offsetFinish,false)(raceStart)).angle,Math.PI/2,
+ 'a snapped finish pin offset does not rotate the gate across the wrong street');
 let seed=356,count=0;
 const step=manhattanTraffic(streets,()=>((seed=(1664525*seed+1013904223)>>>0)/2**32),()=>({id:++count}));
 const last=new Map(),edges=new Set();
@@ -131,7 +139,7 @@ const ground=vm.createContext({
 });
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../game/ground.js'),'utf8'),ground);
 const scene=new THREE.Scene();
-const life=ground.window.createLife(scene,[edge(0,0,100,0)]);
+const life=ground.window.createLife(scene,[edge(0,0,100,0)],[],[],{venues:[],ground:()=>0,obstacle:()=>0});
 const camera=new THREE.PerspectiveCamera(60,1,.1,1000);
 camera.position.set(115,2,0);camera.lookAt(80,1,0);
 const update=(dt,t)=>life(dt,t,115,0,undefined,camera);
