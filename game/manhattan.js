@@ -45,7 +45,7 @@ function realCity(scene,renderer,atmos){
  }
  const landRows=new Map();
  for(const ring of land){
-  polygon(ring,-.08,0xa49f94);
+  polygon(ring,-.2,0xa49f94); // kept well under the parks or it shows through them
   for(let i=0,j=ring.length-2;i<ring.length;j=i,i+=2){
    const edge=[ring[i],ring[i+1],ring[j],ring[j+1]];
    for(let row=Math.floor(Math.min(edge[1],edge[3])/100);row<=Math.floor(Math.max(edge[1],edge[3])/100);row++){
