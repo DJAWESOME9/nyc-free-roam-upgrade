@@ -3,7 +3,7 @@
 // camera, light and collision space, so the exterior mesh stays batched.
 function cityDoors(scene,city){
  const places=[],used=new Set();
- function add(name,kind,x,z,price=0){
+ function add(name,kind,x,z,price=0,requireServiceBay=false){
   let best=Infinity,choice;
   for(const b of city.colliders){
    if(b.rail||b.wheel||b.centerName&&b.centerName!==name||b.w<4||b.d<4||b.h-upland(b.x,b.z)<4||used.has(b))continue;
@@ -12,6 +12,7 @@ function cityDoors(scene,city){
    for(const [u,v] of (kind==='Mall'||name==='JFK Terminal 4'||name==='TWA Hotel'?[[0,-1]]:[[0,1],[-1,0],[1,0],[0,-1]])){
     const X=b.x+u*(b.w+2.7),Z=b.z+v*(b.d+2.7);
     if(!city.onLand(X,Z)||city.obstacle(X,Z,1.35)>0||city.ground(X,Z,upland(X,Z))<0)continue;
+    if(requireServiceBay&&!shiftBay({x:X,z:Z,yaw:Math.atan2(-u,v)},city))continue;
     choice={name,kind,x:X,z:Z,u,v,b,price};best=d;break;
    }
   }
@@ -93,6 +94,20 @@ function cityDoors(scene,city){
  ]:[
   ['Midtown Arms & Ammo',-77,-1110]
  ])add(name,'Arms',x,z);
+ // Add repair coverage after existing venues so their entrances keep their lots.
+ for(const [name,x,z] of realNY?[
+  ['Inwood Auto',-710,-9750],['Fort Tryon Motors',-1050,-7350],
+  ['Washington Heights Auto',-890,-5250],['Harlem Motor Works',430,-3600],
+  ['Upper West Auto',-870,180],['East Harlem Motors',1820,-1230],
+  ['Yorkville Auto',1770,1980],['Kips Bay Motors',1740,5990],
+  ['SoHo Motor Works',330,7240],['Tribeca Auto',-80,8400]
+ ]:[
+  ['Upper Manhattan Auto',-460,-3920],['Fordham Motors',610,-5350],
+  ['Yonkers Auto',0,-7280],['White Plains Auto',530,-9350],
+  ['Bergen Motor Works',-3280,-5750],['Newark Auto',-4210,1100],
+  ['Staten Island Motors',-1250,5350],['Astoria Auto',2630,-2800],
+  ['Jamaica Auto',6610,1170],['Coney Island Motors',2060,4770]
+ ])add(name,'Garage',x,z,0,true);
  city.venues=places;city.stores=places.filter(a=>a.stock);
  return places;
 }
