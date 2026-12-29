@@ -962,6 +962,13 @@ function createPursuit(scene,city,p,life,hurt,shootDown,blast,gunshot,line=()=>{
   witnessVoice={ped,reactionAt:now+.15,replyAt:now+2+Math.random()*.4,reply,reacted:false};
   nextCivil=now+4.5;
  }
+ // Witnesses work through different shouts before any of them comes round again.
+ let cries=[],lastCry=-1;
+ function nextCry(reply){
+  if(!cries.some(i=>i!==reply&&i!==lastCry))cries=[0,2,3,4,6,7];
+  const choices=cries.filter(i=>i!==reply&&i!==lastCry);
+  return lastCry=choices[Math.floor(Math.random()*choices.length)];
+ }
  function updateWitnessVoice(t){
   if(!witnessVoice)return;
   const cue=witnessVoice;
@@ -974,7 +981,9 @@ function createPursuit(scene,city,p,life,hurt,shootDown,blast,gunshot,line=()=>{
   const distance=Math.hypot(speaker.x-p.x,speaker.y-p.y,speaker.z-p.z);
   if(distance>43)return;
   if(!cue.reacted&&t<=cue.reactionAt+.5){
-   cue.reacted=line('civilian',2,distance,speaker);
+   cue.first??=nextCry(cue.reply);
+   cue.reacted=line('civilian',cue.first,distance,speaker);
+   if(cue.reacted)cries.splice(cries.indexOf(cue.first),1);
   }
   const policeCall=cue.reply===1||cue.reply===5;
   if(cue.reply===null||policeCall&&!p.police){
