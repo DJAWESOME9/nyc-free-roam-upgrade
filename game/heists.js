@@ -265,9 +265,9 @@ function heistSystem(api){
  // The Big Score: case a bank, collect the gear, then take the vault for four times the money.
  const goal=make('div','heistGoal','<em></em><span></span><button>GPS</button>');
  // Cash and wanted stars, top right. Free Mode has no wallet, so it shows what you have stolen.
- const wallet=make('div','gtaHud','<strong></strong><em></em><div>★★★★★</div>');
+ const wallet=make('div','gtaHud','<strong></strong><em></em><div>★★★★★</div><small></small>');
  document.getElementById('hud').append(wallet);wallet.hidden=false;
- const [cash,delta,starRow]=wallet.children;
+ const [cash,delta,starRow,chase]=wallet.children;
  starRow.replaceChildren(...Array.from({length:5},()=>Object.assign(document.createElement('i'),{textContent:'★'})));
  let shown=null,shownLife=null,shownStars=-1,deltaTimer=0,painted=0,rolling=0,liveTimer=0;
  // Count the total from what is on screen to the new balance.
@@ -311,6 +311,7 @@ function heistSystem(api){
    else{cancelAnimationFrame(rolling);painted=value;put(cash,money(value));cash.hidden=!life&&!value}
   }
   if(deltaTimer&&(deltaTimer=Math.max(0,deltaTimer-dt))===0){put(delta,'');delta.className=''}
+  put(chase,p.police&&p.chaseNote||'');
   const level=p.wanted||0;
   if(level!==shownStars){shownStars=level;[...starRow.children].forEach((el,i)=>el.className=i>=5-level?'on':'');starRow.className=level?'hot':''}
  }

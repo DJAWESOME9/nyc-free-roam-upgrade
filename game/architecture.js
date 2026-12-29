@@ -515,7 +515,22 @@ function cityMaterial(atmos){
     vec3 signColor=atlas(blades,-70.-k,UV).rgb;
     c=signColor*(.87+.34*nightT)+nightT*pow(signColor,vec3(3.))*.72;
    }
-   if(k<-100.){
+   if(k==-104.){
+     // Overpass decks: the tunnel asphalt, in daylight.
+     float fine=texture2D(noiseTex,W.xz*.17).r,broad=texture2D(noiseTex,W.xz*.013).g;
+     float aa=max(.02,fwidth(UV.y));
+     float tread=1.-smoothstep(.1,.55,abs(abs(UV.y-3.4)-.85));
+     vec3 m=COL*(.78+.3*fine+.25*(broad-.5)-.14*tread);
+     m=mix(m,vec3(.9,.9,.84),1.-smoothstep(.09-aa,.09+aa,abs(UV.y-.9)));
+     m=mix(m,vec3(.55,.55,.52),1.-smoothstep(.38,.5,UV.y));
+     c=m*(amb+.61*sunlit);
+   }else if(k==-105.){
+     // Panelled, weather-stained concrete for parapets, fascias and piers.
+     float fine=texture2D(noiseTex,vec2(W.x+W.z,W.y)*.09).r,broad=texture2D(noiseTex,vec2((W.x+W.z)*.035,W.y*.006)).g;
+     float along=abs(N.x)>abs(N.z)?W.z:W.x;
+     float joint=max(step(.985,fract(along/3.)),step(.975,fract(W.y/1.5))*step(.5,1.-N.y));
+     c=COL*(.86+.16*fine+.2*(broad-.5))*(1.-.3*joint*(1.-smoothstep(120.,320.,dist)))*(amb+.61*sunlit);
+   }else if(k<-100.){
      // Tunnels: grained asphalt, glazed tile and panelled concrete under their own lamps.
      float across=W.z-(W.z<0.?-612.:408.);
      float fine=texture2D(noiseTex,W.xz*.17+W.y*.11).r,broad=texture2D(noiseTex,W.xz*.013+W.y*.02).g;

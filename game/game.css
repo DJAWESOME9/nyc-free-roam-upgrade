@@ -263,7 +263,8 @@ body:has(#rearView:not([hidden])) #pursuitStatus{top:128px}
 #gearKey{touch-action:none;left:var(--pad);top:141px;color:#ffce6c}
 #onFoot,#reload{right:var(--pad);bottom:36%}
 #reload{bottom:calc(36% + 48px)}
-#surrender{top:28%;right:14px;color:#ffd279}
+#surrender{top:max(232px,34%);right:14px;color:#ffd279}
+@media(max-height:500px){#surrender{top:236px}}
 #routeHUD{top:24%;left:50%;transform:translateX(-50%);color:#a6ebff;max-width:68vw;pointer-events:none;text-align:center}
 #ammoHUD{left:50%;transform:translateX(-50%)}
 #crosshair{pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%);height:16px;width:16px;border:1.5px solid #ffffffdc;border-radius:50%;box-shadow:0 0 0 1px #11192488}
@@ -651,3 +652,6 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 #streetChatter{position:absolute;left:50%;bottom:max(8rem,22%);transform:translateX(-50%);width:max-content;max-width:min(30rem,78vw);padding:.45rem .8rem;border-radius:.45rem;background:rgba(11,19,29,.9);color:#fff;font-size:.9rem;line-height:1.35;text-align:center}
 #phoneShell.side{place-items:center end;justify-content:end;background:none;padding-right:clamp(8px,2vw,30px)}
 #phoneShell.side #phoneBody{width:min(360px,92vw)}
+#pursuitStatus,#chaseBest{display:none!important}
+#gtaHud small{display:block;max-width:240px;margin-left:auto;font:700 12px DM,Arial,sans-serif;color:#ffd272}
+#gtaHud small:empty{display:none}
