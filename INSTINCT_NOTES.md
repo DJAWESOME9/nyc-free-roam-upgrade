@@ -44,6 +44,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Auto shops (`game/autoshop.js`): engines, rim sets, paint and finishes, bought per car in `data.tune`, opened with K while stopped at a service bay. Charged in both modes; Free Mode cash is $10,000 + `lootTotal` - `spent`. The phone Garage now has Cars and Auto shops tabs; upgrades and paint moved into the shop. Vehicle builders expose `wheelMounts` and `userData.finish`.
 
+- The old top-centre police bar is hidden (`#pursuitStatus`); its search timer is `p.chaseNote` under the star meter. Regional overpasses use city-shader codes -104 (deck) and -105 (concrete), and street traffic stops short of ramps too low to pass under (`clearOfTunnels` in `game/ground.js`).
+
 ## Working on next
 
 More GTA-style content.
@@ -58,3 +60,6 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Codex pulled `main` and reviewed this handoff. No game files were edited in this pass.
 
 - Codex integrated the armored truck job with multiplayer heist settlement. The game now loads storefronts.js for visible street interiors and keeps playable indoor rooms separate. Preserve the armored.js, storefronts.js and multiplayer.js script tags in future index updates.
+
+- Map: M opens it (Tab too), game keeps running while open (p.mapOpen), sound ducks. Sound is the top button only, no key.
+- Surrender button moved below the star meter.
