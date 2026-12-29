@@ -94,7 +94,7 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
   [-3234,14,-918],[-3234,14,-2142],[-3234,14,-2244],
   [-3234,60,-2652],[-3234,106,-3060],[-3224,106,-3130],
   [-3190,105,-3157],[-3160,104,-3162],[-3020,98,-3162],[-2810,101,-3162],[-2630,99,-3060],[-2310,104,-3060],[-2010,100,-3060],[-1848,92,-3060]]);
- route('West Side Highway',[[-770,.03,-3366],[-801,11,-3200],[-801,10,-2856],[-826,10,-2600],[-958,10,-2448],[-958,10,-760],[-958,10,-700],[-958,7,-630],[-924,.03,-510]]);
+ route('West Side Highway',[[-770,.03,-3366],[-801,10,-3272],[-801,11,-3200],[-801,10,-2856],[-826,10,-2600],[-958,10,-2448],[-958,10,-760],[-958,10,-700],[-958,7,-630],[-924,.03,-510]]);
  for(const side of [-1,1]){
  route('GWB interchange',[[-616,92,-3060],[-570,84,-3060],[-527,76,-3060+side*30],[-530,66,-3060+side*80],[-575,56,-3060+side*105],[-618,47,-3060+side*75],[-620,38,-3060+side*36],[-590,30,-3060+side*16],[-550,24,-3060+side*25],[-531,22,-3060+side*69],[-566,20,-3060+side*128],[-655,16,-3060+side*138],[-710,13,-3060+side*129],[-778,10,-3060+side*155],[-801,10,-3060+side*211]],9);
  }
@@ -145,7 +145,10 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
    const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,f=clamp(((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz),0,1);
    if(s.regional&&!margin&&((f===0&&(x-s.a.x)*dx+(z-s.a.z)*dz<0)||(f===1&&(x-s.b.x)*dx+(z-s.b.z)*dz>0)))continue;
    const d=Math.hypot(x-s.a.x-dx*f,z-s.a.z-dz*f),h=mix(s.a.y,s.b.y,f);
-   const score=y===Infinity?d:d+Math.abs(y-h)*3;
+   // A piece that only reaches this spot past its own end must not hold on
+   // against the piece actually underneath, or every slope turns into steps.
+   const over=Math.abs((x-s.a.x-dx*f)*dx+(z-s.a.z-dz*f)*dz)/Math.hypot(dx,dz);
+   const score=y===Infinity?d:d+Math.abs(y-h)*3+(over>.05?6:0);
    if(d<=s.width+margin&&score<best&&(y===Infinity||Math.abs(y-h)<3)){
     best=score;
     result={h,name:s.name,gap:s.gap,regional:s.regional};

@@ -738,7 +738,7 @@ function boot(){
   mode(n,true,true);
   return p.mode===n;
  }
- ui=makeInterface(city,p,{pursuit,setPlayMode:on=>world.setPlayMode(on),toggleChase:()=>world.toggleChase(),cityClock,setTime,display,setDisplay,clear,mode,practiceMode,reset,travel,visit,clearGPS:()=>world.clearGPS(),recover,paintHelicopter,get helicopterPaint(){return helicopterPaint},sound:()=>sound.toggle(p),volume:()=>sound.volume(p)});
+ ui=makeInterface(city,p,{pursuit,setPlayMode:on=>world.setPlayMode(on),toggleChase:()=>world.toggleChase(),cityClock,setTime,display,setDisplay,clear,mode,practiceMode,reset,travel,visit,clearGPS:()=>world.clearGPS(),recover,paintHelicopter,get helicopterPaint(){return helicopterPaint},sound:()=>sound.toggle(p),wake:()=>sound.wake(),volume:()=>sound.volume(p)});
  function size(){
   let w=innerWidth,h=innerHeight;if(p.mode==2&&p.x==start.x&&p.z==start.z&&p.yaw==start.yaw&&!drag){p.view=openingHeading();p.orbit=p.view-p.yaw}camera.aspect=w/h;camera.updateProjectionMatrix();
   const scale={high:1,medium:.78,low:.55}[display.quality];
