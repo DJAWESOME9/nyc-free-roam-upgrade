@@ -71,3 +71,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 
 - Chase camera distance is continuous and eased (camReach) so turning past buildings does not pop. On-foot direction changes swing over a few frames. jack() clears old dents from the shared model.
 - Witness shouts rotate through six takes; civilian.wav take 2 (Get out of here) used to open every reaction.
+- Sidewalk walkers detour round the player's standing car (goRound in ground.js).
