@@ -38,6 +38,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Story chain (`game/story.js`): five chapters for Vince, Dez and Rosa built on the existing car order, street race, turf war, armored truck and Big Score. A chapter passes when that job's success counter in the profile goes up (`orders`, `races`, `turf`, `trucks`, `scores`). The card sits where the job objective does; the phone's Heists page has start and hide rows.
 
+- A crew (two-player) Big Score now counts for the leader (`scores`); story progress is per browser profile, so multiplayer players advance separately.
+
 ## Working on next
 
 More GTA-style content.
