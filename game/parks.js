@@ -44,7 +44,7 @@ function pondSpray(scene){
   drop.visible=live;drop.instanceMatrix.needsUpdate=true;live=false;
   rings.forEach((w,i)=>{
    if(w.age<1.6){w.age+=dt;live=true}
-   o.position.set(w.x||0,.004,w.z||0);o.scale.setScalar(w.age<1.6?w.size*(.5+w.age*1.4):0);o.updateMatrix();ring.setMatrixAt(i,o.matrix);
+   o.position.set(w.x||0,.03,w.z||0);o.scale.setScalar(w.age<1.6?w.size*(.5+w.age*1.4):0);o.updateMatrix();ring.setMatrixAt(i,o.matrix);
   });
   ring.visible=live;ring.instanceMatrix.needsUpdate=true;
  };
@@ -125,7 +125,7 @@ function dressParks({parks,buildings,streets,closest,trees,add}){
   parkPonds.push({shore,cx:x,cz:z,reach:r*1.3});
   const ring=(f)=>shore.map(([a,b])=>[mid[0]+(a-mid[0])*f,mid[1]+(b-mid[1])*f]);
   add(x,z,M=>{
-   fan(M,ring(1.14),-.03,0xb9ab8c,-1);fan(M,ring(1),-.024,0x3f7f92,-9);fan(M,ring(.62),-.02,0x2f6580,-9);
+   fan(M,ring(1.14),.005,0xb9ab8c,-1);fan(M,ring(1),.01,0x3f7f92,-9);fan(M,ring(.62),.014,0x2f6580,-9);
    for(let i=0;i<shore.length;i++){const [a,b]=ring(1.09)[i];if(i%2)dome(M,a,b,rr(.7,1.5),rr(.5,1),0x8d8a82,5)}
    for(let i=0;i<r/3;i++){const a=rng()*TAU,d=rng()*r*.75,X=x+Math.cos(a)*d,Z=z+Math.sin(a)*d;
     fan(M,blob(X,Z,rr(.5,1),7,.15),-.014,0x5f8f3f,-1);if(i%3===0)M.box(X,-.014,Z,.28,.2,.28,0xf3d7e6)}
