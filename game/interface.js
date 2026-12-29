@@ -328,7 +328,7 @@ function makeInterface(city,p,actions){
   $('shade').classList.toggle('helicopterShopOpen',type==='helicopterShop');
   $('hud').hidden=type==='time';
   panel.classList.toggle('atlasPanel',type==='map');panel.scrollTop=0;
-  p.paused=!!type;screen=type;$('shade').hidden=!type;actions.clear();actions.volume();
+  p.mapOpen=type==='map';p.paused=!!type&&!(p.mapOpen&&practice!==3);screen=type;$('shade').hidden=!type;actions.clear();actions.volume();
   if(!type){$('game').focus({preventScroll:true});return}
   $('panelTitle').textContent=type=='controls'?'Controls':type=='map'?(practice===3?'Pick a destination':'City map'):'Paused';
   if(type==='tutorial'){tutorialPage();return}

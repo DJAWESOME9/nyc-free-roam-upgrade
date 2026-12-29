@@ -1111,6 +1111,10 @@ function createPursuit(scene,city,p,life,hurt,shootDown,blast,gunshot,line=()=>{
   }
   if(units[1]?.intercept&&units[1].model.visible)status.textContent+=' · Backup intercepting';
   if(pending&&!p.wanted)status.textContent='Incident reported · Dispatch in '+Math.ceil(pending.left)+'s';
+  // The star meter carries only what the player has to act on.
+  p.chaseNote=pending&&!p.wanted?'Police called · '+Math.ceil(pending.left)+'s':!p.wanted?(p.restricted?'Restricted area':'')
+   :warning?(warning.origin?'Tank fire':'Blast incoming'):!searching?''
+   :(hidden?'Hidden':recognition>.15?'Spotting '+Math.floor(recognition*100)+'%':'Searching')+' · '+Math.max(1,Math.ceil(searchTime()-lost))+'s';
   if(p.wanted)for(const car of units){
    if(!car.model.visible||car.tank)continue;
    const distance=car.model.position.distanceTo(p);

@@ -530,7 +530,7 @@ function freeLife(ctx){
     note('Life Mode starts with $12,500. Cash is spent first. Hospital care costs 8% of your balance, from $100 to $5,000, limited to what you have. Insurance halves the charge.');
     note('Use Aircraft to buy a helicopter or plane. Reach any airport and press 3 to call it for free, even after a crash. Police are always active. Stay out of sight to escape.');
    }else note('Everything is free. Use 1, 2 and 3 to walk, drive or fly. Choose an airport in Places to fly a plane. Police chases are optional.');
-   note(p.lifeMode?'Select a place on the map (L or Tab) to plot a route. Follow the green line. Dots show the final approach or a direct bearing. Use Rail to find a station.':'In the regional world use Rail for trains. You can set directions to a station or travel straight to its entrance.');
+   note(p.lifeMode?'Select a place on the map (M or Tab) to plot a route. Follow the green line. Dots show the final approach or a direct bearing. Use Rail to find a station.':'In the regional world use Rail for trains. You can set directions to a station or travel straight to its entrance.');
   }else if(name==='Banking'){
    if(data.sandbox)return note('Your Free Mode wallet is unlimited. Your bank account and loans are saved separately in Life Mode.');
    for(const n of [500,2500])for(const deposit of [true,false]){

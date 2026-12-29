@@ -707,6 +707,7 @@ function boot(){
    if(code==='Escape')ui.show('');
    return;
   }
+  if(p.mapOpen&&e.target?.matches?.('input,select,textarea,.placeCategory')){if(code==='Escape')ui.show('');return}
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Tab'].includes(code))e.preventDefault();
   if(!p.paused&&p.mode===1&&code==='KeyE'&&!world.job&&!p.ride&&!world.busy){
    if(!e.repeat)switchSeat(false);
@@ -717,10 +718,10 @@ function boot(){
    return;
   }
   if(e.repeat||world.key(code))return;
-  if(code=='Escape'||code=='KeyP'){ui.show(p.paused?'':'pause');return}
+  if(code=='Escape'||code=='KeyP'){ui.show(p.paused||(p.mapOpen&&code=='Escape')?'':'pause');return}
   if(code==='Slash'){e.preventDefault();ui.toggle('controls');return}
   if(code=='Tab'||code=='KeyL'){ui.toggle('map');return}
-  if(code=='KeyM'){$('audioBtn').click();return}if(p.paused)return;
+  if(p.paused)return;
   if(code==='KeyV'&&canChoose()){
    for(let step=1;step<fleet.length;step++){
     const next=(p.jetSize+step)%fleet.length;

@@ -269,7 +269,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     }
     const t=ctx.currentTime;
     master.gain.cancelScheduledValues(t);
-    master.gain.setTargetAtTime(audible?.573:0,t,audible?.044:.019);
+    master.gain.setTargetAtTime(audible?(p.mapOpen?.3:.573):0,t,audible?.044:.019);
     if(!audible){selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
   }
   function toggle(p) {

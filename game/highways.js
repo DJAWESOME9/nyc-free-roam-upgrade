@@ -8,7 +8,7 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
   rails.push({x:(a[0]+b[0])/2,z:(a[2]+b[2])/2,w:.16,d:length/2+.025,
    base:Math.min(y,Y)-.12,h:Math.max(y,Y)+1.13,rail:true,u:dz/length,v:-dx/length});
   const edge=(pt,h)=>[pt[0],pt[1]+h,pt[2]];
-  M.quad(a,b,edge(b,.94),edge(a,.94),0x929ca3);
+  M.quad(a,b,edge(b,.94),edge(a,.94),0xaaa89f,-105);
   M.quad(edge(a,.94),edge(b,.94),edge(b,1.13),edge(a,1.13),marked?0xffba28:0xe4e7e4,marked?-6:-1);
  }
  const segments=[];
@@ -39,9 +39,13 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
    const gap=distance<16;
    if(prev){
     const lower=a=>[a[0],a[1]-1.15,a[2]];
-    for(const n of [0,3])M.quad(prev[n],section[n],lower(section[n]),lower(prev[n]),0x787d82);
-    M.quad(lower(prev[0]),lower(prev[3]),lower(section[3]),lower(section[0]),0x646971);
-    for(let n=0;n<3;n++)M.quad(prev[n],section[n],section[n+1],prev[n+1],n===1?0xf2c969:0x494c50);
+    for(const n of [0,3])M.quad(prev[n],section[n],lower(section[n]),lower(prev[n]),0x97958c,-105);
+    M.quad(lower(prev[0]),lower(prev[3]),lower(section[3]),lower(section[0]),0x77766f,-105);
+    // Lane quads run from the outer edge inwards, so the shader can place edge lines.
+    const lane=width-.12;
+    M.quad(prev[0],section[0],section[1],prev[1],0x55585b,-104,3,lane);
+    M.quad(prev[1],section[1],section[2],prev[2],0xf2c969);
+    M.quad(section[3],prev[3],prev[2],section[2],0x55585b,-104,3,lane);
     for(const n of [0,3]){
      const a=prev[n],b=section[n];
      const bqeTurn=name==='Brooklyn–Queens Expressway'&&n===0&&[714,1224].some(z=>Math.abs(p.z-z)<13);
@@ -65,7 +69,7 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
      const [x,h,z]=point(sign*(width-1),-.25);
      const inRoad=Math.abs(x-Math.round(x/DX)*DX)<11||Math.abs(z-Math.round(z/DZ)*DZ)<11;
      if(!inRoad||x> -1829&&x< -950){
-      M.box(x,-6,z,1.3,h+6,1.6,0x989998);
+      M.box(x,-6,z,1.3,h+6,1.6,0xa3a199,-105);
      }
     }
    }

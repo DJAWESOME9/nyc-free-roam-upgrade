@@ -1627,6 +1627,17 @@
         const lo=horiz?t.west-8:t.z-16,hi=horiz?t.east+8:t.z+16;
         spans=spans.flatMap(([s,e])=>e<=lo||s>=hi?[[s,e]]:[[s,Math.min(e,lo)],[Math.max(s,hi),e]].filter(([p,q])=>q>p));
       }
+      // Nor through an overpass ramp where its deck is too low to drive under.
+      if(!realNY&&!r.bridge&&!r.isBridge&&city.highway)spans=spans.flatMap(([s,e])=>{
+        const open=[];let from=s;
+        for(let u=s;u<=e;u+=4){
+          const x=horiz?u:at,z=horiz?at:u,deck=city.highway(x,z);
+          const rise=deck?deck.h-upland(x,z):0;
+          if(rise>.35&&rise<2.8){if(u-6>from)open.push([from,u-6]);from=u+6}
+        }
+        if(e>from)open.push([from,e]);
+        return open;
+      });
       return spans.map(([start,end])=>({bridge:r.bridge,isBridge:r.isBridge,width:r.width,horiz,start,end,at}));
     }
     for(const r of roads.flatMap(clearOfTunnels)){
