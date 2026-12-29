@@ -130,7 +130,8 @@ const ground=vm.createContext({
  wreckYard:()=>({active:[],update(){}}),medicalResponse:()=>({update(){}})
 });
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../game/ground.js'),'utf8'),ground);
-const life=ground.window.createLife(new THREE.Scene(),[edge(0,0,100,0)]);
+const scene=new THREE.Scene();
+const life=ground.window.createLife(scene,[edge(0,0,100,0)]);
 const camera=new THREE.PerspectiveCamera(60,1,.1,1000);
 camera.position.set(115,2,0);camera.lookAt(80,1,0);
 const update=(dt,t)=>life(dt,t,115,0,undefined,camera);
@@ -151,3 +152,18 @@ camera.lookAt(140,2,0);
 update(.05,.05);
 assert(regionalCar.u<1,'Car wraps once the camera looks away');
 console.log('Pedestrians reverse at route ends and regional cars wrap off screen.');
+
+const closeBatches=scene.children.filter(o=>o.name==='Pedestrians');
+const distantBatches=scene.children.filter(o=>o.name==='Distant pedestrians');
+assert.equal(distantBatches.length,12);
+for(const [i,batch] of distantBatches.entries()){
+ assert(batch.geometry.index.count<closeBatches[i].geometry.index.count/4,
+  'Distant pedestrians use less than a quarter of the close-up triangles');
+}
+const nearActors=life.footTargets.map(a=>a.ped);
+life(0,.05,225,0,undefined,camera);
+assert(life.footTargets.some(a=>nearActors.includes(a.ped)&&a.ped.outfit!==undefined),
+ 'Moving away retains pedestrian identities within the extended range');
+assert(distantBatches.some(batch=>batch.count>0),'Extended-range walkers submit the lighter meshes');
+assert(closeBatches.every(batch=>batch.count===0),'No close-up walkers are submitted beyond 125 metres');
+console.log('Extended-range pedestrians retain their identities and use lighter animated meshes.');

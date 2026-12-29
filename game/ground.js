@@ -1412,7 +1412,7 @@
     return {model,lights};
   }
   const crowdClock={value:0};
-  function pedestrianModel(style,holstered=false){
+  function pedestrianModel(style,holstered=false,distant=false){
     const n=style%6;
     const fixed=group(),limb=group();
     let skin=[0xe1a776,0x74482e,0xbb7e55,0xf4c9a7,0x9a5a39,0xc68c5d][n];
@@ -1423,46 +1423,60 @@
       shirt=[0x191c24,0x323946,0xf5f2ea,0x365371,0x743b49,0x364537][style-6];
       pants=0x24252c;
     }
-    oval(fixed,pants,0,.876,0,.184,.103,.122);
-    contours(fixed,shirt,[[n%3===1?.698:.844,.204,.158],[.891,.204,.157],[.916,.192,.142,0,0,.009],
-      [.94,.173,.129],[.963,.182,.134,0,0,-.012],[1.052,.158,.124],[1.24,.189,.147],[1.38,.207,.142],
-      [1.417,.204,.134],[1.446,.146,.109],[1.466,.083,.078],[1.462,.058,.055]],16);
-    tube(fixed,shirt,[0,1.448,0],[0,1.479,0],.09,.082,16).scale.z=.93;
-    tube(fixed,skin,[0,1.42,0],[0,1.554,0],.072,.061);
-    portrait(fixed,skin,hair,1.605,n,style===6||style===7,true);
-    if(n===0||n===3){
-      oval(fixed,hair,0,1.552,.079,.103,.141,.063);
-      for(let i=-5;i<=5;i++)tube(fixed,hair,[i*.016,1.65,.089],[i*.018,1.412+.016*cos(i*12.7),.103],.024,.004,6);
-    }
-    if(style===4)oval(fixed,0xb45335,0,1.713,-.04,.113,.041,.148);
-    if(n===2||n===5)oval(fixed,0x27343f,0,1.185,.145,.163,.212,.081,true);
-    if(style===6||style===7){
-      tube(fixed,0x17191f,[0,1.74,0],[0,1.765,0],.235,.235,16);
-      tube(fixed,0x202126,[0,1.76,0],[0,1.91,0],.147,.128,12);
+    if(distant){
+      contours(fixed,shirt,[[.81,.18,.123],[1.32,.207,.142],[1.45,.115,.09]],6);
+      tube(fixed,skin,[0,1.43,0],[0,1.55,0],.066,.061,6);
+      contours(fixed,skin,[[1.49,.053,.055],[1.56,.083,.075],[1.68,.087,.081]],6);
+      contours(fixed,hair,[[1.65,.09,.085],[1.73,.074,.07],[1.752,.02,.02]],6);
+    }else{
+      oval(fixed,pants,0,.876,0,.184,.103,.122);
+      contours(fixed,shirt,[[n%3===1?.698:.844,.204,.158],[.891,.204,.157],[.916,.192,.142,0,0,.009],
+        [.94,.173,.129],[.963,.182,.134,0,0,-.012],[1.052,.158,.124],[1.24,.189,.147],[1.38,.207,.142],
+        [1.417,.204,.134],[1.446,.146,.109],[1.466,.083,.078],[1.462,.058,.055]],16);
+      tube(fixed,shirt,[0,1.448,0],[0,1.479,0],.09,.082,16).scale.z=.93;
+      tube(fixed,skin,[0,1.42,0],[0,1.554,0],.072,.061);
+      portrait(fixed,skin,hair,1.605,n,style===6||style===7,true);
+      if(n===0||n===3){
+        oval(fixed,hair,0,1.552,.079,.103,.141,.063);
+        for(let i=-5;i<=5;i++)tube(fixed,hair,[i*.016,1.65,.089],[i*.018,1.412+.016*cos(i*12.7),.103],.024,.004,6);
+      }
+      if(style===4)oval(fixed,0xb45335,0,1.713,-.04,.113,.041,.148);
+      if(n===2||n===5)oval(fixed,0x27343f,0,1.185,.145,.163,.212,.081,true);
+      if(style===6||style===7){
+        tube(fixed,0x17191f,[0,1.74,0],[0,1.765,0],.235,.235,16);
+        tube(fixed,0x202126,[0,1.76,0],[0,1.91,0],.147,.128,12);
 
-      box(fixed,0xf9f7ed,0,1.32,-.15,.087,.24,.022);
-      tube(fixed,shirt,[0,.63,0],[0,1,0],.219,.183,9).scale.z=.76;
-    }else if(style===8||style===9){
-      oval(fixed,style===8?0x152344:0x424045,0,1.752,.034,.109,.044,.112,true);
-    }else if(style>=10){
-      tube(fixed,0x323949,[0,.35,0],[0,.95,0],.257,.178,10).scale.z=.78;
-      oval(fixed,style===10?0x976476:0xc1ae8d,0,1.688,.028,.14,.112,.152,true);
-      oval(fixed,shirt,0,1.61,.146,.09,.08,.074,true);
-    }
-    if(holstered===2){
-      // Non-interactive slung costume prop.
-      box(fixed,0x242735,0,1.13,.202,.095,1.08,.1).rotation.z=-.57;
-      box(fixed,0x534339,-.18,.86,.205,.146,.34,.12).rotation.z=-.57;
-      box(fixed,0x292931,.03,1.09,.208,.21,.13,.1).rotation.z=-.57;
-    }else if(holstered){
-      box(fixed,0x493b31,.188,.894,.099,.098,.215,.148);
-      box(fixed,0x303338,.19,1.014,.096,.074,.082,.147);
-      box(fixed,0x191a20,.19,1.036,.196,.068,.076,.142).rotation.x=-.32;
+        box(fixed,0xf9f7ed,0,1.32,-.15,.087,.24,.022);
+        tube(fixed,shirt,[0,.63,0],[0,1,0],.219,.183,9).scale.z=.76;
+      }else if(style===8||style===9){
+        oval(fixed,style===8?0x152344:0x424045,0,1.752,.034,.109,.044,.112,true);
+      }else if(style>=10){
+        tube(fixed,0x323949,[0,.35,0],[0,.95,0],.257,.178,10).scale.z=.78;
+        oval(fixed,style===10?0x976476:0xc1ae8d,0,1.688,.028,.14,.112,.152,true);
+        oval(fixed,shirt,0,1.61,.146,.09,.08,.074,true);
+      }
+      if(holstered===2){
+        // Non-interactive slung costume prop.
+        box(fixed,0x242735,0,1.13,.202,.095,1.08,.1).rotation.z=-.57;
+        box(fixed,0x534339,-.18,.86,.205,.146,.34,.12).rotation.z=-.57;
+        box(fixed,0x292931,.03,1.09,.208,.21,.13,.1).rotation.z=-.57;
+      }else if(holstered){
+        box(fixed,0x493b31,.188,.894,.099,.098,.215,.148);
+        box(fixed,0x303338,.19,1.014,.096,.074,.082,.147);
+        box(fixed,0x191a20,.19,1.036,.196,.068,.076,.142).rotation.x=-.32;
+      }
     }
     let still=0;
     fixed.traverse(o=>{if(o.isMesh)still+=o.geometry.attributes.position.count;});
     for(const s of [-1,1]){
       const x=s*.095;
+      if(distant){
+        contours(limb,pants,[[.06,.052,.052,0,x],[.48,.068,.068,0,x],[.87,.082,.084,0,x]],6);
+        box(limb,0x302e2e,x,.039,-.044,.111,.078,.22);
+        contours(limb,shirt,[[.95,.046,.048,0,s*.246],[1.36,.079,.079,0,s*.195],[1.43,.04,.04,0,s*.19]],6);
+        tube(limb,skin,[s*.246,.955,0],[s*.248,.877,-.024],.039,.03,6);
+        continue;
+      }
       contours(limb,pants,[[.066,.056,.057,0,x],[.145,.064,.064,0,x,.01],[.173,.058,.057,0,x],
         [.31,.071,.077,.012,x],[.447,.066,.068,0,x],[.49,.078,.081,-.01,x,.01],
         [.52,.071,.077,-.009,x],[.665,.09,.093,0,x],[.816,.087,.092,0,x],[.891,.069,.077,0,s*.086]],10);
@@ -1573,18 +1587,23 @@
     for(let i=0;i<24;i++){
       const o=instances(pedestrianModel(i>=12?i%6:i,i>=18?2:i>=12),96);o.name='Pedestrians';walkers.push(o);
     }
+    const distantWalkers=Array.from({length:12},(_,i)=>{
+      const o=instances(pedestrianModel(i,false,true),96);
+      o.name='Distant pedestrians';
+      return o;
+    });
     const shadows=instances(shadow(group(),1,1),996);shadows.receiveShadow=false;
     const m=new T.Matrix4(),shadowMat=new T.Matrix4();
     const soles=instances(shadow(group(),1,1),walkers.length*96*2);
     soles.receiveShadow=false;soles.name='Pedestrian contact shadows';
-    function plant(o,y,rate){
+    function plant(o,y,rate,contactShadows=true){
       const i=o.count,e=m.elements,attributes=o.geometry.attributes;
       attributes.strideRate.array[i]=rate;
       // The rendered Manhattan sidewalk lies 26 mm below the road plane.
       // Sample at each person, including crossings, without changing targets.
       if(realNY&&y===0&&city?.soleHeight)y=city.soleHeight(e[12],e[14]);
       e[13]=y;
-      if(attributes.flinch.array[i])return;
+      if(!contactShadows||attributes.flinch.array[i])return;
       for(const s of [-1,1]){
         const lift=Math.max(0,s*rate);
         if(lift>.72)continue;
@@ -2188,7 +2207,8 @@
           const uptown=x>=-770&&x<=616&&z< -3672&&z>-4400;
           // Use a stable accessory choice independent of the base character.
           const holstered=(bushwick||uptown)&&p.phase<.75&&p.outfit<6;
-          const o=walkers[!realNY&&x>1386&&z< -4470&&z> -4794&&p.phase<1.25?p.kind+18:holstered?p.kind+12:p.outfit];if(o.count>=96)continue;
+          const distant=d2>125**2;
+          const o=distant?distantWalkers[p.outfit]:walkers[!realNY&&x>1386&&z< -4470&&z> -4794&&p.phase<1.25?p.kind+18:holstered?p.kind+12:p.outfit];if(o.count>=96)continue;
           const i=lower(r.cross,along-10.65),y=realNY?0:i<r.cross.length&&r.cross[i]<along+10.65?.016:.202;
           const horizontal=crossing?!r.horiz:r.horiz,facing=crossing||walkDir;
           const idle=hit||realNY&&p.phase<1.22&&r.len>56&&!crossing;
@@ -2203,7 +2223,7 @@
           o.geometry.attributes.swing.array[o.count]=step*.44;
           if(!hit&&!tilt){
             const rate=panic?(panic.run?cos(time*13):0):step===0?0:cos(p.phase+time*p.speed*5.65);
-            plant(o,upland(x,z)+y,rate);
+            plant(o,upland(x,z)+y,rate,!distant);
           }
           o.setMatrixAt(o.count++,m);
         }
