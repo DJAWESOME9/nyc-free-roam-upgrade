@@ -739,7 +739,11 @@ function heistSystem(api){
    result(false,p.health?'BUSTED':'WASTED','Heist failed · '+h.site.name,[['Bag lost',money(h.value)]],'$0');
    notify('Robbery failed · Bag lost');return;
   }
-  if(settled&&h.coop)return;
+  if(settled&&h.coop){
+   // The crew payout arrives on its own; the leader still gets credit for The Big Score.
+   if(h.big&&h.store3){const d=api.data;delete d.score;d.scores=(d.scores||0)+1;save()}
+   return;
+  }
   const clean=!h.trips&&h.inside;
   const bonus=clean?Math.round(h.value*.15):0,gross=h.value+bonus;
   const lines=[['Loot',money(h.value)]];
