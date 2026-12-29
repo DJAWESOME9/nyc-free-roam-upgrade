@@ -307,7 +307,8 @@ function createPhysics(city,p,life,callbacks={}) {
     let depth=Infinity,nx=0,nz=0;
     function overlap(x,z){
       const dist=x*dx+z*dz;
-      const penetration=abs(c*x+s*z)*.99+abs(c*z-s*x)*2.3+
+      const slim=garageCars[p.carStyle||0]?.bike&&!p.workRig;
+      const penetration=abs(c*x+s*z)*(slim?.42:.99)+abs(c*z-s*x)*(slim?1.15:2.3)+
         w*abs(u*x+v*z)+d*abs(u*z-v*x)-abs(dist);
       if(penetration<=0)return false;
       if(penetration<depth){
