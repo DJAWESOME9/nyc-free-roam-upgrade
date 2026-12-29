@@ -40,6 +40,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - A crew (two-player) Big Score now counts for the leader (`scores`); story progress is per browser profile, so multiplayer players advance separately.
 
+- Motorcycle: `Viper 900` is appended to `garageCars` with `bike:true`. `createBike` in `game/ground.js` builds it with the car model's userData interface plus a seated rider (`setRider`). Narrower traffic collision in `game/physics.js`; hard hits throw the rider (`throwRider` in `game/game.js`); Shift while accelerating wheelies.
+
 ## Working on next
 
 More GTA-style content.
