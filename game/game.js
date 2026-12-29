@@ -125,6 +125,47 @@ function boot(){
  const footHeight=city.soleHeight||((x,z)=>city.ground(x,z,p.y));
  models.forEach((m,i)=>m.visible=i===p.mode);let t=0,first=true,drag=null,stickX=0,stickY=0,interact=0,ui;
  city.lampPosts=street.lampPosts; p.health=100;let hitUntil=0,healAt=0;
+// A bombed car burns for a few seconds, then blows up.
+ let burn=null,flames=null,lastHealth=100;
+ const hurtFlash=document.createElement('div');hurtFlash.id='hurtFlash';hurtFlash.setAttribute('aria-hidden','true');document.body.appendChild(hurtFlash);
+ function flashDamage(){
+  if(p.health<lastHealth-.5)hurtFlash.animate([{opacity:Math.min(1,.55+(lastHealth-p.health)/60)},{opacity:0}],{duration:700,easing:'ease-out'});
+  lastHealth=p.health;
+ }
+ function makeFlames(){
+  const c=document.createElement('canvas');c.width=c.height=64;
+  const g=c.getContext('2d'),glow=g.createRadialGradient(32,40,0,32,32,30);
+  glow.addColorStop(0,'#fff6c0');glow.addColorStop(.35,'#ff9a1fdd');glow.addColorStop(1,'#d9230000');
+  g.fillStyle=glow;g.fillRect(0,0,64,64);
+  const map=new T.CanvasTexture(c),set=new T.Group();
+  for(let i=0;i<14;i++)set.add(new T.Sprite(new T.SpriteMaterial({map,transparent:true,depthWrite:false,blending:i%3?T.NormalBlending:T.AdditiveBlending})));
+  scene.add(set);return set;
+ }
+ function burnCar(dt){
+  const car=burn&&(p.mode===1?p:transfer?.car||parkedCar);
+  // Repairing, recovering or switching cars puts the fire out.
+  if(burn&&(!car||!p.health||car.damage<.5||burn.style!==undefined&&burn.style!==p.carStyle))burn=null;
+  if(!burn){if(flames)flames.visible=false;return}
+  burn.style=p.carStyle;
+  flames??=makeFlames();flames.visible=true;
+  const fx=Math.sin(car.yaw),fz=-Math.cos(car.yaw),grow=1+(4.5-burn.left)*.22;
+  flames.children.forEach((s,i)=>{
+   const u=(t*1.9+i*.37)%1,along=i<9?1.5:-.4,side=Math.sin(i*2.4+t*3)*.65;
+   s.position.set(car.x+fx*along+fz*-side,car.y+.8+u*1.5*grow,car.z+fz*along+fx*side);
+   s.scale.setScalar((1.15-u*.8)*grow);s.material.opacity=1-u*.75;
+  });
+  if((burn.left-=dt)>0)return;
+  burn=null;flames.visible=false;
+  fx_blast(car);
+ }
+ function fx_blast(car){
+  fx.blast(car.x,car.y+.8,car.z,0,5,0,false);sound.blast(false);shake=.7;
+  const inside=p.mode===1,d=Math.hypot(p.x-car.x,p.z-car.z);
+  // The explosion lands even in the brief safety after an earlier hit.
+  if(inside){hitUntil=0;hurt(80)}else if(d<9){hitUntil=0;hurt(Math.ceil(45*(1-d/9)))}
+  car.damage=1;car.disabled=true;
+  for(const [x,z] of [[0,-2],[1,0],[-1,1],[0,2]])models[1].userData.damageHit(x,z,1);
+ }
  function hurt(amount){
   if(!p.health||t<hitUntil||amount<1)return;
   p.health=Math.max(0,p.health-Math.ceil(amount));hitUntil=t+.9;healAt=t+8;
@@ -142,6 +183,8 @@ function boot(){
   fx.blast(point.x,point.y,point.z,0,0,0,false);sound.blast(false);
   if(p.mode!==2&&Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z)<12){
    hurt(5);p.damage=Math.min(1,p.damage+.22);p.disabled=p.damage>=1;shake=.42;
+   // A third hit sets the car alight.
+   if(p.mode===1&&!burn&&p.damage>=.65){burn={left:4.5};notifyPlayer('Car on fire. Get out!')}
   }
  },(strength,origin)=>worldGunshot(origin,strength),worldLine);
  life.onPedestrianHit=fatal=>fatal?p.reportMurder():p.reportCrime(22,false,null,false,0,pursuit.citations.collision);
@@ -1441,6 +1484,7 @@ function boot(){
  let prevT=0;
  let previousRide;
  function render(dt){
+  flashDamage();
   multiplayer.draw(dt);
   const ride=multiplayer.ride;
   if(ride){
@@ -1520,7 +1564,7 @@ function boot(){
   windowOffset=windowBlend?damp(windowOffset,1.72*windowBlend*(p.windowSide||-1),10,dt):0;
   if(p.mode!==0)models[0].visible=false;
   sonic.update(p,models[p.mode],t);
-  fx.update(dt,p);updateShadow();
+  burnCar(dt);fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
   p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t,p.mode===1&&p.stolen?world.atShop():null);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t);weather(dt,p,display.quality);
