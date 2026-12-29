@@ -75,3 +75,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Police blasts set a car alight at damage .65; it explodes 4.5s later (80 health if inside). #hurtFlash vignette fires on any health drop.
 - Sedans, taxis and SUVs within 85m (16 per type) draw the player car models (createCar 5/2) flattened per material; farther cars stay simple.
 - civilian/officer/driver wavs hold three takes per cue (slots 3s, 3s, 3.75s; new takes by Piper libritts_r, start at slot edge).
+- Car radio (game/radio.js, game/radio.wav): four stations synthesized live, host lines and police bulletins in 7s slots (16 kHz, Piper libritts_r); U or the on-screen pill changes station. radio.wav loads on first drive.

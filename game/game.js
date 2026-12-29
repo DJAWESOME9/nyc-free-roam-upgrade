@@ -950,6 +950,7 @@ function boot(){
   if(p.ride&&['Digit1','Digit2','Digit3','KeyR'].includes(code))board();
   if(['Digit1','Digit2','Digit3'].includes(code)){mode(Number(code.slice(-1))-1);return}
   if(code==='KeyT'){missiles.switchWeapon();return}
+  if(code==='KeyU'&&p.mode===1){sound.tune();return}
   if(code==='KeyG')missiles.queue();
   if(code==='KeyX'){barrelRoll();return}
   if(code==='KeyB'){physics.startLoop();return}
