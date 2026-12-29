@@ -704,3 +704,5 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 @media(max-height:620px){#phoneShell.handset .apps b{width:40px;height:40px;font-size:19px}#phoneShell.handset .apps{gap:6px 4px}}
 #phoneShell.handset.home #phoneBody>p{margin-top:auto}#phoneShell.handset.home #phoneBody>.tray{margin-top:4px}
 @media(max-height:700px){#phoneShell.handset.home #phoneBody>p{display:none}#phoneShell.handset.home #phoneBody>.tray{margin-top:auto}}
+
+#hurtFlash{position:fixed;inset:0;z-index:19;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,#d0000000 38%,#c80d0d99 72%,#8f0000e6 100%)}
