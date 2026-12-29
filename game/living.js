@@ -908,7 +908,7 @@ function freeLife(ctx){
  const heists=heistSystem({p,doors,clearActivitySave:ctx.clearActivitySave,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},findGetaway:findCar,
-  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,
+  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,voice:sound.say,react:sound.react,
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
   fireIndoor(){
    const i=data.gear;
@@ -2251,5 +2251,5 @@ function freeLife(ctx){
   earn(receipt.amount,data.sandbox?label+' · '+money(receipt.amount):label);
   save();
  }
- return {drawVenue,wheel,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ return {drawVenue,wheel,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,sidePosition:heists.sideSnapshot,restoreSide:heists.restoreSide,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

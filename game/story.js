@@ -4,24 +4,29 @@
 const storyChapters=[
  {title:'WELCOME TO THE CITY',who:'VINCE',job:'car',count:'orders',pay:2000,button:'Take order',
   goal:'Vince wants a car. Jack it and deliver it before the clock runs out.',
-  intro:'Heard you can drive. Prove it. Get me the car on the ticket, clean.',
-  outro:'Not bad. Dez wants to see you behind a wheel.'},
+  intro:'Heard you can drive. Everybody says they can drive. Prove it. Get me the car on the ticket, clean. Scratch it and it comes out of your end.',
+  reply:'One car, no scratches. Easy.',
+  outro:'Not bad. Not a mark on it, almost. I made a call. Dez wants to see you behind a wheel.'},
  {title:'FAST MONEY',who:'DEZ',job:'race',count:'races',pay:3000,button:'Race',
   goal:'Beat Dez round the blocks.',
-  intro:'Vince says you drive. I say show me. One lap, beat my clock.',
-  outro:'All right, you are quick. Rosa has a problem on her corner.'},
+  intro:'Vince says you drive. Vince says a lot of things. I say show me. One lap round the blocks, beat my clock, and we talk money.',
+  reply:'Start your stopwatch, Dez.',
+  outro:'All right, you\'re quick. I hate that. Go see Rosa, she\'s got a problem on her corner, and she doesn\'t like waiting.'},
  {title:'OUR CORNER',who:'ROSA',job:'turf',count:'turf',pay:5000,button:'Take it back',
   goal:'Take Rosa\'s corner back from the Harbor Kings.',
-  intro:'The Harbor Kings took my corner. I want it back today.',
-  outro:'Clean work. Now we go bigger. A cash truck runs this side of town.'},
+  intro:'The Harbor Kings took my corner. My mother sold flowers on that corner. I want it back today, and I want them to remember who it belongs to.',
+  reply:'They picked the wrong corner.',
+  outro:'Clean work. The whole block saw it. Now we go bigger. There\'s a cash truck that runs this side of town.'},
  {title:'HEAVY METAL',who:'ROSA',job:'truck',count:'trucks',pay:8000,button:'Find the truck',
   goal:'Stop the Sentinel cash truck and crack it open.',
-  intro:'Sentinel truck. Stop it, open it, bring me the bags.',
-  outro:'You are ready. Vince has been saving one job for someone like you.'},
+  intro:'Sentinel truck, same route every week, and they think nobody noticed. Stop it, open it, bring me the bags. The guards are armed, so don\'t get sentimental.',
+  reply:'Armored or not, it still has doors.',
+  outro:'Look at those bags. You\'re ready. Vince has been saving one job for someone like you, and he hasn\'t slept right since.'},
  {title:'THE BIG SCORE',who:'VINCE',job:'score',count:'scores',pay:25000,button:'Plan it',
   goal:'Case the bank, get the lance, take the vault.',
-  intro:'This is the one. Bank, lance, vault. Do not get greedy and do not get caught.',
-  outro:'Look at you. The whole city knows your name now.'}
+  intro:'This is the one. Twenty years I\'ve been looking at that bank. Case it, get the lance, take the vault. Do not get greedy and do not get caught.',
+  reply:'Twenty years, huh? Watch me do it in one night.',
+  outro:'Look at you. You walked in off the street with nothing, and now the whole city knows your name. Don\'t make me regret it.'}
 ];
 
 function storySystem({data,save,radio,result,pay,money,start}){
@@ -34,7 +39,7 @@ function storySystem({data,save,radio,result,pay,money,start}){
   const c=chapter();if(!c)return;
   const s=data().story||={ch:0};
   s.on=true;s.hidden=false;s.base??=counted(c);save();
-  if(start[c.job]()!==false)radio(c.who,c.intro);
+  if(start[c.job]()!==false)radio(c.who,c.intro,c.reply);
  }
  function tick(dt){
   if(later&&(later.wait-=dt)<=0){

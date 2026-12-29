@@ -58,7 +58,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     source.start(0,Math.random()*noise.duration);
     return {source,cut,level};
   }
-  let exterior,siren,streets,pan,rain,horn,voice=null;
+  let exterior,siren,streets,pan,rain,horn,voice=null,radio=null,cast=null;
   const dialogue={},starts={officer:[.65,1.26,.4,1.3,1.15,1.15,1.25,.29],civilian:[1.3,.52,1.15,1.45,1.04,.56,1.51,.5]};
   const playerGroups={cashier:0,pedestrian:8,cash:16,escape:24},playerTakes={},lastPlayerTake={};
   const remoteVoices=new Map(),spatialTails=new Map();
@@ -86,8 +86,10 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   function line(role,i,distance=0,origin,listener){
     // The four driver takes start on 3.75-second boundaries.
     if(role==='ticket')return playVoice(role,i===0?0:4.8,i===0?4:4,distance,undefined,origin,listener);
-    if(role==='driver')return playVoice(role,3.75*i,3.5,distance,undefined,origin,listener);
-    const start=starts[role][i];
+    if(role==='driver')return playVoice(role,3.75*(i+4*Math.floor(Math.random()*3)),3.5,distance,undefined,origin,listener);
+    // Every cue has three takes: the original, then two more laid out in the same order.
+    const again=Math.floor(Math.random()*3),start=again?0:starts[role][i];
+    i+=8*again;
     return playVoice(role,3*i+start,2.9-start,distance,undefined,origin,listener);
   }
   function playerLine(group,after){
@@ -229,8 +231,10 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
     for(const name of [...Object.keys(starts),'driver','player','horn','ticket']){
-      fetch(name+'.wav'+(name==='player'?'?v=2':'')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
+      fetch(name+'.wav'+(name==='player'?'?v=2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
     }
+    if(typeof carRadio==='function')radio=carRadio(ctx,bus);
+    if(typeof castVoice==='function')cast=castVoice(ctx,bus,()=>!!voice);
     exterior=filter('lowpass',18000,.65);exterior.connect(bus);
     pan=ctx.createStereoPanner();pan.connect(exterior);
     siren=ambient('siren.wav',pan);streets=ambient('city.wav',exterior);
@@ -507,7 +511,8 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     }
   }
   function update(p,roomSpeed) {
-    if(!ctx||!on||!audible)return;
+    if(!ctx||!on||!audible){radio?.hide();return}
+    radio?.tick(p);cast?.tick(p);
     const time=ctx.currentTime,spd=Math.min(130,Math.abs(roomSpeed??p.speed??0));
     const motor=fleet[p.workRig]||motors[p.carStyle]||motors[0];
     const [tone,spacing,tailpipe,brightness]=motor,electric=motor===motors[8];
@@ -604,5 +609,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     source.onended=()=>{source.disconnect();level.disconnect()};
     source.start();
   }
-  return {volume,update,toggle,wake,hit,gunshot,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  const tune=()=>audible&&radio?radio.tune():null;
+  const say=(who,text)=>audible&&cast?cast.say(who,text):0,react=kind=>!!(audible&&cast&&cast.react(kind));
+  return {say,react,tune,volume,update,toggle,wake,hit,gunshot,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

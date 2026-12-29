@@ -134,10 +134,10 @@ console.log('Visible dead-end traffic is retained until the camera looks away.')
 const THREE=require('../game/three.min.js');
 const ground=vm.createContext({
  THREE,window:{},pedestrianYieldSpeed:4,hudsonTunnels:[],realNY:false,upland:()=>0,highwayTrafficRoutes:()=>[],
- document:{createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})})},
+ document:{createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}})})},
  wreckYard:()=>({active:[],update(){}}),medicalResponse:()=>({update(){}})
 });
-vm.runInContext(fs.readFileSync(path.join(__dirname,'../game/ground.js'),'utf8'),ground);
+for(const script of ['leisure','ground'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../game',script+'.js'),'utf8'),ground);
 const scene=new THREE.Scene();
 const life=ground.window.createLife(scene,[edge(0,0,100,0)],[],[],{venues:[],ground:()=>0,obstacle:()=>0});
 const camera=new THREE.PerspectiveCamera(60,1,.1,1000);

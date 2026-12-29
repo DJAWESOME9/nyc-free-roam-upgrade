@@ -6,6 +6,8 @@ const server=http.createServer((req,res)=>{
  if(!/^[\w.-]+$/.test(file)||!fs.existsSync(file)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',({'js':'text/javascript','css':'text/css','html':'text/html','wav':'audio/wav'})[file.split('.').pop()]||'application/octet-stream');
  if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.ARREST_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {roadblock,footPatrol,exitCruiser,restrain,interceptTarget,drive,scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
+ if(file==='ground.js'&&process.env.INCIDENT_TEST)return res.end(fs.readFileSync(file,'utf8').replace('    return update;','    update.stepReaction=reaction;return update;'));
+ if(file==='pursuit.js'&&process.env.INCIDENT_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {get investigation(){return investigation},units,enable,trigger'));
  if(file==='living.js'&&(process.env.HEIST_TEST||process.env.ARMS_TEST||process.env.ACTIVITY_SAVE_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,clockIn,workplaces,drawVenue,wheel'));
  if(file==='living.js'&&process.env.BALLISTICS_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {parkedHit,worldRoundImpact,drawVenue,wheel'));
  if(file==='game.js')return res.end(fs.readFileSync(file,'utf8').replace('lastFrame=performance.now();requestAnimationFrame(frame);','lastFrame=performance.now();').replace(' render(0);$(\'startup\')',' if(FAST)renderer.render=()=>{};window.test={jack,seatFooting,get driver(){return runner?.o},atmosphere,missiles,shootDown,aircraft,restart,hurt,get axes(){return [stickX,stickY]},setTime,scene,camera,doors,fx,display,renderer,life,sight,p,world,city,models,pursuit,mode,render,ui,sound,keys,get parked(){return parkedCar},get transfer(){return transfer},get t(){return t}}; render(0);$(\'startup\')').replace('if(FAST)',process.env.SYSTEMS?'if(true)':'if(false)'));
@@ -294,6 +296,51 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.evaluate(()=>test.world.repair());
   assert.equal(await page.evaluate(()=>test.models[1].getObjectByName('Body bullet marks').children.length),0);
   assert.deepEqual(errors,[]);console.log('Body marks, tire punctures, glass, engine damage and bounded street marks passed');return;
+ }
+ if(process.env.INCIDENT_TEST){
+  const outcome=await page.evaluate(()=>{
+   const {p,life,city,pursuit}=test;
+   const ground=city.ground,obstacle=city.obstacle;
+   const origin={x:p.x-8,y:0,z:p.z},base={x:p.x,z:p.z},time=test.t;
+   city.ground=()=>0;
+   city.obstacle=(x,z)=>x>base.x-4&&x<base.x+.25&&z>base.z+3&&z<base.z+5?5:0;
+   try{
+    const pedestrian={x:base.x,y:0,z:base.z,ped:{}},upstairs={...pedestrian,y:22,ped:{}};
+    const driver={speed:12};
+    life.footTargets.splice(0,life.footTargets.length,pedestrian,upstairs);
+    life.nearby.splice(0,life.nearby.length,{x:base.x+5,y:0,z:base.z,yaw:Math.PI/2,car:driver});
+    life.reactIncident(origin,time,'gunfire',1);
+    for(let i=0;i<130;i++)life.stepReaction(pedestrian.ped,time+i/30,1/30);
+    const shelter=pedestrian.ped.panic;
+    const pedestrianResult={covered:shelter?.sheltered,running:shelter?.run,upstairs:!!upstairs.ped.panic};
+    const driverResult={offset:driver.alert.offset,speed:driver.alert.speed};
+    const stopped={speed:13};
+    life.nearby.splice(0,life.nearby.length,{x:base.x+18,y:0,z:base.z,yaw:Math.PI/2,car:stopped});
+    life.reactIncident({x:base.x+27,y:0,z:base.z},time,'crash',1);
+    life.footTargets.length=life.nearby.length=0;
+    life.patrols.splice(0,life.patrols.length,{x:base.x+20,y:0,z:base.z,yaw:Math.PI/2});
+    pursuit.enable(true);
+    pursuit.update(0,time);
+    pursuit.streetIncident({x:p.x,y:p.y,z:p.z},'gunfire',1);
+    pursuit.update(0,time+.2);
+    const heard={wanted:p.wanted,dispatch:pursuit.dispatchPending,note:p.chaseNote};
+    for(let i=0;i<200;i++)pursuit.update(.02,time+.22+i*.02);
+    const responding=!!pursuit.investigation?.route&&pursuit.units[0].model.visible;
+    const wantedWhileInvestigating=p.wanted;
+    pursuit.reset();pursuit.update(0,time+6);
+    life.patrols[0].yaw=-Math.PI/2;
+    pursuit.streetIncident({x:p.x,y:p.y,z:p.z},'gunfire',1);
+    pursuit.update(1,time+7);
+    return {pedestrianResult,driverResult,pulledOver:stopped.alert.speed===0,heard,responding,wantedWhileInvestigating,seen:p.wanted};
+   }finally{
+    city.ground=ground;city.obstacle=obstacle;
+   }
+  });
+  assert.deepEqual(outcome.pedestrianResult,{covered:true,running:false,upstairs:false});
+  assert(outcome.driverResult.offset!==0&&outcome.driverResult.speed<12&&outcome.pulledOver);
+  assert.deepEqual(outcome.heard,{wanted:0,dispatch:false,note:'Investigating gunfire'});
+  assert(outcome.responding&&outcome.wantedWhileInvestigating===0&&outcome.seen===1);
+  assert.deepEqual(errors,[]);console.log('Cover seeking, driver steering and stopping, and police hearing versus sight passed');return;
  }
  if(process.env.SHOTS_TEST){await require("./shots.cjs")(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.ARMS_TEST){await require('./arms.cjs')(page,assert);assert.deepEqual(errors,[]);return}

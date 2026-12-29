@@ -72,3 +72,9 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Chase camera distance is continuous and eased (camReach) so turning past buildings does not pop. On-foot direction changes swing over a few frames. jack() clears old dents from the shared model.
 - Witness shouts rotate through six takes; civilian.wav take 2 (Get out of here) used to open every reaction.
 - Sidewalk walkers detour round the player's standing car (goRound in ground.js).
+- Police blasts set a car alight at damage .65; it explodes 4.5s later (80 health if inside). #hurtFlash vignette fires on any health drop.
+- Sedans, taxis and SUVs within 85m (16 per type) draw the player car models (createCar 5/2) flattened per material; farther cars stay simple.
+- civilian/officer/driver wavs hold three takes per cue (slots 3s, 3s, 3.75s; new takes by Piper libritts_r, start at slot edge).
+- Car radio (game/radio.js, game/radio.wav): four stations synthesized live, host lines and police bulletins in 7s slots (16 kHz, Piper libritts_r); U or the on-screen pill changes station. radio.wav loads on first drive.
+- Fares (game/fares.js): phone Heists page row. Pick up a waiting passenger, drive to the named place before the timer; tips drop with damage, every third in a row pays a bonus, wanted level ejects them. Cancelled when another job starts.
+- Cast voices (game/cast.js + cast.wav, 16 kHz Piper libritts_r): every radio() line is voiced by looking up who|text; change a line's text and it goes silent until cast.wav is rebuilt. Player mutters on carjack, crash, police, escape, injury, pass/fail. Story chapters have longer lines and a reply.

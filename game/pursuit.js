@@ -1165,7 +1165,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
  }
  function investigationTarget(car,t){
   const response=investigation;
-  if(!response||p.wanted||car!==units[0]||t<response.ready)return null;
+  if(!response||p.wanted||car!==units[0]||car.departure||t<response.ready)return null;
   if(!response.route){
    spawn(car,response.spot);
    if(!car.model.visible){investigation=null;return null}
@@ -1192,9 +1192,10 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   }
   if(t<car.disabledUntil)return;
   const investigating=investigationTarget(car,t);
+  if(!p.wanted&&!car.departure&&!investigating)return;
   if(searching&&(!car.model.visible||car.stuck>3.5))return;
   if(!car.departure&&(!car.model.visible||(!searching&&Math.hypot(p.x-car.x,p.z-car.z)>315)||car.stuck>3.5)){
-   car.model.visible=false;spawn(car);if(!car.model.visible)return;
+   car.model.visible=false;spawn(car,investigating?investigation.spot:lastSeen);if(!car.model.visible)return;
   }
   const distance=Math.hypot(p.x-car.x,p.z-car.z);
   const leaving=!!car.departure;
@@ -1238,7 +1239,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   car.yaw+=clamp(turn,-dt*steering,dt*steering);
   car.delay=Math.max(0,car.delay-dt);
   const level=p.wanted,tune=easy();
-  const stopping=!leaving&&!waiting&&!order&&pullOver(car,distance,t);
+  const stopping=!investigating&&!leaving&&!waiting&&!order&&pullOver(car,distance,t);
   if(car.parked)return;
   // Match speed behind the target and brake before reaching its footprint.
   // Keep trailing cruisers out of the lead car's braking zone.
@@ -1413,6 +1414,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   p.chaseNote=pending&&!p.wanted?'Police called · '+Math.ceil(pending.left)+'s':!p.wanted?(p.restricted?'Restricted area':checking)
    :!searching?''
    :(hidden?'Hidden':recognition>.15?'Spotting '+Math.floor(recognition*100)+'%':'Searching')+' · '+Math.max(1,Math.ceil(searchTime()-lost))+'s';
+  if(checking&&units[0]?.model.visible&&!units[0].departure)p.responder=units[0];
   if(p.wanted)for(const car of units){
    if(!car.model.visible||car.departure)continue;
    const distance=car.model.position.distanceTo(p);

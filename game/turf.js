@@ -44,12 +44,15 @@ function turfSystem(api){
   if(!at){api.say('No Kings around here · Try closer to the middle of town');return false}
   clear();war={at,wave:1,hot:false,done:0};
   spawn(4);
-  beam??=new T.Mesh(new T.CylinderGeometry(5,5,70,24,1,true),new T.MeshBasicMaterial({color:0xff3b4f,transparent:true,opacity:.26,side:T.DoubleSide,depthWrite:false,fog:false}));
-  scene.add(beam);beam.position.set(at.x,at.y+35,at.z);beam.visible=true;
+  showBeam(at);
   api.radio('VINCE','The Harbor Kings took our corner. Go take it back. Bring a gun.');
   api.mark(at);return true;
  }
- function cancel(){if(!war&&!members.length)return;war=null;clear();api.clearGPS()}
+ function showBeam(at){
+  beam??=new T.Mesh(new T.CylinderGeometry(5,5,70,24,1,true),new T.MeshBasicMaterial({color:0xff3b4f,transparent:true,opacity:.26,side:T.DoubleSide,depthWrite:false,fog:false}));
+  scene.add(beam);beam.position.set(at.x,at.y+35,at.z);beam.visible=true;
+ }
+ function cancel(){if(!war&&!members.length)return;if(war)api.clearSave();war=null;clear();api.clearGPS()}
  function sees(m,d){
   const v=m.model.position;
   for(let s=1;s<d;s+=1){const k=s/d;if(city.obstacle(v.x+(p.x-v.x)*k,v.z+(p.z-v.z)*k,.05)>v.y+1.3+(p.y-v.y)*k)return false}
@@ -105,7 +108,7 @@ function turfSystem(api){
    // Backup runs in from down the street, then the boss shows himself.
    if(war.wave===1){war.wave=2;spawn(5,false,20);api.radio('KINGS','Backup! Get down here!');return tick(0)}
    if(war.wave===2){war.wave=3;spawn(4,true);api.radio('KINGS','You want the corner? Come take it from me.');return tick(0)}
-   const pay=7500;war=null;p.blips=null;api.clearGPS();beam.visible=false;api.win(pay,members.length);return null;
+   const pay=7500;api.clearSave();war=null;p.blips=null;api.clearGPS();beam.visible=false;api.win(pay,members.length);return null;
   }
   p.blips=members.filter(m=>!m.impact).map(m=>({x:m.model.position.x,z:m.model.position.z,boss:m.boss}));
   const near=far<60;
@@ -118,5 +121,23 @@ function turfSystem(api){
   const k=Math.min(1,(clock-m.fell)/.45);
   m.model.rotation.x=k*k*1.54;m.model.position.y=city.ground(m.model.position.x,m.model.position.z,m.model.position.y)+k*.17;
  }
- return {start,tick,cancel,get active(){return !!war},get spot(){return war?.at},get members(){return members}};
+ function snapshot(){
+  if(!war)return null;
+  return {war,clock,members:members.map(m=>({
+   boss:m.boss,hp:m.hp,down:!!m.impact,position:m.model.position.toArray(),
+   yaw:m.model.rotation.y,fireAt:m.fireAt,shot:m.shot,fell:m.fell
+  }))};
+ }
+ function restore(saved){
+  if(war||!saved?.war?.at)return;
+  clear();({war,clock}=saved);
+  for(const a of saved.members){
+   const m=add(a.position[0],a.position[2],a.boss);
+   m.model.position.fromArray(a.position);m.model.rotation.y=a.yaw;
+   m.hp=a.hp;m.fireAt=a.fireAt;m.shot=a.shot;m.fell=a.fell;
+   if(a.down)m.impact={down:true};
+  }
+  showBeam(war.at);api.mark(war.at);
+ }
+ return {start,tick,cancel,snapshot,restore,get active(){return !!war},get spot(){return war?.at},get members(){return members}};
 }

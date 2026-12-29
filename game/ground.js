@@ -1326,9 +1326,11 @@
         shin.rotation.x=lerp(shin.rotation.x,lerp(lead?-1.2:-.87,lead?-.18:-.09,impact),buckle);
         foot.rotation.set(lerp(foot.rotation.x,.19,buckle),0,0);
         const reach=(lead?.48:.31)*forward;
-        const spread=.31+(lead?.34:.10)*Math.abs(lateral);
+        const sideFall=Math.abs(lateral);
+        const spread=lerp(.31,lead?.12:.25,sideFall);
+        const restSpread=lerp(lead?.66:.38,lead?-.08:.16,sideFall);
         arm.rotation.set(lerp(arm.rotation.x,lerp(reach,lead?-.20:-.08,settle),buckle),
-          lerp(arm.rotation.y,0,buckle),lerp(arm.rotation.z,s*lerp(spread,lead?.66:.38,settle),buckle));
+          lerp(arm.rotation.y,0,buckle),lerp(arm.rotation.z,s*lerp(spread,restSpread,settle),buckle));
         elbow.rotation.x=lerp(elbow.rotation.x,lerp(lead?.72:.46,lead?.28:.14,settle),buckle);
         if(buckle>.4)shade.visible=false;
       }
@@ -1675,6 +1677,54 @@
       o.count=0;o.frustumCulled=false;o.instanceMatrix.setUsage(T.DynamicDrawUsage);o.receiveShadow=true;
       o.name='City traffic';scene.add(o);batches.push(o);return o;
     }
+    // Cars near the camera use the same models as the one you drive. Each is
+    // flattened to one instanced mesh per material, so a street costs a few draws.
+    const NEAR=85**2,NEAR_CAP=16;
+    function detailed(model,roofSign){
+      model.userData.paint?.(0x010203);
+      const byMaterial=new Map(),v=new T.Vector3(),n=new T.Matrix3();
+      model.updateMatrixWorld(true);
+      model.traverseVisible(o=>{
+        if(!o.isMesh||o.material.map&&o.material.map===shadowTexture)return;
+        let a=byMaterial.get(o.material);
+        if(!a)byMaterial.set(o.material,a={p:[],n:[],uv:[],i:[]});
+        const g=o.geometry,{position,normal,uv}=g.attributes,k=a.p.length/3;
+        n.getNormalMatrix(o.matrixWorld);
+        for(let j=0;j<position.count;j++){
+          v.fromBufferAttribute(position,j).applyMatrix4(o.matrixWorld);a.p.push(v.x,v.y,v.z);
+          v.fromBufferAttribute(normal,j).applyNormalMatrix(n);a.n.push(v.x,v.y,v.z);
+          a.uv.push(uv?uv.getX(j):0,uv?uv.getY(j):0);
+        }
+        if(g.index)for(let j=0;j<g.index.count;j++)a.i.push(k+g.index.getX(j));
+        else for(let j=0;j<position.count;j++)a.i.push(k+j);
+      });
+      let paint=null;const rest=[];
+      for(const [material,a] of byMaterial){
+        const g=new T.BufferGeometry();
+        g.setAttribute('position',new T.Float32BufferAttribute(a.p,3));
+        g.setAttribute('normal',new T.Float32BufferAttribute(a.n,3));
+        g.setAttribute('uv',new T.Float32BufferAttribute(a.uv,2));
+        if(material.vertexColors){const c=new Float32Array(a.p.length).fill(1);g.setAttribute('color',new T.BufferAttribute(c,3))}
+        g.setIndex(a.i);
+        const painted=material.color?.getHex()===0x010203,use=painted?material.clone():material;
+        if(painted)use.color.setHex(0xffffff);
+        const o=instances({geometry:g,material:use},NEAR_CAP);
+        if(painted)paint=o;else rest.push(o);
+      }
+      if(roofSign)rest.push(instances({geometry:new T.BoxGeometry(.72,.17,.34).translate(0,1.43,.2),
+        material:new T.MeshBasicMaterial({color:0xffe39a})},NEAR_CAP));
+      paint??=rest.shift();
+      // Stands in for the trim half of a traffic pair.
+      const trim={get count(){return paint.count},set count(c){},
+        setMatrixAt(i,m){for(const o of rest){o.setMatrixAt(i,m);o.count=i+1}}};
+      return [paint,trim];
+    }
+    const nearSets=[detailed(createCar(5)),detailed(createCar(5),true),detailed(createCar(2))];
+    function pairFor(car,d2){
+      const near=d2<NEAR&&nearSets[car.kind];
+      if(near&&near[0].count<NEAR_CAP)return near;
+      return car.kind!==PATROL&&d2>148**2?farPair:traffic[car.kind];
+    }
     for(let i=0;i<=PATROL;i++){
       const [p,t]=trafficModel(i);
       traffic.push([instances(p,288),instances(t,288)]);
@@ -1717,7 +1767,7 @@
       return Math.max(0,1-distance/reach);
     };
     function alertDriver(car,at,source,time,strength,gunfire){
-      if(car.kind===PATROL||car.jacking||car.driverLeft||car.alert?.until>time+.3)return;
+      if(car.kind===PATROL||car.jacking||car.driverLeft||car.alert?.until>time+.3&&car.alert.strength>=strength)return;
       const c=cos(at.yaw),s=sin(at.yaw),dx=source.x-at.x,dz=source.z-at.z;
       const ahead=dx*s-dz*c,across=dx*c+dz*s;
       if(!gunfire&&(ahead< -5||abs(across)>14))return;
@@ -2097,7 +2147,7 @@
       if(car.kind===PATROL&&(x-parked.hit.x)**2+(z-parked.hit.z)**2<300**2)update.patrols.push(point);
     }
     function drawCar(r,lane,car,x,z,d2,angle=0){
-      const [paint,trim]=car.kind!==PATROL&&d2>148**2?farPair:traffic[car.kind];if(paint.count>=paint.instanceMatrix.count)return;
+      const [paint,trim]=pairFor(car,d2);if(paint.count>=paint.instanceMatrix.count)return;
       const yaw=laneYaw(r,lane.sign)+angle,co=cos(yaw),si=sin(yaw);
       // Tilt both the forward and lateral axes to match the hillside.
       const y=r.surface?r.surface(x):upland(x,z);
@@ -2142,7 +2192,7 @@
     }):null;
     function drawLocal(car,d2){
       const {x,z}=car,yaw=car.yaw+(car.swerve||0);
-      const [paint,trim]=car.kind!==PATROL&&d2>148**2?farPair:traffic[car.kind];
+      const [paint,trim]=pairFor(car,d2);
       if(paint.count>=paint.instanceMatrix.count)return;
       track(car,x,.02,z,yaw);
       rampPose.position.set(x,.04,z);rampPose.rotation.set(0,-yaw,0);rampPose.updateMatrix();
@@ -2181,7 +2231,7 @@
             car.u=length-.001;car.speed=0;
           }else car.u=nextU%length;
           if(d2>1100**2||time<car.returnAt||!hasCamera&&!safeToShow(car,-dx,-dz,d2))continue;
-          const [paint,trim]=car.kind!==PATROL&&d2>148**2?farPair:traffic[car.kind];
+          const [paint,trim]=pairFor(car,d2);
           if(paint.count>=paint.instanceMatrix.count)continue;
           track(car,point.x,point.y,point.z,Math.atan2(forward.x,-forward.z));
           rampPose.position.copy(point);

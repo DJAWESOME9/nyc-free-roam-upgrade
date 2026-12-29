@@ -125,6 +125,12 @@ function boot(){
  const footHeight=city.soleHeight||((x,z)=>city.ground(x,z,p.y));
  models.forEach((m,i)=>m.visible=i===p.mode);let t=0,first=true,drag=null,stickX=0,stickY=0,interact=0,ui;
  city.lampPosts=street.lampPosts; p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
+ let lastHealth=100;
+ const hurtFlash=document.createElement('div');hurtFlash.id='hurtFlash';hurtFlash.setAttribute('aria-hidden','true');document.body.appendChild(hurtFlash);
+ function flashDamage(){
+  if(p.health<lastHealth-.5)hurtFlash.animate([{opacity:Math.min(1,.55+(lastHealth-p.health)/60)},{opacity:0}],{duration:700,easing:'ease-out'});
+  lastHealth=p.health;
+ }
  function hurt(amount,source){
   if(!p.health||t<hitUntil||amount<1)return;
   p.health=Math.max(0,p.health-Math.ceil(amount));hitUntil=t+.9;healAt=t+8;
@@ -908,6 +914,7 @@ function boot(){
   if(p.ride&&['Digit1','Digit2','Digit3','KeyR'].includes(code))board();
   if(['Digit1','Digit2','Digit3'].includes(code)){mode(Number(code.slice(-1))-1);return}
   if(code==='KeyT'){missiles.switchWeapon();return}
+  if(code==='KeyU'&&p.mode===1){sound.tune();return}
   if(code==='KeyG')missiles.queue();
   if(code==='KeyX'){barrelRoll();return}
   if(code==='KeyB'){physics.startLoop();return}
@@ -1189,14 +1196,14 @@ function boot(){
   if(!p.health||p.crashed||p.cuffed||p.ride||p.towing||transfer||multiplayer.ride||
      ui.practicing||p.chute)return;
   const indoor=world.indoorPosition();
-  const job=world.jobPosition(),heist=world.heistPosition();
+  const job=world.jobPosition(),heist=world.heistPosition(),side=world.sidePosition();
   if(world.onHeist&&!heist||
      !indoor&&(document.body.classList.contains('inRoom')&&!job?.cab||p.mode!==2&&!p.grounded))return;
-  const activity=job||heist?{health:p.health,wanted:p.wanted||0,score:p.crimeScore||0,police:p.police,
+  const activity=job||heist||side?{health:p.health,wanted:p.wanted||0,score:p.crimeScore||0,police:p.police,
    parked:parkedCar,style:p.carStyle,stolen:p.stolen}:null;
   const {x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,vx,vy,vz,speed,throttle}=p;
   const plane=p.plane?{code:p.plane.code,jetSize:p.jetSize}:null;
-  const saved=JSON.stringify({x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,plane,indoor,job,heist,activity,
+  const saved=JSON.stringify({x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,plane,indoor,job,heist,side,activity,
    flight:mode===2?[vx,vy,vz,speed,throttle]:null});
   const key=positionSaveKey();
   if(positionSaved===key+saved)return;
@@ -1223,9 +1230,9 @@ function boot(){
  const savedPosition=restorePosition();
  if(p.lifeMode)world.resumeTow();
  if(!world.tow&&!world.inside&&!world.job){
-  const {activity,job,heist,indoor}=savedPosition||{};
-  if(activity&&(job||heist)){
-   if(heist&&activity.stolen!=null&&Number.isInteger(activity.style)&&garageCars[activity.style]){
+  const {activity,job,heist,side,indoor}=savedPosition||{};
+  if(activity&&(job||heist||side)){
+   if((heist||side)&&activity.stolen!=null&&Number.isInteger(activity.style)&&garageCars[activity.style]){
     selectCar(activity.style);p.stolen=activity.stolen;
    }
    if(activity.parked&&p.mode===0&&!job?.progress?.vehicle){
@@ -1240,6 +1247,7 @@ function boot(){
   world.restoreIndoorPosition(indoor);
   world.restoreJob(job);
   world.restoreHeist(heist);
+  world.restoreSide(side);
  }
  function allowed(x,z,r=p.mode==2?5.4:p.mode==1?1.55:.35){
   if(realNY)return p.mode===2?p.y>city.obstacle(x,z,r):city.onLand(x,z)&&city.obstacle(x,z,r)<0;
@@ -1542,6 +1550,7 @@ function boot(){
  let prevT=0;
  let previousRide;
  function render(dt){
+  flashDamage();
   multiplayer.draw(dt);
   const ride=multiplayer.ride;
   if(ride){

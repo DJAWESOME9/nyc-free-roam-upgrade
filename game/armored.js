@@ -72,6 +72,7 @@ function armoredSystem(api){
  }
  function cancel(){
   if(!job)return;
+  api.clearSave();
   const forced=job.forced;clear();
   if(forced)setTimeout(()=>{if(!job&&!p.wanted)api.calm()},0);
  }
@@ -89,6 +90,9 @@ function armoredSystem(api){
  function burst(){
   job.phase='open';job.speed=0;api.blast();
   api.radio('VINCE','Doors are open! Drop the guards and take the bags.');
+  spawnCargo();
+ }
+ function spawnCargo(){
   const canvas=mat(0x6f7f4a),tag=new T.MeshBasicMaterial({color:0x7dff9b});
   for(const [x,z,value] of [[-1.3,5.2,6500],[.3,6,8000],[1.6,4.9,5500]]){
    const at=world(x,z),bag=new T.Group();
@@ -177,7 +181,7 @@ function armoredSystem(api){
  }
  function finish(){
   const {value,got,forced,guards:down}=job,kills=down.filter(g=>g.impact).length;
-  clear();
+  api.clearSave();clear();
   if(forced)setTimeout(()=>{if(!job&&!p.wanted)api.calm()},0);
   api.win(value,got,kills);
  }
@@ -223,5 +227,32 @@ function armoredSystem(api){
   p.blips=[...left.map(b=>({x:b.x,z:b.z,color:'#7dff9b'})),...job.guards.filter(g=>!g.impact).map(g=>({x:g.model.position.x,z:g.model.position.z}))];
   return ['ARMORED TRUCK · Bags '+job.got+'/3',job.got?'Grab the rest or drive off with what you have.':far>40?'Get to the truck · '+Math.round(far)+' m':p.mode?'Get out and grab the bags behind the truck.':'Grab the glowing bags behind the truck.'];
  }
- return {start,tick,cancel,fail,hit,blast,damage,get active(){return !!job},get state(){return job}};
+ function snapshot(){
+  if(!job)return null;
+  const {bags,guards,...state}=job;
+  return {state,clock,bags:bags.map(b=>!!b.taken),guards:guards.map(g=>({
+   hp:g.hp,down:!!g.impact,position:g.model.position.toArray(),yaw:g.model.rotation.y,
+   fireAt:g.fireAt,fell:g.fell,shot:g.shot
+  }))};
+ }
+ function restore(saved){
+  if(job||!['drive','open','escape'].includes(saved?.state?.phase))return;
+  clock=saved.clock;
+  job={...saved.state,bags:[],guards:[]};
+  model=build();scene.add(model.root);place();
+  if(job.phase==='drive')return;
+  spawnCargo();
+  for(const [i,b] of job.bags.entries()){
+   b.taken=saved.bags[i];
+   if(b.taken||job.phase==='escape')scene.remove(b.model);
+  }
+  for(const [i,g] of job.guards.entries()){
+   const a=saved.guards[i];
+   if(!a)continue;
+   g.model.position.fromArray(a.position);g.model.rotation.y=a.yaw;
+   g.hp=a.hp;g.fireAt=a.fireAt;g.fell=a.fell;g.shot=a.shot;
+   if(a.down){g.impact={down:true};g.gun.visible=false}
+  }
+ }
+ return {start,tick,cancel,snapshot,restore,fail,hit,blast,damage,get active(){return !!job},get state(){return job}};
 }
