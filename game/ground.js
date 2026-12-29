@@ -2197,6 +2197,26 @@
         roadHazard(player?.parkedVehicle,6);
         for(const wreck of wrecks.active)roadHazard(wreck,6);
       }
+      // Pedestrians step round the player's car while it stands still.
+      const own=player?.mode===1?{x:px,y:py,z:pz,yaw:player.yaw,still:Math.hypot(player.vx,player.vz)<2}:
+        player?.parkedVehicle&&{...player.parkedVehicle,still:true};
+      const oc=cos(own?.yaw||0),os=sin(own?.yaw||0);
+      function goRound(p,x,z,eastWest){
+        let ox=0,oz=0;
+        if(own?.still&&abs(x-own.x)<7&&abs(z-own.z)<7&&abs(own.y-upland(x,z))<2){
+          let side=(x-own.x)*oc+(z-own.z)*os,front=(x-own.x)*os-(z-own.z)*oc;
+          // Pass beside the doors when walking the car's length, else round an end.
+          const lengthwise=abs(eastWest?os:oc)>=abs(eastWest?oc:os);
+          const along=lengthwise?front:side,across=lengthwise?side:front;
+          const out=abs(along)-((lengthwise?2.4:1.05)+.45);
+          const ramp=out<=0?1:1-T.MathUtils.smoothstep(out,0,1.7);
+          const need=Math.max(0,((lengthwise?1.05:2.4)+.5)*ramp-abs(across))*(across<0?-1:1);
+          const ds=lengthwise?need:0,df=lengthwise?0:need;
+          ox=ds*oc+df*os;oz=ds*os-df*oc;
+        }
+        const ease=Math.min(1,dt*10);
+        p.ox=(p.ox||0)+(ox-(p.ox||0))*ease;p.oz=(p.oz||0)+(oz-(p.oz||0))*ease;
+      }
       for(const r of realNY?visibleWalks(px,pz):streets){
         const playerAlong=r.horiz?px:pz,playerAcross=r.horiz?pz:px;
         const across=abs(r.at-playerAcross);
@@ -2309,6 +2329,7 @@
           }
           const hit=p.impact;
           if(hit?.collected)continue;
+          if(!hit){goRound(p,x,z,crossing?!r.horiz:r.horiz);x+=p.ox;z+=p.oz}
           let lift=0,tilt=0;
           if(hit){
             const age=time-hit.time,flight=Math.min(age,2*hit.up/12);
