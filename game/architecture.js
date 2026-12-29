@@ -399,8 +399,8 @@ function cityMaterial(atmos){
     float b=texture2D(noiseTex,W.zx*.057-vec2(clockT*.011,clockT*.007)).r;
     base*=.74+.3*a+.24*b;
     float sheen=pow(1.-clamp(V.y,0.,1.),3.);
-    base=mix(base,vec3(.55,.72,.86),sheen*(.55+.3*b)*(1.-.75*nightT));
-    base+=vec3(.5,.55,.55)*smoothstep(.72,.86,a*b*2.)*(1.-smoothstep(30.,140.,dist))*(1.-nightT);
+    base=mix(base,vec3(.42,.62,.8),sheen*(.42+.26*b)*(1.-.75*nightT));
+    base+=vec3(.24,.28,.3)*smoothstep(.72,.86,a*b*2.)*(1.-smoothstep(30.,140.,dist))*(1.-nightT);
    } else if(k==-51.){
     base*=.79+.23*texture2D(noiseTex,W.xz*.057).r+.11*texture2D(noiseTex,W.xz*.003).r;
     base*=1.-.27*smoothstep(.22,2.95,-W.y);
