@@ -406,6 +406,8 @@ function boot(){
   // Keep the body you saw: SUVs stay SUVs, sedans and taxis become the sedan.
   // The garage choice is not saved over, so your own car is still yours.
   selectCar(car.kind===2?2:5);
+  // The model is shared by every car of this shape, so clear the last one's dents.
+  models[1].userData.repair();
   car.returnAt=Infinity;car.speed=0;
   const index=life.nearby.indexOf(a);
   life.nearby.splice(index,1);
@@ -1136,7 +1138,8 @@ function boot(){
    // Keep the movement axes fixed until the player stops giving movement input.
    const view=p.yaw+p.orbit;
    walkHeading??=view;
-   p.yaw=wrap(walkHeading+Math.atan2(turn,dir));
+   // Swing round over a few frames instead of snapping to the new direction.
+   p.yaw=wrap(p.yaw+wrap(walkHeading+Math.atan2(turn,dir)-p.yaw)*(1-Math.exp(-16*dt)));
    p.orbit=wrap(view-p.yaw);
   }else{
    walkHeading=undefined;
@@ -1166,6 +1169,7 @@ function boot(){
   camera.quaternion.slerp(orientation,1-u);
   camera.fov=mix(fov,camera.fov,u);camera.updateProjectionMatrix();
  }
+ let camReach=1,camStamp=-1;
  function frameCamera(p){
   if(p.ride?.ferry){
    if(p.close){
@@ -1277,10 +1281,19 @@ function boot(){
   v.set(centerX-sx*len,base+Math.sin(elev)*dist,centerZ+cz*len);
   v.y=Math.max(v.y,p.y+(air?1.65:.47));
   if(indoors)v.y=Math.min(v.y,p.y+2.75);
+  const walled=f=>{const h=city.obstacle(mix(centerX,v.x,f),mix(centerZ,v.z,f),indoors?.16:.42);return h!==-4&&h>mix(base,v.y,f)-.5};
+  let reach=1;
   for(let f=.12;f<1;f+=.055){
-   let x=mix(centerX,v.x,f),z=mix(centerZ,v.z,f),h=city.obstacle(x,z,indoors?.16:.42);
-   if(h!==-4&&h>mix(base,v.y,f)-.5){v.lerpVectors(aim.set(centerX,base,centerZ),v,Math.max(.12,f-.08));break}
+   if(!walled(f))continue;
+   // Find the wall's edge, so the distance changes smoothly while turning.
+   let lo=f-.055,hi=f;
+   for(let i=0;i<6;i++){const mid=(lo+hi)/2;if(walled(mid))hi=mid;else lo=mid}
+   reach=Math.max(.12,lo-.04);break;
   }
+  // Close in quickly and ease back out, so passing corners and poles never pops.
+  const since=t-camStamp;camStamp=t;
+  camReach=since>=0&&since<.2?damp(camReach,reach,reach<camReach?18:3,since):reach;
+  if(camReach<.999)v.lerpVectors(aim.set(centerX,base,centerZ),v,camReach);
   if(aiming){
    camera.position.copy(v);camera.rotation.set(-p.pitch-.023,-p.view,0,'YXZ');return;
   }
