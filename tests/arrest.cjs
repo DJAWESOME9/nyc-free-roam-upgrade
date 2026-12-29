@@ -94,12 +94,15 @@ module.exports=async(page,assert)=>{
    pursuit.update(.1,reportAt+23,shop);
    city.obstacle=()=>-4; // Seeing the bay later cannot turn an unseen entry into a witnessed one.
    buyPlates();
-   check(!p.wanted&&!pursuit.dispatchPending,'Unseen plate change did not clear the chase');
+   check(p.wanted===1&&!pursuit.dispatchPending,'An unseen plate change should leave police searching');
+   check(pursuit.lastSeen.vehicle?.plate!==p.stolen.replacementPlate,'Police learned an unseen replacement plate');
+   for(let i=0;i<250&&p.wanted;i++)pursuit.update(.1,reportAt+23.1+i*.1,shop);
+   check(!p.wanted,'Police did not clear the search after losing sight');
   }finally{city.obstacle=wall;life.patrols.pop()}
 
   Object.assign(p,street);
   life.patrols.push(observer);
-  pursuit.update(0,reportAt+24);
+  pursuit.update(0,reportAt+49);
   life.patrols.pop();
   check(!pursuit.dispatchPending,'Replacement plates still triggered the old stolen-car report');
 

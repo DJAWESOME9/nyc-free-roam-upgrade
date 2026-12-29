@@ -43,7 +43,7 @@ function manhattanTraffic(streets,random,makeCar){
   if(t>=nextSpawn){spawn(px,pz);nextSpawn=t+.22}
   for(let i=cars.length-1;i>=0;i--){
    const c=cars[i],e=c.e,remaining=e.r.len-c.u,d2=(px-c.x)**2+(pz-c.z)**2;
-   if(c.returnAt||d2>800**2||c.wait>3&&d2>190**2&&!inCamera?.(c.x,.9,c.z,3)){e.cars.delete(c);cars.splice(i,1);continue}
+   if(c.onPursuit||c.returnAt||d2>800**2||c.wait>3&&d2>190**2&&!inCamera?.(c.x,.9,c.z,3)){e.cars.delete(c);cars.splice(i,1);continue}
    if(c.jacking)continue;
    const multi=e.r.dir&&e.r.width>=8;
    const center=e.r.dir?0:Math.min(2.1,e.r.width*.23);

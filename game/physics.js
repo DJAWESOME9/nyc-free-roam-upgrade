@@ -186,7 +186,7 @@ function createPhysics(city,p,life,callbacks={}) {
     p.vx=damp(p.vx,s*speed+c*lateralSpeed,k,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,k,dt);
     let x=p.x+dt*p.vx,z=p.z+dt*p.vz;
     function hitsPost(x,z){
-      for(const ob of nearby(x,z))if(ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5){callbacks.hurt?.(hypot(p.vx,p.vz)-3,ob);return true}
+      for(const ob of nearby(x,z))if(ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5)return true;
       return false;
     }
     if(!hitsPost(x,p.z)&&allowed(x,p.z,.35)&&!treeAt(x,p.z))p.x=x;else p.vx=0;
@@ -209,10 +209,11 @@ function createPhysics(city,p,life,callbacks={}) {
       const closing=(p.vx-(car.vx||0))*nx+(p.vz-(car.vz||0))*nz;
       if(closing<0){
         const impactSpeed=(car.vx||0)*nx+(car.vz||0)*nz;
-        callbacks.hurt?.(max(0,-closing-2)*3,{x:p.x-nx,z:p.z-nz});
+        const damaging=lz<2.65&&impactSpeed>=7&&closing<=-7;
+        if(damaging)callbacks.hurt?.((min(impactSpeed,-closing)-2)*3,{x:p.x-nx,z:p.z-nz});
         p.vx-=nx*closing*.72;p.vz-=nz*closing*.72;
         car.kick?.(nx*closing*.18,nz*closing*.18);
-        if(!down&&impactSpeed>=7&&closing<=-7){
+        if(!down&&damaging){
           const view=p.yaw+(p.orbit||0);
           p.yaw=Math.atan2(-nx,nz);
           p.orbit=Math.atan2(sin(view-p.yaw),cos(view-p.yaw));
@@ -234,7 +235,7 @@ function createPhysics(city,p,life,callbacks={}) {
     const i=Math.floor(x/48),j=Math.floor(z/48);
     for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)
       for(const tree of treesByCell.get(key(i+dx,j+dz))||empty)
-        if(hypot(x-tree[0],z-tree[1])<.68){callbacks.hurt?.(hypot(p.vx,p.vz)-3,{x:tree[0],z:tree[1]});return true;}
+        if(hypot(x-tree[0],z-tree[1])<.68)return true;
     return false;
   }
 

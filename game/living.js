@@ -234,6 +234,13 @@ function freeLife(ctx){
  function message(who,body,app){
   data.messages.unshift({who,body,app,time:formatCityTime(clock.minutes)});data.messages.splice(10);save();
  }
+ function lootCash(amount){
+  const label='Cash from body';
+  if(data.sandbox){
+   data.lootTotal=(data.lootTotal||0)+amount;
+   post(amount,label);say(label+' · +'+money(amount));
+  }else earn(amount,label);
+ }
  function earn(amount,label){if(data.sandbox)return say(label);data.cash+=amount;post(amount,label);say(label+' · +'+money(amount))}
  function buy(label,cost){
   if(has(label))return true;
@@ -307,7 +314,7 @@ function freeLife(ctx){
    if(!bay)return;
    job={...w,site,bay};
    Object.assign(p,{mode:0,x:bay.x,y:bay.y,z:bay.z,grounded:true});
-   equip();job.control=startShift(ctx,job,endJob,operate);
+   equip();job.control=startShift({...ctx,fareRadio:heists.fareRadio},job,endJob,operate);
    job.control.enterCar();
   }
   if(!p.disabled||p.mode!==1){delete data[towKey];save();return}
@@ -436,9 +443,9 @@ function freeLife(ctx){
   if(!shop||!stopped())return say('Stop at a repair shop first');
   if(!pay(plateCost,'License plates'))return;
   const number='NYC-'+Math.floor(1000+Math.random()*9000);
-  p.stolen.replacementPlate=number;models[1].userData.setPlate(number);
-  if(target?.service)clearGPS();
   const result=pursuit.replacePlateReport(shop);
+  p.stolen.replacementPlate=number;models[1].userData.setPlate(number,true);
+  if(target?.service)clearGPS();
   close();say('New plates · '+number+' · '+fee(plateCost)+(result?' · '+result:''));
  }
  function completeRepair(){
@@ -503,7 +510,7 @@ function freeLife(ctx){
   if(p.mode===2)return say('Land and exit the aircraft before travelling');
   close();ctx.arrive(a);target=null;
  }
- const apps=[['Guide','?'],['Jobs','▣'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
  const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
  let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
@@ -580,6 +587,7 @@ function freeLife(ctx){
    note('Recent transactions');
    for(const [label,n] of data.history.filter(Boolean))note(label+'   '+(n<0?'−':'+')+money(Math.abs(n)));
   }else if(name==='Jobs')jobs();
+  else if(name==='Missions')heists.missionDirectory();
   else if(name==='Heists')heists.directory();
   else if(name==='Robbery')heists.plan();
   else if(name==='Inside')services();
@@ -692,7 +700,7 @@ function freeLife(ctx){
   job={name,type,pay,base:pay,site,bay,launch,gear:data.gear};
   if(data.gear)selectGear(0);else equip();
   p.close=false;
-  job.control=startShift(ctx,job,endJob,operate);
+  job.control=startShift({...ctx,fareRadio:heists.fareRadio},job,endJob,operate);
   navigate(0,0);
   say('On duty · '+site.name+' · Uniform issued');
  }
@@ -725,7 +733,7 @@ function freeLife(ctx){
   if(type<=1&&!bay||launch===false)return;
   const {pay,base,gear,condition,cab}=saved;
   job={name,type,pay,base,gear,condition,site,bay,launch};
-  job.control=startShift(ctx,job,endJob,operate,saved.progress);
+  job.control=startShift({...ctx,fareRadio:heists.fareRadio},job,endJob,operate,saved.progress);
   equip();
   if(bay&&p.mode===1&&condition)restoreCar();
   const line=cab&&type===4&&rail&&railLines.find(l=>l.id===cab.line);
@@ -830,6 +838,7 @@ function freeLife(ctx){
   if(a===vehicleMarker&&a.roof&&a.y-p.y>1.4)route.textContent+=' · Roof '+Math.round(a.y-p.y)+' m up';
   if(tow||vehicleMarker)return;
   if(!job){
+   if(a.meetVince)return;
    if(a.service){if(atShop())route.textContent=serviceHint()+' · '+a.name;return}
    if(a.shiftName){
     if(atWork(a.site)){route.hidden=true;pin.visible=false}
@@ -909,7 +918,7 @@ function freeLife(ctx){
  const heists=heistSystem({p,doors,clearActivitySave:ctx.clearActivitySave,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},findGetaway:findCar,
-  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3,2,false),playerLine:sound.playerLine,voice:sound.say,react:sound.react,
+  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3,2,false),playerLine:sound.playerLine,voice:sound.say,fareVoice:sound.fareVoice,pickpocketVoice:sound.pickpocketVoice,trainPickpocket:ctx.trainPickpocket,react:sound.react,
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
   fireIndoor(){
    const i=data.gear;
@@ -1799,7 +1808,7 @@ function freeLife(ctx){
   }
   ped.panic=null;
   ped.impact={time:t,x,z,vx:dir.x*force,vz:dir.z*force,up:explosion?3:shot?low?.2:high?.85:.52:0,
-   shot,low,duration:low?.36:high?.42:.66-force*.048,down:shot};
+   shot,low,duration:low?.36:high?.42:.66-force*.048,down:shot,fatal:shot};
   if(shot){
    life.medical.report(ped);
    p.reportMurder();
@@ -2253,5 +2262,11 @@ function freeLife(ctx){
   earn(receipt.amount,data.sandbox?label+' · '+money(receipt.amount):label);
   save();
  }
- return {drawVenue,wheel,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,sidePosition:heists.sideSnapshot,restoreSide:heists.restoreSide,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ function pickpocketCash(amount){
+  const label='Pickpocket cash';
+  if(!data.sandbox){earn(amount,label);return}
+  data.lootTotal=(data.lootTotal||0)+amount;
+  post(amount,label);say(label+' · +'+money(amount));
+ }
+ return {drawVenue,wheel,lootCash,pickpocketCash,pickpocketDialogue:heists.pickpocketRadio,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,sidePosition:heists.sideSnapshot,restoreSide:heists.restoreSide,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

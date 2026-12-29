@@ -1,7 +1,7 @@
 'use strict';
 const controls=(()=>{
  const labels={
-  KeyG:'Fire / use weapon',Look:'Center camera',KeyR:'Reload / repair / recover',KeyQ:'Hold weapon wheel / descend',KeyT:'Next weapon',KeyZ:'Draw / holster',BracketLeft:'Previous gun',BracketRight:'Next gun',
+  KeyG:'Fire / use weapon',Look:'Center camera',KeyR:'Pickpocket / reload / repair / recover',KeyQ:'Hold weapon wheel / descend',KeyT:'Next weapon',KeyZ:'Draw / holster',BracketLeft:'Previous gun',BracketRight:'Next gun',
   KeyW:'Forward / throttle',KeyS:'Reverse / slow',KeyA:'Strafe / steer left',KeyD:'Strafe / steer right',ShiftLeft:'Sprint / boost',Space:'Jump / handbrake / climb',KeyE:'Interact / enter or exit car / climb',KeyC:'Change view',KeyF:'Headlights / descend',KeyY:'Car horn',
   Digit1:'Walk / exit vehicle',Digit2:'Drive / find car',Digit3:'Fly / find aircraft',KeyH:'Quick heal',KeyU:'Car radio station',KeyN:'Phone',KeyL:'Map / building directory',KeyP:'Pause',Slash:'Controls',KeyV:'Switch aircraft',KeyX:'Roll',KeyB:'Loop',KeyJ:'Job 1 / train doors',KeyK:'Job 2 / helicopter shop',KeyU:'Job 3',
   ArrowUp:'Forward (alternate)',ArrowDown:'Reverse (alternate)',ArrowLeft:'Left (alternate)',ArrowRight:'Right (alternate)',ShiftRight:'Boost (alternate)',ControlLeft:'Toggle crouch / hold to descend',Tab:'Map / building directory (alternate)'

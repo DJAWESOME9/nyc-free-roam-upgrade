@@ -283,7 +283,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     const t=ctx.currentTime;
     master.gain.cancelScheduledValues(t);
     master.gain.setTargetAtTime(audible?(p.mapOpen?.14:.573):0,t,audible?.044:.019);
-    if(!audible){selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
+    if(!audible){fareSource?.stop();fareSource=null;selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
   }
   function toggle(p) {
     if(!ctx)try{if(!start())return false}catch(_){ctx=null;return false}
@@ -361,6 +361,15 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
       const hz=rnd(2700,6900);
       accent('bandpass',hz,hz*.88,.15*level,rnd(.036,.081)*scale,delay+i*.019*scale,.0018,5,true,output);
     }
+  }
+  function policeRadio(origin,listener){
+    if(!audible)return;
+    const level=distanceGain(origin,listener,80,18);
+    if(level<=.001)return;
+    const output=spatialTail(origin,listener,.32,.24);
+    accent('bandpass',1720,1090,.17*level,.185,0,.002,2.8,false,output);
+    accent('sine',1180,1140,.048*level,.052,0,.002,.52,false,output);
+    accent('sine',1520,1440,.036*level,.057,.165,.002,.52,false,output);
   }
   function bulletImpact(origin,listener,surface,power){
     if(!audible||power<=0)return;
@@ -609,7 +618,31 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     source.onended=()=>{source.disconnect();level.disconnect()};
     source.start();
   }
+  const activityBuffers=new Map();
+  let activitySource=null,activityCue=0;
+  function activityVoice(folder,id){
+    const path=folder+'/'+id+'.wav';
+    if(!audible)return;
+    const cue=++activityCue;
+    activitySource?.stop();activitySource=null;
+    if(!activityBuffers.has(path)){
+      activityBuffers.set(path,fetch(path).then(response=>{
+        if(!response.ok)throw Error('Activity dialogue unavailable');
+        return response.arrayBuffer();
+      }).then(bytes=>ctx.decodeAudioData(bytes)).catch(()=>{activityBuffers.delete(path);return null}));
+    }
+    activityBuffers.get(path).then(buffer=>{
+      if(!buffer||!audible||cue!==activityCue)return;
+      const source=ctx.createBufferSource(),level=ctx.createGain();
+      source.buffer=buffer;level.gain.value=.86;source.connect(level);level.connect(bus);
+      activitySource=source;
+      source.onended=()=>{source.disconnect();level.disconnect();if(activitySource===source)activitySource=null};
+      source.start();
+    });
+  }
+  const fareVoice=id=>activityVoice('fare-voice',id);
+  const pickpocketVoice=id=>activityVoice('pickpocket-voice',id);
   const tune=()=>audible&&radio?radio.tune():null;
   const say=(who,text)=>audible&&cast?cast.say(who,text):0,react=kind=>!!(audible&&cast&&cast.react(kind));
-  return {say,react,tune,volume,update,toggle,wake,hit,gunshot,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  return {say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

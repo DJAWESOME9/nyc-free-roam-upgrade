@@ -161,6 +161,7 @@ function startShift(ctx,job,finish,operate,saved){
  function update(dt,t){
   if(destroyed)return;
 
+  if(p.health&&current.interrupt?.(dt,t))return;
   if(p.crashed||!p.health){finish(false);notify('Shift ended · Vehicle or crew unavailable');return}
   if(p.ride){p.boarding=false;box.hidden=true;return}
   box.hidden=false;
@@ -177,6 +178,7 @@ function startShift(ctx,job,finish,operate,saved){
   for(const o of walkers)if(o.visible)o.userData.update(t,dt,o.userData.stride||0);
   const c=current,d=gap(c.stop),speed=Math.abs(p.speed),mode=c.mode;
   if(mode===1&&p.mode===0){
+   if(working&&['Taxi','Executive driver'].includes(name))vehicle?.userData.door?.(1,0);
    ready=working=false;elapsed=0;actions.hidden=progress.hidden=true;
    text(hint,nearCar()?'Enter your vehicle to continue':p.workName+' · '+gpsDistance(gap(vehicle.position)));
    return;
@@ -206,9 +208,15 @@ function startShift(ctx,job,finish,operate,saved){
   if(phase===1){c.done?.();if(!destroyed)next()}
  }
  function dispose(){
+  vehicle?.userData.door?.(1,0);
+  vehicle?.userData.fareGlass?.(false);
+  if(stats.fareExit)p.fareBoarding=null;
   destroyed=true;box.remove();root.removeFromParent();kit.removeFromParent();carry.removeFromParent();
   for(const o of labels){o.material.map.dispose();o.material.dispose();o.geometry.dispose()}
-  for(const o of walkers)o.traverse(m=>{if(m.isMesh&&m.geometry.attributes.color){m.geometry.dispose();m.material.dispose()}});
+  for(const o of walkers){
+   if(vehicle?.fareSeat)unseatFarePassenger(o,vehicle);
+   o.traverse(m=>{if(m.isMesh&&m.geometry.attributes.color){m.geometry.dispose();m.material.dispose()}});
+  }
   for(const m of materials.values())m.dispose();
   cube.dispose();round.dispose();p.workRig=p.workName=null;p.boarding=false;
   if(job.bay){release(1,personal);p.carStyle=style}
@@ -324,6 +332,11 @@ function startShift(ctx,job,finish,operate,saved){
   o.userData.stride=k>0&&k<1?1.6:0;
  }
  function rideParty(bus,executive){
+  const rider=executive?0:seed%fareDialogue.length;
+  let boarded=false,leaving=false,talk=null,exitStart=null,exitEnd=null,exitTime=0;
+  const say=event=>{if(!restoring)fareLine(ctx.fareRadio,rider,event)};
+  const meter=()=>Math.min(180,Math.floor((mileage-stats.fareStart)*.14));
+  const tip=()=>Math.round(quality*(executive?2:.8)*(1-(stats.pickupDamage||0)));
   const riders=Array.from({length:bus?5:1},(_,i)=>person(site,0,0,executive?3:i%5));
   const bag=group(site);bag.visible=executive;
   part(bag,0,.43,0,.52,.79,.26,0x6b4834);part(bag,0,.9,0,.22,.18,.06,black);
@@ -334,8 +347,8 @@ function startShift(ctx,job,finish,operate,saved){
   const runs=bus?[a,b,street(b,360,720)]:[a,executive?service('Hotel',a,'Hotel entrance'):street(a,520,1100)];
   stats.fareStart=0;
   const aboard=group(kit);aboard.visible=false;
-  for(let j=0;j<(bus?3:1);j++){
-   const x=bus?-.55:.45,y=bus?1.88:1.04,z=bus?4.69:.4;
+  for(let j=0;bus&&j<3;j++){
+   const x=-.55,y=1.88,z=4.69;
    part(aboard,x+j*.54,y,z,.165,.24,.144,[blue,red,yellow][j],false,round);
    part(aboard,x+j*.54,y+.24,z,.122,.14,.114,0xb97a54,false,round);
    part(aboard,x+j*.54,y+.32,z,.131,.083,.122,black,false,round);
@@ -349,15 +362,87 @@ function startShift(ctx,job,finish,operate,saved){
   runs.forEach((stop,j)=>{
    const off=bus?[0,2,3][j]:j,on=bus?[3,2,0][j]:1-j;
    step(stop,1,bus?'Stop '+(j+1)+' · '+[off?off+' exiting':'',on?on+' boarding':''].filter(Boolean).join(', '):j?executive?'Unload bags at the hotel':'Pull over and settle the fare':executive?'Welcome the client':'Stop for the waving passenger',bus?'Open doors':j?'Let out':'Board',{
-    duration:bus?4:2.2,range:12,
-    enter(){stats.fareStart=mileage;aboard.visible=j>0;riders.forEach((o,i)=>o.visible=i<on)},
+    duration:bus?4:3.1,range:12,
+    enter(){
+     if(!j)stats.fareStart=mileage;
+     aboard.visible=bus&&j>0;
+     if(!bus&&j)seatFarePassenger(riders[0],vehicle,0,0);
+     else riders.forEach((o,i)=>o.visible=i<on);
+    },
+    interrupt(dt,time){
+     if(bus)return false;
+     const o=riders[0],car=vehicle;
+     const stopped=Math.abs(p.speed)<1.35&&!p.changingSeat;
+     if(!stats.fareExit){
+      if(j&&p.mode===1&&fareCarWrecked(p)){
+       stats.fareExit='wreck';say(8);
+      }else if(!j&&working&&p.mode===1&&stopped&&!p.crashed&&fareRefusesCar(p,rider)){
+       stats.fareExit='refused';say(7);
+      }else return false;
+     }
+     const refused=stats.fareExit==='refused';
+     box.hidden=false;actions.hidden=progress.hidden=true;ready=false;
+     text(task,refused?'Passenger refused the ride':'Passenger ended the ride');
+     if(!refused&&p.crashed&&p.waterImpact){finish(false);return true}
+     if(!refused&&!stopped){
+      car.userData.door(1,0);p.fareBoarding=null;
+      seatFarePassenger(o,car,time,dt);exitStart=null;exitTime=0;
+      text(hint,'Pull over to let the passenger out.');
+      return true;
+     }
+     if(!exitStart){
+      exitStart=o.getWorldPosition(new T.Vector3());
+      exitEnd=refused?fareRefusalPath(city,exitStart,car):fareExitCurb(city,car);
+      unseatFarePassenger(o,car,site);
+      if(refused){car.userData.door(1,0);car.userData.fareGlass(false);o.scale.setScalar(1);}
+     }
+     const k=Math.min(1,(exitTime+=dt)/(refused?2.2:2.3));
+     if(refused)fareWalkAway(o,exitStart,exitEnd,k,time,dt);
+     else{
+      p.fareBoarding=exitEnd;
+      farePassengerPose(o,car,exitEnd,k,time,dt,true);
+     }
+     site.worldToLocal(o.position);
+     text(hint,refused?'Car too damaged.':'Passenger getting out.');
+     if(k===1){
+      finish(false);
+      notify(refused?'Passenger refused the damaged car · No fare':'Passenger got out · No fare');
+     }
+     return true;
+    },
     info(){
      if(bus)return ['First stop','3 aboard','Last stop'][j];
      if(!j)return 'Pull in beside the sign';
-     return executive?'Comfort '+Math.round(quality)+'% · Avoid sharp turns':'Meter $'+Math.min(180,Math.floor((mileage-stats.fareStart)*.14))+' · Tip $'+Math.round(quality*.8);
+     return executive?'Comfort '+Math.round(quality)+'% · Avoid sharp turns':'Meter $'+meter()+' · Tip $'+tip();
     },
-    animate(k){
-     const door=local(1.25,0,bus?-1.55:.52);
+    animate(k,dt,time){
+     if(!bus){
+      const o=riders[0],car=models[1];
+      const curb=site.localToWorld(new T.Vector3(7,0,0));
+      if(j&&!k){
+       if(leaving)car.userData.door?.(1,0);
+       seatFarePassenger(o,car,time,dt);
+       if(p.mode===1){
+        const damage=fareVehicleDamage(p);
+        talk??=fareRideDialogue(damage,say);
+        talk(dt,damage);
+       }
+       leaving=false;
+      }else{
+       if(!j&&k>0&&!boarded){
+        stats.pickupDamage=fareVehicleDamage(p);
+        say(stats.pickupDamage>=.08?6:0);boarded=true;
+       }
+       if(j&&!leaving){unseatFarePassenger(o,car,site);say(4);leaving=true}
+       if(!k)boarded=false;
+       farePassengerPose(o,car,curb,k,time,dt,!!j);
+       // The shift's stop owns the model; the shared pose is in world coordinates.
+       site.worldToLocal(o.position);
+      }
+      if(executive&&j){bag.visible=k>.22;bag.position.lerpVectors(local(0,1,2),new T.Vector3(6,0,0),k)}
+      return;
+     }
+     const door=local(1.25,0,-1.55);
      riders.forEach((o,i)=>{
       const leaving=i<off,m=i-off;
       const u=clamp((k*(off+on+1.5)-i)/1.5,0,1);
@@ -366,9 +451,14 @@ function startShift(ctx,job,finish,operate,saved){
       if(o.visible)transfer(o,leaving?door:point,leaving?point:door,u);
       if(!k&&o.visible)o.rotation.y=Math.atan2(point.x-door.x,point.z-door.z);
      });
-     if(executive&&j){bag.visible=k>.22;bag.position.lerpVectors(local(0,1,2),new T.Vector3(6,0,0),k)}
     },
-    done(){if(!bus&&j)stats.bonus=executive?Math.round(quality*2):Math.round(quality*.8)+Math.min(180,Math.floor((mileage-stats.fareStart)*.14))}
+    done(){
+     if(bus)return;
+     if(j){stats.bonus=tip()+(executive?0:meter());return}
+     stats.fareStart=mileage;
+     if(!restoring)talk=fareRideDialogue(fareVehicleDamage(p),say);
+     if(!(stats.pickupDamage>=.08))say(1);
+    }
    });
   });
  }

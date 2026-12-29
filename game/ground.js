@@ -138,7 +138,7 @@
       car.rider=rider;return rider;
     };
     car.userData.dentsLog=[];
-    car.userData.paint=tint=>paint.color.setHex(tint||paintColor);
+    car.userData.paint=tint=>{paint.color.setHex(tint||paintColor);car.userData.paintColor=paint.color.getHex()};
     car.userData.door=()=>{};
     car.userData.damageHit=()=>{};
     car.userData.repair=()=>{};
@@ -417,10 +417,10 @@
       car.add(bake(fixed,true));shadow(car,3.15,6.35);
       return car;
     }
-    const plate=label(body,[[null,"#f5ae1f",256,0],[null,"#10243b",52,0],[null,"#10243b",18,238],["NEW YORK","#fffcee",42,28],["NYC · 718","#16273e",110,145]],.514,.201,0,.467,2.325);
-    car.userData.setPlate=number=>{
+    const plate=label(body,[[null,"#f5ae1f",256,0],[null,"#10243b",52,0],[null,"#10243b",18,238],["NEW YORK","#fffcee",42,28],["NYC 7180","#16273e",110,145]],.514,.201,0,.467,2.325);
+    car.userData.setPlate=(number,replacement=false)=>{
       const texture=plate.material.map,canvas=texture.image,ctx=canvas.getContext('2d');
-      ctx.fillStyle=number?'#e9edf2':'#f5ae1f';ctx.fillRect(0,52,512,186);
+      ctx.fillStyle=replacement?'#e9edf2':'#f5ae1f';ctx.fillRect(0,52,512,186);
       ctx.fillStyle='#16273e';ctx.font='900 110px Arial, sans-serif';
       ctx.fillText(number||'NYC · 718',256,145,470);
       texture.needsUpdate=true;
@@ -650,7 +650,7 @@
       const wheel=bake(rim,true);hub.add(wheel);wheels.push({hub,wheel,front:z<0,x:hub.position.x,z,strain:0});
     }
     shadow(car,3.15,6.35);shadow(car,2.65,5.42,.029);
-    car.userData.paint=tint=>{orange.color.setHex(tint||paintColor);bentPaint.color.copy(orange.color)};
+    car.userData.paint=tint=>{orange.color.setHex(tint||paintColor);bentPaint.color.copy(orange.color);car.userData.paintColor=orange.color.getHex()};
     car.wheelMounts=wheels.map(w=>({wheel:w.wheel,side:Math.sign(w.x),radius:.265,face:.178}));
     car.userData.finish=f=>Object.assign(orange,{metalness:f.metalness,roughness:f.roughness,clearcoat:f.clearcoat});
     // Swing an exterior door panel on the selected side of the cabin.
@@ -662,6 +662,23 @@
     box(door,black,0,.78,1.08,.075,.047,.19);
     car.userData.door=(s,angle)=>{
       door.visible=angle>.001;door.position.set(s*.97,0,-.88);door.rotation.y=s*angle;
+    };
+    // Anchor the rider to the sprung cabin so the seat follows turns, bumps and body roll.
+    const rearSeat=group();
+    const [seatY,seatZ,seatScale]=[
+      [.25,.91,.70],[.25,.91,.70],[.23,.98,.80],[.18,.85,.76],
+      [.18,.77,.78],[.20,.85,.81],[.23,.14,.84],[.28,.71,.77],
+      [.18,.71,.80],[.14,.48,.72]
+    ][style];
+    rearSeat.position.set(.24,seatY,seatZ);
+    rearSeat.scale.setScalar(seatScale);
+    body.add(rearSeat);car.fareSeat=rearSeat;
+    car.userData.fareGlass=occupied=>{
+      if(glass.transparent===occupied)return;
+      glass.transparent=occupied;
+      glass.opacity=occupied?.32:1;
+      glass.depthWrite=!occupied;
+      glass.needsUpdate=true;
     };
     car.userData.damageHit=applyHit;
     car.userData.repair=()=>{
@@ -1125,6 +1142,17 @@
         joint.shin.rotation.x-=bend*(lead?1.33:1.61);
         joint.arm.rotation.z+=joint.s*reach*(lead?.95:.26);
         joint.elbow.rotation.x+=.36*reach;
+      }
+    };
+    root.userData.lootPose=(bend,reach)=>{
+      hips.position.y-=.46*bend;
+      chest.rotation.x-=.84*bend;
+      head.rotation.x=.42*bend;
+      for(const joint of pairs){
+        joint.thigh.rotation.x+=.84*bend;
+        joint.shin.rotation.x-=1.36*bend;
+        joint.arm.rotation.x+=.72*bend+.28*reach*joint.s;
+        joint.elbow.rotation.x+=.62*bend;
       }
     };
     let phase=0,amount=0,pace=0,lean=0,lateral=0,bracing=0;
@@ -2140,6 +2168,19 @@
       const ahead=dx*parked.s-dz*parked.c;
       return ahead<=0||abs(dx*parked.c+dz*parked.s)>10+ahead*.22;
     }
+    update.takePatrol=target=>{
+      const car=target.car;
+      if(!car||car.kind!==PATROL||car.onPursuit||car.jacking||car.driverLeft||car.disabled||car.engineOut||
+         car.damageParts?.flat||car.hp<=0||car.returnAt>update.towTime)return null;
+      car.onPursuit=true;
+      const index=nearby.findIndex(contact=>contact.car===car);
+      if(index!==-1)nearby.splice(index,1);
+      return car;
+    };
+    update.releasePatrol=(car,time)=>{
+      car.onPursuit=false;
+      if(!realNY)car.returnAt=Math.max(car.returnAt||0,time+18);
+    };
     function track(car,x,y,z,yaw){
       const key=tile(x,z);
       if(!targets.has(key))targets.set(key,[]);
@@ -2232,7 +2273,7 @@
              visibleEndpoint(entry.x,entry.y,entry.z,px,pz,1100))){
             car.u=length-.001;car.speed=0;
           }else car.u=nextU%length;
-          if(d2>1100**2||time<car.returnAt||!hasCamera&&!safeToShow(car,-dx,-dz,d2))continue;
+          if(d2>1100**2||car.onPursuit||time<car.returnAt||!hasCamera&&!safeToShow(car,-dx,-dz,d2))continue;
           const [paint,trim]=pairFor(car,d2);
           if(paint.count>=paint.instanceMatrix.count)continue;
           track(car,point.x,point.y,point.z,Math.atan2(forward.x,-forward.z));
@@ -2282,6 +2323,29 @@
       const y=city.ground(x,z,height);
       return y>=0&&abs(y-height)<.6&&city.obstacle(x,z,.35)<=y+.25;
     }
+    let approach,trafficShout;
+    function dodgeTraffic(ped,x,y,z,fx,fz,time){
+      if(!approach||ped.impact||ped.panic?.until>=time)return;
+      const {car,dx,dz,speed}=approach;
+      if(abs(y-car.y)>1.5)return;
+      const toX=x-car.x,toZ=z-car.z;
+      const ahead=toX*dx+toZ*dz,side=toX*dz-toZ*dx;
+      if(ahead<.5||ahead>Math.min(48,2.4+speed*1.35)||abs(side)>approach.width+.7)return;
+      // Give walkers peripheral vision, with a close-range reaction to engine noise.
+      if(ahead>12&&fx*toX+fz*toZ>ahead*.55)return;
+      const point={x,y,z};
+      if(incidentBlocked(point,car,1.55,.85))return;
+      const height=city.ground(x,z,y),preferred=side<0?-1:1;
+      function room(sign){
+        for(let d=.5;d<=3.5;d+=.5)if(!walkClear(x+dz*sign*d,z-dx*sign*d,height))return d-.5;
+        return 3.5;
+      }
+      const space=room(preferred);
+      const sign=space>=2.5||space>=room(-preferred)?preferred:-preferred;
+      ped.panic={x,z,start:time,until:time+1.55,run:true,flinch:true,
+        fx:dz*sign,fz:-dx*sign,traffic:true};
+      if(!trafficShout||ahead<trafficShout.ahead)trafficShout={...point,ahead,ped};
+    }
     function nearbyCover(a,dx,dz,height){
       let best=null,score=Infinity;
       for(const angle of [0,.55,-.55,1,-1,1.47,-1.47]){
@@ -2301,7 +2365,15 @@
       if(!a||p.impact)return null;
       const age=time-a.start;
       if(time>a.until){p.panic=null;return null}
-      if(a.run&&age>.19){
+      if(a.traffic){
+        const height=city.ground(a.x,a.z);
+        const step=5.6*Math.min(dt,Math.max(0,.74-age+dt));
+        const x=a.x+a.fx*step,z=a.z+a.fz*step;
+        a.run=step>0&&walkClear(x,z,height);
+        if(a.run){a.x=x;a.z=z}
+        return a;
+      }
+      if((a.run||a.walkAway)&&age>.19){
         const height=city.ground(a.x,a.z);
         let dx=a.x-a.fromX,dz=a.z-a.fromZ,d=Math.hypot(dx,dz);
         if(d<.01){dx=1;d=1}
@@ -2310,7 +2382,7 @@
           a.cover=nearbyCover(a,dx,dz,height);
           a.coverAfter=time+.78;
         }
-        const stride=a.limp?2.4+.7*sin(age*9):4.95;
+        const stride=a.walkAway&&!a.run?1.55:a.limp?2.4+.7*sin(age*9):4.95;
         const step=Math.min(1,(age-.19)*4)*dt*stride;
         if(a.cover){
           const x=a.cover.x-a.x,z=a.cover.z-a.z,len=Math.hypot(x,z);
@@ -2332,8 +2404,18 @@
       }
       return a;
     }
+    function panicSwing(panic,time){
+      if(panic.strike)return .95*sin(PI*clamp((time-panic.start)/.36,0,1));
+      return panic.run?.76*sin(time*13):panic.walkAway?.34*sin(time*8):0;
+    }
     function panicPose(panic,time){
       return panic.sheltered?.52:panic.flinch?.76*sin(PI*clamp((time-panic.start)/.42,0,1)):0;
+    }
+    const bodyCenter=new T.Vector3();
+    function lootTarget(hit,time,floor){
+      if(!hit?.fatal||hit.looted||hit.collected||time-hit.time<Math.max(.75,hit.up/6))return;
+      bodyCenter.set(0,.95,0).applyMatrix4(m);
+      update.lootTargets.push({hit,x:bodyCenter.x,z:bodyCenter.z,y:floor});
     }
     const visitors=new Map();
     function shopVisitors(time,px,pz,dt){
@@ -2362,26 +2444,29 @@
               o.geometry.attributes.flinch.array[o.count]=reactionPose(hit,elapsed);
             }
             m.multiply(fallRotation.makeRotationX(tilt));
+            lootTarget(hit,time,site.y);
             o.geometry.attributes.swing.array[o.count]=0;o.setMatrixAt(o.count++,m);
             continue;
           }
-          const panic=reaction(guest,time,dt);
-          if(panic){
-            const o=walkers[guest.kind];if(o.count>=96)continue;
-            const fx=panic.fx||site.u,fz=panic.fz??site.v;
-            m.makeRotationY(Math.atan2(-fx,-fz)).scale(walkSize.setScalar(guest.sz)).setPosition(panic.x,site.y+.02,panic.z);
-            o.geometry.attributes.flinch.array[o.count]=panicPose(panic,time);
-            o.geometry.attributes.swing.array[o.count]=panic.run?.76*sin(time*13):0;
-            plant(o,site.y,panic.run?cos(time*13):0);o.setMatrixAt(o.count++,m);
-            update.footTargets.push({x:panic.x,z:panic.z,y:site.y,fx,fz,ped:guest,speed:panic.run?3.6:0});continue;
-          }
-          if(age<8)continue;
-          const along=age<14?(age-8)/6:age>30?(36-age)/6:1;
+          const along=clamp(Math.min((age-8)/6,(36-age)/6),0,1);
           const lateral=sin(guest.phase*13)*3.4*along;
           const x=site.x+site.u*(along*3.6-2.45)+site.v*lateral;
           const z=site.z+site.v*(along*3.6-2.45)-site.u*lateral;
+          const dir=age>30?-1:1;
+          if(age>=8)dodgeTraffic(guest,x,site.y,z,dir*site.u,dir*site.v,time);
+          const panic=reaction(guest,time,dt);
+          if(panic){
+            const o=walkers[guest.kind];if(o.count>=96)continue;
+            const fx=panic.fx??site.u,fz=panic.fz??site.v;
+            m.makeRotationY(Math.atan2(-fx,-fz)).scale(walkSize.setScalar(guest.sz)).setPosition(panic.x,site.y+.02,panic.z);
+            o.geometry.attributes.flinch.array[o.count]=panicPose(panic,time);
+            o.geometry.attributes.swing.array[o.count]=panicSwing(panic,time);
+            plant(o,site.y,panic.run?cos(time*13):panic.walkAway?cos(time*8):0);o.setMatrixAt(o.count++,m);
+            update.footTargets.push({x:panic.x,z:panic.z,y:site.y,fx,fz,ped:guest,speed:panic.run?3.6:panic.walkAway?1.55:0});continue;
+          }
+          if(age<8)continue;
           const o=walkers[guest.kind];if(o.count>=96)continue;
-          const dir=age>30?-1:1,step=along===1?0:sin(age*6);
+          const step=along===1?0:sin(age*6);
           matrix(x,site.y+.02,z,!!site.u,dir*(site.u||site.v),guest.sz);
           o.geometry.attributes.swing.array[o.count]=step*.38;
           plant(o,site.y,along===1?0:cos(age*6));
@@ -2410,11 +2495,14 @@
         batch.geometry.attributes.strideRate?.array.fill(0);
       }
       update.towTime=time;
-      update.patrols.length=update.footTargets.length=update.footAudio.length=nearby.length=contacts.length=0;
+      update.lootTargets.length=update.patrols.length=update.footTargets.length=update.footAudio.length=nearby.length=contacts.length=0;
       const py=player?.y??0,hasPlayer=!!player;
       parked.s=sin(player?.yaw||0);parked.c=cos(player?.yaw||0);
       parked.half=player?.mode===0?.43:player?.mode===2?3.15:2.4;
       parked.width=player?.mode===0?.43:player?.mode===2?1.65:1.05;
+      const speed=player?.mode===1&&player.grounded&&!player.crashed&&!player.ride?Math.hypot(player.vx,player.vz):0;
+      approach=speed>=8?{car:player,dx:player.vx/speed,dz:player.vz/speed,speed,width:parked.width}:null;
+      trafficShout=null;
       parked.hit.x=px;parked.hit.y=py;parked.hit.z=pz;
       const atRest=hasPlayer&&(player.mode===0||player.crashed||abs(player.speed||0)<.28);
       frame++;
@@ -2526,7 +2614,7 @@
             const along=sign===1?r.start+car.u:r.end-car.u;
             const x=r.horiz?along:line+offset,z=r.horiz?line+offset:along;
             const d2=(px-x)**2+(pz-z)**2;
-            if(d2>reach*reach||time<car.returnAt||!hasCamera&&!safeToShow(car,x-px,z-pz,d2))continue;
+            if(d2>reach*reach||car.onPursuit||time<car.returnAt||!hasCamera&&!safeToShow(car,x-px,z-pz,d2))continue;
             if(d2<bodyRange*bodyRange){
               const local=b||makeBody(car,r,lane);align(local);contacts.push(local);
             }else drawCar(r,lane,car,x,z,d2,b?.angle||0);
@@ -2552,12 +2640,8 @@
             crossing=(leg%20<9)?Math.sign(r.at-p.line)*(leg<20?1:-1):0;
             x=r.horiz?r.start+10:across;z=r.horiz?across:r.start+10;
           }
-          if(!p.impact&&player?.mode===1){
-            const d=Math.hypot(x-px,z-pz);
-            const dodge=d<8&&abs(player.speed)>3?1.1*(1-d/8):0;
-            p.dodge=((p.dodge||0)+(dodge-(p.dodge||0))*Math.min(1,dt*7));
-            if(r.horiz)z+=Math.sign(z-pz)*p.dodge;else x+=Math.sign(x-px)*p.dodge;
-          }
+          const horizontal=crossing?!r.horiz:r.horiz,facing=crossing||walkDir;
+          dodgeTraffic(p,x,upland(x,z),z,horizontal?facing:0,horizontal?0:facing,time);
           const panic=reaction(p,time,dt);
           if(panic){
             x=panic.x;z=panic.z;p.diverted=true;
@@ -2608,19 +2692,19 @@
           const distant=d2>125**2;
           const o=distant?distantWalkers[p.outfit]:walkers[!realNY&&x>1386&&z< -4470&&z> -4794&&p.phase<1.25?p.kind+18:holstered?p.kind+12:p.outfit];if(o.count>=96)continue;
           const i=lower(r.cross,along-10.65),y=realNY?0:i<r.cross.length&&r.cross[i]<along+10.65?.016:.202;
-          const horizontal=crossing?!r.horiz:r.horiz,facing=crossing||walkDir;
           const idle=hit||realNY&&p.phase<1.22&&r.len>56&&!crossing;
-          if(!p.impact)update.footTargets.push({x,z,y:upland(x,z)+y,ped:p,fx:panic?.fx??(horizontal?facing:0),fz:panic?.fz??(horizontal?0:facing),speed:panic?(panic.run?3.6:0):idle?0:p.speed});
-          const step=panic?(panic.run?1.7*sin(time*13):0):idle?0:sin(p.phase+time*p.speed*5.65);
+          if(!p.impact)update.footTargets.push({x,z,y:upland(x,z)+y,ped:p,fx:panic?.fx??(horizontal?facing:0),fz:panic?.fz??(horizontal?0:facing),speed:panic?(panic.run?3.6:panic.walkAway?1.55:0):idle?0:p.speed});
+          const step=panic?(panic.run?1.7*sin(time*13):panic.walkAway?.77*sin(time*8):0):idle?0:sin(p.phase+time*p.speed*5.65);
           matrix(x,upland(x,z)+y+lift+.18*Math.sin(tilt)+.028*step*step,z,crossing?!r.horiz:r.horiz,crossing||walkDir,p.sz);
           if(panic?.fx!=null)m.makeRotationY(Math.atan2(-panic.fx,-panic.fz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+.03*step*step,z);
           if(hit?.shot)m.makeRotationY(Math.atan2(hit.vx,hit.vz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+lift+.18*sin(tilt),z);
           if(panic)o.geometry.attributes.flinch.array[o.count]=panicPose(panic,time);
           if(hit?.shot)o.geometry.attributes.flinch.array[o.count]=reactionPose(hit,time-hit.time);
           if(tilt)m.multiply(fallRotation.makeRotationX(tilt));
-          o.geometry.attributes.swing.array[o.count]=step*.44;
+          lootTarget(hit,time,upland(x,z)+y);
+          o.geometry.attributes.swing.array[o.count]=panic?panicSwing(panic,time):step*.44;
           if(!hit&&!tilt){
-            const rate=panic?(panic.run?cos(time*13):0):step===0?0:cos(p.phase+time*p.speed*5.65);
+            const rate=panic?(panic.run?cos(time*13):panic.walkAway?cos(time*8):0):step===0?0:cos(p.phase+time*p.speed*5.65);
             plant(o,upland(x,z)+y,rate,!distant);
           }
           o.setMatrixAt(o.count++,m);
@@ -2639,6 +2723,7 @@
         drawCar(b.road,b.lane,b.car,x,z,d2,b.angle);
       }
       driverStep(dt,time,player);
+      if(trafficShout)update.onTrafficDodge?.(trafficShout,time);
       for(const b of batches){
         b.visible=!!b.count;if(!b.count)continue;
         for(const attribute of [b.instanceMatrix,b.instanceColor,b.geometry.attributes.swing,b.geometry.attributes.strideRate,b.geometry.attributes.flinch]){
@@ -2649,7 +2734,7 @@
         }
       }
     }
-    update.patrols=[];update.footTargets=[];update.footAudio=[];update.nearby=nearby;
+    update.lootTargets=[];update.patrols=[];update.footTargets=[];update.footAudio=[];update.nearby=nearby;
     update.targets=targets;update.wrecks=wrecks;
     update.missileHit=(v,t,apply,bullet=false,power=20)=>{
       const responder=medical.hit(v,t,apply,bullet,power);
@@ -2661,7 +2746,7 @@
         if(!row)continue;
         for(const o of row){
           const dx=v.x-o.x,dz=v.z-o.z;
-          if(t<o.car.returnAt||abs(v.y-o.y)>1.26||abs(dx)>3||abs(dz)>3)continue;
+          if(o.car.onPursuit||t<o.car.returnAt||abs(v.y-o.y)>1.26||abs(dx)>3||abs(dz)>3)continue;
           const c=cos(o.yaw),s=sin(o.yaw);
           const lx=c*dx+s*dz,lz=c*dz-s*dx,h=v.y-o.y+.88;
           if(abs(lx)>1.42||abs(lz)>2.7)continue;

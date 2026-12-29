@@ -1,4 +1,4 @@
-function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
+function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radio=()=>{},vehicle=()=>null,entrances=()=>[]){
  let now=0,nextVoice=0,nextCivil=0,lastOrder=-1,holdUntil=0,immuneUntil=0,wasSearching=false;
  function callout(id,d,origin,cooldown=3){
   if(now<nextVoice||d>65)return;
@@ -18,12 +18,13 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
  }
  function showBest(){bestBadge.textContent='BEST  '+clock(best)}
  showBest();
- const units=[],trail=[],officers=[],limits=[10,60,150,375,750];
+ const units=[],trail=[],officers=[],regularCruisers=7,limits=[10,60,150,375,750];
  let burst=0,quiet=0,caution=0,grab=null;
  const citations={
   traffic:{offense:'Traffic violation',fine:350},
   collision:{offense:'Reckless driving',fine:250},
   theft:{offense:'Vehicle theft',fine:500},
+  pickpocket:{offense:'Attempted pickpocketing',fine:200},
   assault:{offense:'Assault',fine:400},
   shooting:{offense:'Firearm assault',fine:450}
  };
@@ -61,10 +62,12 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   {cars:3,range:92,half:.61,escape:26,top:28,attack:1.6,pace:4.1}
  ];
  const easy=()=>p.lifeMode&&patrol[p.wanted];
+ const roster=(level=p.wanted)=>p.lifeMode&&patrol[level]?patrol[level].cars:[0,1,3,5,6,7][level];
+ let lead=null,interceptor=null,nextAssignment=0,backupUntil=0,reserveAt=0,reserveRequested=false;
  const searchTime=()=>easy()?.escape??(p.wanted===5?55:p.wanted===4?44:16+p.wanted*4);
  const agency=()=>city.real?'NYPD':p.x<-1600?'NJ Police':p.z< -6750?'County Police':'NYPD';
  // A stopped pursuit car and its driver have separate positions and sight.
- // Traffic cruisers, airport security, and roadblocks never dispatch here.
+ // Patrol cars can join from the street without spawning at a new position.
  const flashMat=new T.MeshBasicMaterial({color:0xffdf85});
  const tracerShape=new T.BoxGeometry(.026,.026,1.35);
  const paperShape=new T.BoxGeometry(.13,.2,.003),paperMaterial=new T.MeshBasicMaterial({color:0xfff5d9});
@@ -95,7 +98,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
  function stow(o){
   o.model.visible=o.flash.visible=o.tracer.visible=o.door.visible=o.paper.visible=false;
   if(o.bundle)o.bundle.visible=false;
-  o.phase=null;o.sees=false;o.stripDuty=false;o.car.parked=false;o.car.blockDeploy=false;
+  o.phase=null;o.sees=false;o.stripDuty=false;o.inspection=null;o.car.parked=false;o.car.blockDeploy=false;
  }
  function atCar(x,z,car,pad){
   const dx=x-car.x,dz=z-car.z,c=Math.cos(car.yaw),s=Math.sin(car.yaw);
@@ -111,7 +114,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   return officers.filter(o=>o.model.visible&&o.hp>0).length>=[0,1,1,2,2,3][p.wanted];
  }
  function pullOver(car,distance,t){
-  if(car.index>=3)return false;
+  if(car.index>=3&&car!==lead)return false;
   if(p.wanted===1&&p.mode===1){
    if(pullOverAt===null&&car.sees&&!searching&&distance<48){
     pullOverAt=t;
@@ -221,6 +224,40 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    else if(!p.restrained)hurt([0,4,6,8,10,12][p.wanted],o.origin);
   }
  }
+ function footSearchGoal(o,t){
+  const v=o.model.position;
+  if(o.searchAnchorX!==lastSeen.x||o.searchAnchorZ!==lastSeen.z){
+   o.searchAnchorX=lastSeen.x;o.searchAnchorZ=lastSeen.z;o.searchGoal=null;o.searchPass=0;
+  }
+  if(!o.searchPass&&Math.hypot(v.x-lastSeen.x,v.z-lastSeen.z)>3)return lastSeen;
+  if(o.searchGoal&&t<o.searchUntil&&Math.hypot(v.x-o.searchGoal.x,v.z-o.searchGoal.z)>1.25)return o.searchGoal;
+  const first=lastSeen.yaw+(o.car.index+o.searchPass++)*Math.PI/2;
+  for(const angle of [first,first+.74,first-.74,first+Math.PI]){
+   const x=lastSeen.x+Math.sin(angle)*12,z=lastSeen.z-Math.cos(angle)*12;
+   if(footing(x,z,lastSeen.y)===null)continue;
+   o.searchUntil=t+4;
+   return o.searchGoal={x,z};
+  }
+  return lastSeen;
+ }
+ function inspectOnFoot(o,t,dt){
+  const check=o.inspection,v=o.model.position;
+  if(!searching||o.sees){o.inspection=null;return false}
+  if(t>=check.until)check.returning=true;
+  const goal=check.returning?o.home:check;
+  const close=Math.hypot(goal.x-v.x,goal.z-v.z)<.68;
+  if(close){
+   if(check.returning){o.inspection=null;o.phase='enter';o.since=t;return true}
+   checkedSites.add(check.key);
+   check.until=Math.min(check.until,t+1.8);
+  }
+  const speed=officerStep(o,goal,close?0:3.4,dt,t);
+  o.gun.visible=false;o.model.userData.armed=false;
+  o.model.userData.update(t,dt,speed);
+  life.footAudio.push({x:v.x,y:v.y,z:v.z,ped:o,speed});
+  status.textContent+=' · '+check.label;
+  return true;
+ }
  function footPatrol(dt,t){
   ticketOffered=false;
   if(trafficStop&&!grab&&(p.mode===0&&!p.ride||p.mode===1&&Math.abs(p.speed)>=1.5))fledStop=true;
@@ -246,6 +283,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    }
    if(d>130){stow(o);car.model.visible=false;continue}
    if(o.phase==='exit'||o.phase==='enter'){doorMotion(o,t,dt);continue}
+   if(o.inspection&&inspectOnFoot(o,t,dt))continue;
    if(stoppedDriver()&&!hidden&&!p.crashed&&!p.ride&&!(fledStop&&o.phase==='back')){
     const side=p.driverDoorSide?.(v)??-1,c=Math.cos(p.yaw),s=Math.sin(p.yaw);
     const goal={x:p.x+side*1.94*c,z:p.z+side*1.94*s};
@@ -283,7 +321,9 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    const shoot=clear&&!p.restrained&&dangerous&&d>3&&d<33;
    const tase=clear&&!dangerous&&!p.restrained&&p.wanted>=1&&d>2.3&&d<9&&t>=immuneUntil;
    const cuffing=grab?.officer===o&&p.cuffing;
-   const goal=cuffing?{x:p.x-Math.sin(p.yaw)*.66,z:p.z+Math.cos(p.yaw)*.66}:back?o.home:searching?lastSeen:p;
+   if(!searching)o.searchAnchorX=null;
+   const goal=cuffing?{x:p.x-Math.sin(p.yaw)*.66,z:p.z+Math.cos(p.yaw)*.66}:
+    back?o.home:searching?footSearchGoal(o,t):o.sees?p:lastSeen;
    const stop=cuffing?.11:back?.15:searching?.5:shoot?7+car.index*1.4:tase?3.4:1.05;
    const pace=cuffing?2.8:back?5.1:4.75+p.wanted*.43;
    const speed=t<o.stun||Math.hypot(goal.x-v.x,goal.z-v.z)<stop?0:pace;
@@ -411,6 +451,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
  });
  function airportPatrol(t,dt){
   for(const car of security){
+   if(car.onPursuit)continue;
    if(car.damageParts?.flat||car.engineOut){
     vehicleDamage.step(car,dt,car.speed,p.weather==='Rain');
     car.speed=Math.max(0,car.speed-dt*(car.damageParts.drag||6));
@@ -445,11 +486,22 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   armor.hidden=false;armorUntil=t+2.2;
   armor.lastChild.max=unit.maxHP;armor.lastChild.value=unit.hp;
  }
- const lastSeen={x:0,y:0,z:0,yaw:0},cones=[];
+ const lastSeen={x:0,y:0,z:0,yaw:0},cones=[],checkedSites=new Set();
  const pursuitGrace=()=>8+2*(p.wanted-1);
- let lost=0,searching=false,hidden=false,report=0,contact=0;
- function description(){
-  return {look:p.appearance&&{...p.appearance},mode:p.mode};
+ let lost=0,searching=false,hidden=false,report=0,contact=0,plateRead=false;
+ function description(readPlate=false){
+  const car=p.mode===1?vehicle():null;
+  return {look:p.appearance&&{...p.appearance},mode:p.mode,vehicle:car&&{...car,plate:readPlate?car.plate:null}};
+ }
+ function sameVehicleLook(a,b){
+  return !!a&&!!b&&a.style===b.style&&a.rig===b.rig&&a.paint===b.paint;
+ }
+ function changedVehicle(current){
+  const known=lastSeen.vehicle;
+  if(lastSeen.mode===1&&p.mode===0)return !!known;
+  if(p.mode!==1)return false;
+  if(lastSeen.mode===0)return true;
+  return !!known&&(!sameVehicleLook(known,current)||!!known.plate&&known.plate!==current?.plate);
  }
  function disguise(){
   const a=lastSeen.look,b=p.appearance;
@@ -459,53 +511,135 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   return Math.min(.76,(clothes?.52:0)+(hair?.19:0)+(watch?.055:0))*(p.wanted===3?.72:1);
  }
  function remember(){
-  Object.assign(lastSeen,description(),{x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0});
+  const observed=description(plateRead);
+  if(observed.vehicle&&!observed.vehicle.plate&&sameVehicleLook(lastSeen.vehicle,observed.vehicle)&&!changedVehicle(vehicle())){
+   observed.vehicle.plate=lastSeen.vehicle.plate;
+  }
+  Object.assign(lastSeen,observed,{x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0});
+ }
+ function announceBackup(source){
+  if(now<backupUntil)return;
+  backupUntil=now+4;
+  radio(source.model?.position??source);
+ }
+ function releaseLocalPatrol(car){
+  const origin=car.localPatrol;
+  if(!origin)return;
+  if(origin.airport){
+   origin.onPursuit=false;
+   origin.disabledUntil=now+12;
+  }else life.releasePatrol(origin,now);
+  car.localPatrol=null;
+ }
+ function joinPatrol(unit,street){
+  if(unit.onPursuit||unit.car?.onPursuit||unit.engineOut||unit.damageParts?.flat||unit.hp<=0)return;
+  const origin=street?life.takePatrol(unit):unit;
+  if(!origin)return;
+  origin.onPursuit=true;
+  const car=units.find(candidate=>candidate.index>=regularCruisers&&!candidate.localPatrol)||cruiser(units.length);
+  if(car.index===units.length)units.push(car);
+  if(car.driver?.phase)stow(car.driver);
+  clearBlock(car);vehicleDamage.reset(car,car.model);
+  const at=street?unit:unit.model.position,y=street?unit.y-.88:at.y;
+  Object.assign(car,{x:at.x,y,z:at.z,yaw:unit.yaw,speed:origin.speed||0,hp:origin.hp??100,
+   vx:Math.sin(unit.yaw)*(origin.speed||0),vz:-Math.cos(unit.yaw)*(origin.speed||0),
+   inspected:false,searchTarget:null,searchRoute:null,searchPass:0,intercept:null,nextIntercept:0,
+   departure:null,parked:false,delay:0,stuck:0,disabledUntil:0,stopping:false,reconsider:0,sees:true,localPatrol:origin});
+  if(origin.damageParts)car.damageParts=origin.damageParts;
+  car.model.position.set(car.x,y,car.z);car.model.rotation.y=-car.yaw;
+  car.model.visible=true;
+  if(!street){
+   origin.model.visible=false;
+   const index=life.nearby.indexOf(origin);
+   if(index!==-1)life.nearby.splice(index,1);
+  }
+  nextAssignment=0;
+  announceBackup(car);
  }
  let scanId=0,recognition=0;
+ let airWatching=false,airLostAt=-Infinity;
+ function overheadCover(){
+  if(!city.real&&p.y<-.6&&tunnelAt(p.x,p.z))return true;
+  const eye=p.y+1.55-(p.eyeDrop||0);
+  if(city.obstacle(p.x,p.z,.08)>eye)return true;
+  const bridge=city.crossing(p.x,p.z,11.8);
+  if(bridge&&bridge.heightAt(p.x)>eye)return true;
+  const deck=city.highway(p.x,p.z,Infinity);
+  return !!deck&&!deck.gap&&deck.h>eye;
+ }
+ function helicopterSight(v,covered){
+  if(covered||v.y<p.y+9)return false;
+  const d=Math.hypot(p.x-v.x,p.z-v.z);
+  if(Math.hypot(d,(v.y-p.y)*.7)>(p.wanted===5?460:365))return false;
+  const eye=p.y+1.4-(p.eyeDrop||0),steps=Math.max(2,Math.ceil(d/2.3));
+  for(let i=1;i<steps;i++){
+   const f=i/steps,x=mix(v.x,p.x,f),z=mix(v.z,p.z,f),y=mix(v.y,eye,f);
+   if(city.obstacle(x,z,.12)>y||city.ground(x,z,y)>y)return false;
+  }
+  return true;
+ }
  function scan(incident=false,dt=0,strictFacing=false){
-  if(!incident){scanId++;recognition=0}
+  if(!incident){scanId++;recognition=0;plateRead=false}
   cones.length=0;
   let spotted=false;
   hidden=!city.real&&inHideout(p);
-  // Ordinary patrols can recognize a nearby suspect without joining the chase from across the map.
-  const watching=p.restricted||(p.plane?.stolen&&!p.plane.reported);
   const lists=p.wanted?[units,aircraft,jets,officers]:[life.patrols,security,units,officers];
   if(p.wanted)lists.push(life.patrols,security);
   const changed=searching&&!incident?disguise():0;
+  const switched=p.wanted&&!incident&&changedVehicle(p.mode===1?vehicle():null);
+  const streetTarget=p.mode!==2||p.grounded;
+  const covered=streetTarget&&p.wanted>=4&&aircraft.some(a=>a.model.visible)&&overheadCover();
+  let airFix=false;
   for(const list of lists)for(const unit of list){
    const cruising=list===life.patrols;
+   if(unit.onPursuit||unit.car?.onPursuit)continue;
    if(!cruising){
     unit.sees=false;
     if(!unit.model.visible||unit.parked||unit.onFoot&&!unit.hp)continue;
    }
-   const air=(list===aircraft||list===jets),v=cruising?unit:unit.model.position,yaw=cruising?unit.yaw:-unit.model.rotation.y;
+   const helicopter=list===aircraft&&streetTarget,air=(list===aircraft||list===jets);
+   if(streetTarget&&list===jets)continue;
+   const v=cruising?unit:unit.model.position,yaw=cruising?unit.yaw:-unit.model.rotation.y;
    const range=unit.onFoot?30+p.wanted*6:unit.airport?114:unit.jet?(p.wanted===5?780:640):air?(p.wanted===5?620:490):(easy()?.range??115),half=unit.onFoot?.99:unit.airport?.91:air?(p.wanted===5?1.61:1.4):(easy()?.half??.68);
    const dx=p.x-v.x,dz=p.z-v.z,d=Math.hypot(dx,dz);
    const near=!air&&d<=12&&Math.abs(p.y-v.y)<4;
-   if(hidden||!near&&p.wanted&&!incident&&!watching&&(cruising||unit.airport))continue;
+   if(hidden)continue;
    const reach=range*(1-changed*.64);
-   if(!hidden)cones.push({x:v.x,z:v.z,yaw,range:cruising&&p.wanted&&!watching?12:reach,half,air,foot:unit.onFoot});
+   if(!hidden)cones.push({x:v.x,z:v.z,yaw,range:reach,half,air,foot:unit.onFoot});
    const facing=dx*Math.sin(yaw)-dz*Math.cos(yaw);
-   if((!near||strictFacing)&&(d>reach||Math.abs(p.y-v.y)>(air?370:42)||facing<d*Math.cos(half)))continue;
-   let clear=true;
+   if(!helicopter&&(!near||strictFacing||cruising||unit.airport)&&(d>reach||Math.abs(p.y-v.y)>(air?370:42)||facing<d*Math.cos(half)))continue;
+   let clear=!helicopter||helicopterSight(v,covered);
    const stride=incident||unit.onFoot||near?.5:2;
-   for(let n=.35;n<d-.25;n+=stride){
+   for(let n=.35;!helicopter&&n<d-.25;n+=stride){
     const f=n/d,x=v.x+dx*f,z=v.z+dz*f,y=v.y+(p.y-v.y)*f;
     if(city.obstacle(x,z)>y+1.7-(p.eyeDrop||0)*f||near&&city.ground(x,z,y)>y+1.45){clear=false;break}
     if(unit.onFoot&&(city.ground(x,z,y)>y+1.3||units.some(c=>c.model.visible&&Math.abs(c.y-y)<1.2&&atCar(x,z,c,0))||
        life.nearby.some(c=>Math.abs(c.y-y)<1.2&&atCar(x,z,c,0)))){clear=false;break}
    }
    if(!clear)continue;
-   if(!incident&&searching&&p.wanted){
+   const continuous=unit.confirmedScan===scanId-1;
+   const unfamiliar=switched&&!continuous;
+   if(unfamiliar&&(air||d>27))continue;
+   if(!incident&&p.wanted&&(searching||unfamiliar)){
     // One observer must keep sight of the player. A glimpse through a
     // side street or switching observers cannot reset the escape countdown.
-    const delay=near?.22+changed*.32:(air?1.45:d<42?.9:1.25)*(1+changed*2.7);
+    const delay=unfamiliar?(near?1.6:2.4):near?.22+changed*.32:(air?1.45:d<42?.9:1.25)*(1+changed*2.7);
     unit.watch=(unit.scanId===scanId-1?unit.watch:0)+dt;
     unit.scanId=scanId;
     recognition=Math.max(recognition,unit.watch/delay);
     if(unit.watch<delay)continue;
    }
+   if(!incident){
+    unit.confirmedScan=scanId;
+    if(!air&&p.mode===1&&d<24&&Math.abs(p.y-v.y)<3)plateRead=true;
+   }
    spotted=true;if(!cruising)unit.sees=true;
+   if(helicopter)airFix=true;
+   if(p.wanted&&!incident&&(cruising||unit.airport))joinPatrol(unit,cruising);
+  }
+  if(!incident){
+   if(airWatching&&!airFix)airLostAt=now;
+   airWatching=airFix;
   }
   return spotted;
  }
@@ -649,7 +783,8 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   airFrame++;lockWarning=0;alertBox.hidden=true;
   const flying=!searching&&p.mode===2&&!p.grounded&&!p.crashed;
   const lead=Math.min(lost,2.6);
-  const goal=searching?{x:lastSeen.x+lastSeen.vx*lead,z:lastSeen.z+lastSeen.vz*lead,y:lastSeen.y}:p;
+  const streetTarget=p.mode!==2||p.grounded;
+  const goal=searching||streetTarget?{x:lastSeen.x+(lastSeen.vx||0)*lead,z:lastSeen.z+(lastSeen.vz||0)*lead,y:lastSeen.y}:p;
   const target=new T.Vector3(goal.x,goal.y+1.6,goal.z);
   let firing=jetPatrol(dt,t,target,flying);
   for(let i=0;i<(p.wanted===5?2:1);i++){
@@ -661,11 +796,12 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
     v.y=Math.max(v.y,city.obstacle(v.x,v.z,7)+15);
     m.visible=true;a.cool=2;a.rounds=0;
    }
-   const angle=t*.32+i*PI;
+   const angle=t*(streetTarget?.23:.32)+i*PI;
+   const orbit=streetTarget?(searching?95+i*24:65+i*24):42;
    const intercept=flying?(p.wanted===5?.48:.34):0;
    const dodge=t<a.evadeUntil?side*32:0;
-   const dx=goal.x+p.vx*intercept+42*Math.cos(angle)-v.x-dodge*Math.sin(angle);
-   const dz=goal.z+p.vz*intercept+42*Math.sin(angle)-v.z+dodge*Math.cos(angle);
+   const dx=goal.x+p.vx*intercept+orbit*Math.cos(angle)-v.x-dodge*Math.sin(angle);
+   const dz=goal.z+p.vz*intercept+orbit*Math.sin(angle)-v.z+dodge*Math.cos(angle);
    const step=Math.min(dt*2.7,dt*(p.wanted===5?192:155)/Math.max(.01,Math.hypot(dx,dz)));
    const x=v.x+dx*step,z=v.z+dz*step;
    const floor=Math.max(city.obstacle(x,z,7),city.ground(x,z))+10;
@@ -678,6 +814,8 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    if(flying&&!dodge&&attack(a,target,t,false,dt))firing=true;
   }
   if(flying)status.textContent+=firing?' · Missile launched':' · Air pursuit';
+  else if(airWatching)status.textContent+=' · Air unit tracking';
+  else if(aircraft.some(a=>a.model.visible))status.textContent+=now-airLostAt<4?' · Air unit lost sight':' · Air unit sweeping';
   for(const s of shots){
    if(!s.visible)continue;
    if(!flying){s.visible=false;continue}
@@ -698,6 +836,11 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    }
   }
  }
+ const blockTiers={
+  3:{lead:8,delay:15,hold:18,width:2.5,spacing:8},
+  4:{lead:8.8,delay:11,hold:23,width:2.9,spacing:10},
+  5:{lead:9.5,delay:8,hold:29,width:3.25,spacing:13}
+ };
  // Each cruiser carries a five-metre section on the approach side.
  const tooth=new T.ConeGeometry(.12,.34,4),steel=new T.MeshStandardMaterial({color:0xe3e7ec});
  const yellow=new T.MeshBasicMaterial({color:0xffbd18}),black=new T.MeshBasicMaterial({color:0x181a20});
@@ -754,11 +897,12 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
     if(!car.strip){car.strip=spikeStrip();car.model.add(car.strip)}
     o.bundle.visible=false;
     car.strip.visible=true;
-    car.strip.scale.z=.1+.9*T.MathUtils.smoothstep(progress,.4,.95);
+    car.strip.scale.z=(car.stripWidth/2.5)*(.1+.9*T.MathUtils.smoothstep(progress,.4,.95));
    }
    if(progress<1)return;
-   car.blockUntil=t+18;
-   nextBlock=elapsed+21-2*p.wanted;
+   const tier=blockTiers[p.wanted]??blockTiers[3];
+   car.blockUntil=t+tier.hold;
+   nextBlock=elapsed+tier.delay;
    car.blockDeploy=false;
    o.phase='stripCover';
    return;
@@ -789,25 +933,36 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
  }
  function spikes(b,dt){
   if(p.mode!==1||!p.grounded||Math.abs(p.y-b.y)>1.1)return;
-  const c=Math.cos(b.yaw),s=Math.sin(b.yaw);
-  const x=p.x-b.x,z=p.z-b.z;
-  const depth=x*c+z*s-6,across=x*s-z*c;
-  const travel=(p.vx*c+p.vz*s)*dt;
-  const fraction=travel?clamp(depth/travel,0,1):0;
-  if(Math.abs(depth-travel*fraction)<.52&&Math.abs(across-(p.vx*s-p.vz*c)*dt*fraction)<3.35){p.flatTires=true;p.tireMask=15}
+  const c=Math.cos(b.yaw),s=Math.sin(b.yaw),pc=Math.cos(p.yaw),ps=Math.sin(p.yaw);
+  const motionX=p.vx*dt,motionZ=p.vz*dt;
+  const width=b.stripWidth??2.5;
+  let mask=p.flatTires?p.tireMask||15:0;
+  for(const axle of [1,-1])for(const side of [-1,1]){
+   const bit=(side<0?1:2)<<(axle<0?2:0);
+   if(mask&bit)continue;
+   const x=p.x-b.x+pc*side*.87+ps*axle*1.42;
+   const z=p.z-b.z+ps*side*.87-pc*axle*1.42;
+   const depth=x*c+z*s-6,across=x*s-z*c;
+   const advance=motionX*c+motionZ*s;
+   const ahead=advance?clamp(depth/advance,0,1):0;
+   if(Math.abs(depth-advance*ahead)<.31&&Math.abs(across-(motionX*s-motionZ*c)*ahead)<width+.12)mask|=bit;
+  }
+  if(mask){p.flatTires=true;p.tireMask=mask}
  }
  function planRoadblock(speed){
-  const available=units.filter(car=>car.index>0&&car.model.visible&&!car.parked&&
+  const available=units.filter(car=>car.index>0&&car!==lead&&car.model.visible&&!car.parked&&!car.blockUntil&&!car.blockDeploy&&
    !car.engineOut&&!car.damageParts?.flat&&car.stuck<.5&&now>=(car.disabledUntil||0));
   if(!available.length)return null;
   const yaw=Math.atan2(lastSeen.vx,-lastSeen.vz);
-  const dx=Math.sin(yaw),dz=-Math.cos(yaw),lead=clamp(speed*8,105,240);
-  for(const distance of [lead,lead+30,lead-24]){
+  const tier=blockTiers[p.wanted];
+  const dx=Math.sin(yaw),dz=-Math.cos(yaw);
+  const distanceAhead=clamp(speed*tier.lead,105,290);
+  for(const distance of [distanceAhead,distanceAhead+30,distanceAhead-24]){
    const x=lastSeen.x+distance*dx,z=lastSeen.z+distance*dz;
    const road=city.nearest(x,z,yaw);
    if(!road||Math.hypot(road.x-x,road.z-z)>10||Math.abs(Math.cos(road.yaw-yaw))<.94)continue;
    const orders=[];
-   for(const offset of [0,8]){
+   for(const offset of [0,tier.spacing]){
     const X=road.x+offset*dx,Z=road.z+offset*dz;
     const y=city.ground(X,Z,lastSeen.y);
     const approach={x:X-3*Math.cos(yaw),y,z:Z-3*Math.sin(yaw)};
@@ -829,7 +984,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
       best=length;order={car,path:waypoints,slot:{x:X,y,z:Z},index:0,parking:false};
      }
     }
-    if(order)orders.push(order);
+    if(order){order.width=tier.width;orders.push(order)}
    }
    if(orders.length)return {road,yaw,orders};
   }
@@ -841,7 +996,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
  }
  function roadblock(t,dt){
   const speed=Math.hypot(lastSeen.vx,lastSeen.vz);
-  const eligible=p.wanted>=3&&(!easy()||elapsed>=20)&&!searching&&p.mode===1&&p.grounded&&!p.crashed&&speed>4;
+  const eligible=p.wanted>=3&&(!easy()||elapsed>=10)&&!searching&&p.mode===1&&p.grounded&&!p.crashed&&speed>4;
   if(blockSetup){
    const {road,yaw,orders}=blockSetup;
    const dx=road.x-lastSeen.x,dz=road.z-lastSeen.z;
@@ -857,11 +1012,13 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
     blockSetup=null;nextBlock=elapsed+3;
    }
   }
-  if(eligible&&!blockSetup&&elapsed>=nextBlock&&!units.some(car=>car.blockUntil)){
+  const activeAhead=units.some(car=>car.blockUntil&&(p.wanted<5||
+   (car.x-lastSeen.x)*lastSeen.vx+(car.z-lastSeen.z)*lastSeen.vz>0));
+  if(eligible&&!blockSetup&&elapsed>=nextBlock&&!activeAhead){
    nextBlock=elapsed+1;
    blockSetup=planRoadblock(speed);
    if(blockSetup)for(const order of blockSetup.orders){
-    order.yaw=blockSetup.yaw+PI/2;order.car.blockOrder=order;order.car.intercept=null;
+    order.yaw=blockSetup.yaw+PI/2;order.car.blockOrder=order;order.car.stripWidth=order.width;order.car.intercept=null;
    }
   }
   if(blockSetup)status.textContent+=blockSetup.orders.some(({car})=>car.blockDeploy)?' · Officers laying spike strips':' · Roadblock units en route';
@@ -881,16 +1038,19 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   pullOverAt=null;trafficStop=fledStop=ticketOffered=false;citation=null;receiptUntil=0;ticketCard.hidden=true;
   witnessVoice=null;nextCivil=0;shopVisit=null;investigation=null;nextIncident=0;
   holdUntil=immuneUntil=nextVoice=shockUntil=0;releaseGrab();shock.hidden=true;p.stagger=0;wasSearching=false;
-  airFrame++;hostileUntil=0;scanId++;recognition=0;pending=blockSetup=null;p.responder=null;p.sirenDistance=Infinity;
+  airFrame++;hostileUntil=0;airWatching=false;airLostAt=-Infinity;scanId++;recognition=0;pending=blockSetup=null;p.responder=null;p.sirenDistance=Infinity;
   if(p.plane?.stolen)p.plane.reported=false;
   armor.hidden=true;armorUntil=0;
   missileReady=lost=report=contact=0;cones.length=0;searching=hidden=false;alertBox.hidden=true;
   for(const a of [...aircraft,...jets]){a.model.visible=false;a.evadeUntil=a.evadeReady=0}
   for(const shot of shots)shot.visible=false;
   for(const o of officers)if(o!==keepOfficer)stow(o);
+  checkedSites.clear();
+  lead=interceptor=null;nextAssignment=backupUntil=reserveAt=0;reserveRequested=false;
   burst=quiet=caution=p.crimeScore=p.wanted=0;elapsed=nextBlock=0;trail.length=0;
   for(const car of units){
-   car.departure=null;
+   car.departure=null;car.respondAt=0;
+   releaseLocalPatrol(car);
    if(car===keepOfficer?.car)continue;
    clearBlock(car);
    car.model.visible=car.parked=car.stopping=car.sees=false;car.reconsider=0;car.intercept=null;car.nextIntercept=0;
@@ -904,7 +1064,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   if(!on&&p.lifeMode&&p.police)return;
   on=p.lifeMode||on;
   p.police=on;
-  if(on)while(units.length<7)units.push(cruiser(units.length));
+  if(on)while(units.length<regularCruisers)units.push(cruiser(units.length));
   reset();
  }
  function trigger(stars=2,repeat=true){
@@ -917,22 +1077,36 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
  }
  p.reportMurder=reportMurder;
  p.reportCrime=reportCrime;
- function reportCrime(points,alarm=false,clerk=null,confirmed=false,minDelay=0,offense=null,strictFacing=false){
-  if(p.crashed||!p.health||(!confirmed&&!city.real&&inHideout(p)))return false;
-  // A clerk who was directly confronted witnessed the robbery inside.
-  // A vehicle alarm or a gunshot alone cannot identify the player.
-  const seen=p.police&&(confirmed||!clerk&&scan(true,0,strictFacing));
-  const witnesses=clerk||confirmed?[]:life.footTargets.filter(a=>{
+ function seesStreetCrime(a,range){
    if(a.ped?.impact||a.ped?.gang||a.ped?.driver)return false;
    const dx=p.x-a.x,dz=p.z-a.z,d=Math.hypot(dx,dz);
-   if(d>43||Math.abs(a.y-p.y)>5)return false;
+   if(d>range||Math.abs(a.y-p.y)>5)return false;
    if(a.fx!=null&&dx*a.fx+dz*a.fz<d*.26)return false;
    for(let i=.45;i<d-.15;i+=.6){
     const f=i/d,x=a.x+dx*f,z=a.z+dz*f,y=a.y+(p.y-a.y-(p.eyeDrop||0))*f+1.5;
     if(city.obstacle(x,z,.06)>y||city.ground(x,z,y)>y)return false;
    }
    return true;
-  });
+ }
+ function witnessLoot(){
+  let caller=null;
+  for(const a of life.footTargets){
+   if(!a.ped||a.ped.guard||!seesStreetCrime(a,21))continue;
+   const calls=!caller&&p.police&&!p.wanted&&!pending&&Math.random()<.24;
+   if(calls)caller=a;
+   a.ped.panic={start:now,until:now+6,x:a.x,z:a.z,fromX:p.x,fromZ:p.z,walkAway:true};
+  }
+  if(!caller)return;
+  queueWitnessVoice(caller.ped,5);
+  const spot={x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:0,vz:0,...description()};
+  queueReport(limits[0]-(p.crimeScore||0),4.5,spot,true);
+ }
+ function reportCrime(points,alarm=false,clerk=null,confirmed=false,minDelay=0,offense=null,strictFacing=false){
+  if(p.crashed||!p.health||(!confirmed&&!city.real&&inHideout(p)))return false;
+  // A clerk who was directly confronted witnessed the robbery inside.
+  // A vehicle alarm or a gunshot alone cannot identify the player.
+  const seen=p.police&&(confirmed||!clerk&&scan(true,0,strictFacing));
+  const witnesses=clerk||confirmed?[]:life.footTargets.filter(a=>seesStreetCrime(a,43));
   if(witnesses.length){
    for(const a of witnesses){
     if(!a.ped||a.ped.panic?.until>now)continue;
@@ -1025,10 +1199,17 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    witnessVoice=null;
   }
  }
+ function reportPickpocket(witness){
+  return reportCrime(10,false,witness,false,3.5,citations.pickpocket);
+ }
  function reportCarjacking(driver,t){
   const delay=13;
   reportCrime(10,false,driver,false,delay,citations.theft);
-  return {reportedAt:t+delay};
+  if(pending?.offense===citations.theft&&p.parkedVehicle){
+   const car=vehicle();
+   if(car)Object.assign(pending.spot,{mode:1,vehicle:{...car}});
+  }
+  return {reportedAt:t+delay,originalPlate:p.parkedVehicle?.plate||null};
  }
  function dispatch({points,spot,offense},charge=true){
   if(offense&&(!citation||offense.fine>citation.fine))citation=offense;
@@ -1038,14 +1219,23 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   p.wanted=limits.filter(n=>n<=p.crimeScore).length;
   if(!p.wanted){caution=6;return}
   if(charge&&previous!==p.wanted)p.penalty?.(p.wanted);
-  if(!previous){elapsed=0;trail.length=0}
+  if(!previous){elapsed=0;trail.length=0;nextAssignment=0}
   if(!previous||searching){
-   Object.assign(lastSeen,{look:null,mode:null},spot);report=contact=lost=0;searching=true;
-   for(const car of units){car.inspected=false;car.searchTarget=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
+   checkedSites.clear();
+   Object.assign(lastSeen,{look:null,mode:null,vehicle:null},spot);report=contact=lost=0;searching=true;
+   for(const car of units){car.inspected=false;car.searchTarget=null;car.searchRoute=null;car.inspection=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
   }
-  if(!previous)for(const car of units.slice(0,easy()?.cars??[0,1,3,5,6,7][p.wanted])){
-   if(car.departure){car.departure=null;continue}
-   spawn(car);
+  if(!previous){
+   const first=units[0];
+   if(first.departure)first.departure=null;
+   else spawn(first);
+  }
+  if(p.wanted>previous){
+   for(let i=Math.max(1,roster(previous));i<roster();i++){
+    const car=units[i];
+    if(!car.model.visible&&!car.respondAt)car.respondAt=now+2+i*.8;
+   }
+   if(roster()>1)announceBackup(units[0].model.visible?units[0]:spot);
   }
  }
  function spawn(car,anchor=lastSeen){
@@ -1066,28 +1256,95 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    if((y<0&&!tunnelAt(x,z))||city.obstacle(x,z,2)>y||(!city.real&&inHideout({x,y,z})))continue;
    vehicleDamage.reset(car,car.model);
    Object.assign(car,{x,y,z,yaw,hp:car.maxHP,speed:12,delay:0,stuck:0,flat:0});
-   car.inspected=car.sees=car.stopping=false;car.searchTarget=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;
+   car.inspected=car.sees=car.stopping=false;car.searchTarget=null;car.searchRoute=null;car.inspection=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;
    car.model.position.set(x,y,z);car.model.rotation.y=-yaw;
    car.model.visible=true;return;
   }
  }
+ function searchWaypoint(car,goal){
+  const cached=car.searchRoute;
+  if(cached?.goal!==goal||Math.hypot(cached.x-goal.x,cached.z-goal.z)>12){
+   const dx=goal.x-car.x,dz=goal.z-car.z,d=Math.hypot(dx,dz);
+   let blocked=false;
+   for(let i=3;i<d-2;i+=4){
+    const f=i/d,x=car.x+dx*f,z=car.z+dz*f,y=car.y+((goal.y??car.y)-car.y)*f;
+    if(city.obstacle(x,z,1.05)>y+.22||Math.abs(city.ground(x,z,y)-y)>1){blocked=true;break}
+   }
+   const route=blocked?navigationNetwork(city)(goal,false)?.(car):null;
+   const end=route?.at(-1);
+   const path=end&&Math.hypot(end.x-goal.x,end.z-goal.z)<30?route.slice(1):[];
+   car.searchRoute={goal,path,index:0,x:goal.x,z:goal.z};
+  }
+  const route=car.searchRoute;
+  while(route.index<route.path.length&&Math.hypot(route.path[route.index].x-car.x,route.path[route.index].z-car.z)<4)route.index++;
+  return route.path[route.index]??goal;
+ }
+ function inspectionSite(car,heading){
+  const options=[];
+  for(const entrance of entrances()){
+   if(entrance.kind!=='Garage'||Math.hypot(entrance.x-lastSeen.x,entrance.z-lastSeen.z)>68)continue;
+   if(Math.abs(entrance.y-lastSeen.y)>3)continue;
+   const x=entrance.x+Math.sin(entrance.yaw||0)*2,z=entrance.z-Math.cos(entrance.yaw||0)*2;
+   if(footing(x,z,entrance.y)!==null)options.push({x,z,y:entrance.y,label:'Checking a garage'});
+  }
+  for(const angle of [heading+.9,heading-.9,heading+1.57]){
+   const x=lastSeen.x+Math.sin(angle)*18,z=lastSeen.z-Math.cos(angle)*18;
+   const y=footing(x,z,lastSeen.y);
+   if(y===null)continue;
+   const verge=city.obstacle(x+Math.cos(angle)*1.7,z+Math.sin(angle)*1.7)>y+1||
+    city.obstacle(x-Math.cos(angle)*1.7,z-Math.sin(angle)*1.7)>y+1;
+   if(verge)options.push({x,y,z,label:'Checking an alley'});
+  }
+  options.sort((a,b)=>Math.hypot(a.x-car.x,a.z-car.z)-Math.hypot(b.x-car.x,b.z-car.z));
+  for(const option of options){
+   option.key=Math.round(option.x/4)+','+Math.round(option.z/4);
+   if(checkedSites.has(option.key))continue;
+   const road=city.nearest(option.x,option.z,heading);
+   if(road&&Math.hypot(road.x-option.x,road.z-option.z)<17)return {road,site:option};
+  }
+  return null;
+ }
  function searchTarget(car,t){
   if(!car.inspected){
-   if(Math.hypot(lastSeen.x-car.x,lastSeen.z-car.z)>=10)return lastSeen;
+   if((!lead||car===lead)&&Math.hypot(lastSeen.x-car.x,lastSeen.z-car.z)>=10)return searchWaypoint(car,lastSeen);
    car.inspected=true;
   }
   const target=car.searchTarget;
-  if(target&&t<car.nextSearch&&Math.hypot(target.x-car.x,target.z-car.z)>7)return target;
+  if(car.inspection&&target&&t<car.nextSearch&&Math.hypot(target.x-car.x,target.z-car.z)<7)return target;
+  if(target&&t<car.nextSearch&&Math.hypot(target.x-car.x,target.z-car.z)>7)return searchWaypoint(car,target);
   const pass=car.searchPass++;
-  const heading=lastSeen.yaw+(car.index+pass)%4*Math.PI/2;
-  const radius=36+Math.min(3,pass)*20;
+  const heading=lastSeen.yaw+((car.index*2+pass*3)%9)*Math.PI*2/9;
+  const radius=36+(car.index%2)*15+Math.min(3,pass)*14;
   const x=lastSeen.x+Math.sin(heading)*radius,z=lastSeen.z-Math.cos(heading)*radius;
-  car.nextSearch=t+6;
-  return car.searchTarget=city.nearest(x,z,heading)||lastSeen;
+  car.nextSearch=t+9;
+  const check=pass%2===0&&!units.some(unit=>unit!==car&&(unit.inspection||unit.driver?.inspection))?inspectionSite(car,heading):null;
+  car.inspection=check?.site??null;
+  car.searchTarget=check?.road??city.nearest(x,z,heading)??lastSeen;
+  return searchWaypoint(car,car.searchTarget);
+ }
+ function coordinate(t,seen){
+  if(seen&&p.wanted>=2&&elapsed>=7&&!reserveRequested&&roster()<regularCruisers){
+   reserveRequested=true;reserveAt=t+3.8;
+   announceBackup(units.find(car=>car.sees&&car.model.visible)??lastSeen);
+  }
+  if(t<nextAssignment)return;
+  nextAssignment=t+1.35;
+  const available=units.filter(car=>car.model.visible&&!car.departure&&!car.blockOrder&&!car.blockUntil&&
+   !car.blockDeploy&&!car.parked&&!car.engineOut&&!car.damageParts?.flat&&car.stuck<1);
+  const distance=car=>Math.hypot(car.x-lastSeen.x,car.z-lastSeen.z);
+  available.sort((a,b)=>(distance(a)-(a.sees?24:0))-(distance(b)-(b.sees?24:0)));
+  lead=available[0]??null;
+  const side=lastSeen.vx||0,forward=lastSeen.vz||0,magnitude=Math.hypot(side,forward)||1;
+  const flank=car=>Math.abs((car.x-lastSeen.x)*forward-(car.z-lastSeen.z)*side)/magnitude;
+  const choices=available.slice(1).filter(car=>distance(car)<240);
+  choices.sort((a,b)=>(flank(b)-distance(b)*.3)-(flank(a)-distance(a)*.3));
+  const previous=interceptor;
+  interceptor=!searching&&choices.includes(previous)&&previous.intercept?previous:choices[0]??null;
+  if(previous&&previous!==interceptor)previous.intercept=null;
  }
  function interceptTarget(car,t,distance){
   const speed=Math.hypot(lastSeen.vx,lastSeen.vz);
-  if(p.wanted<2||car.index!==1||searching||lastSeen.mode!==1||p.mode!==1||p.crashed||speed<9||
+  if(p.wanted<2||(lead?car!==interceptor:car.index!==1)||searching||lastSeen.mode!==1||p.mode!==1||p.crashed||speed<9||
      distance>260||car.stuck>.75||car.engineOut||car.damageParts?.flat){
    car.intercept=null;return null;
   }
@@ -1124,21 +1381,20 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   if(shopVisit?.shop===shop)return;
   if(!shop){
    if(shopVisit?.watched&&p.wanted){
-    remember();report=Math.max(report,3);lost=0;searching=wasSearching=false;
+    plateRead=false;remember();report=Math.max(report,3);lost=0;searching=wasSearching=false;
    }
    shopVisit=null;
    return;
   }
   const watched=!!(p.police&&(p.wanted||pending)&&scan(true));
-  if(watched)remember();
+  if(watched){plateRead=false;remember()}
   shopVisit={shop,watched,slots:new Map()};
  }
  function replacePlateReport(shop){
   observeShop(shop);
   if(shopVisit?.watched)return 'Police waiting outside';
   if(!p.wanted&&!pending)return '';
-  reset();
-  return 'Lost the police';
+  return 'Police still searching for the old plates';
  }
  function shopWaitSlot(car){
   const {shop,slots}=shopVisit;
@@ -1193,21 +1449,24 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   if(t<car.disabledUntil)return;
   const investigating=investigationTarget(car,t);
   if(!p.wanted&&!car.departure&&!investigating)return;
-  if(searching&&(!car.model.visible||car.stuck>3.5))return;
-  if(!car.departure&&(!car.model.visible||(!searching&&Math.hypot(p.x-car.x,p.z-car.z)>315)||car.stuck>3.5)){
+  if(searching&&!car.model.visible)return;
+  if(car.localPatrol&&!car.model.visible)return;
+  if(searching&&car.stuck>2.8){car.searchTarget=null;car.searchRoute=null;car.stuck=0}
+  if(!car.departure&&(!car.model.visible||(!car.localPatrol&&!searching&&Math.hypot(lastSeen.x-car.x,lastSeen.z-car.z)>315)||!car.localPatrol&&car.stuck>3.5)){
    car.model.visible=false;spawn(car,investigating?investigation.spot:lastSeen);if(!car.model.visible)return;
   }
   const distance=Math.hypot(p.x-car.x,p.z-car.z);
   const leaving=!!car.departure;
-  let target=contact>0&&!car.sees&&!report?lastSeen:p;
+  let target=p.wanted&&!car.sees?lastSeen:p;
   if(searching)target=searchTarget(car,t);
-  if(p.wanted&&!searching&&distance>15&&trail.length){
+  if(p.wanted&&!searching&&!car.sees&&distance>15&&trail.length){
    let nearest=Infinity;
    for(let i=0;i<trail.length;i++){
     const d=Math.hypot(trail[i].x-car.x,trail[i].z-car.z);
     if(d<nearest){nearest=d;target=trail[Math.min(i+3,trail.length-1)]}
    }
   }
+  if(p.wanted&&!searching&&!car.sees&&!waiting&&!leaving)target=searchWaypoint(car,target);
   const order=waiting?null:car.blockOrder;
   const intercept=order||waiting?null:interceptTarget(car,t,distance);
   if(waiting)target=shopWaitSlot(car);
@@ -1243,11 +1502,13 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   if(car.parked)return;
   // Match speed behind the target and brake before reaching its footprint.
   // Keep trailing cruisers out of the lead car's braking zone.
-  const gap=p.mode===0?8:Math.max(8,15-level)+Math.min(9,Math.abs(p.speed||0)*.32);
-  const radial=((p.x-car.x)*(p.vx||0)+(p.z-car.z)*(p.vz||0))/Math.max(1,distance);
+  const observation=car.sees?p:lastSeen;
+  const gap=(observation.mode===0?8:Math.max(8,15-level))+Math.min(9,Math.hypot(observation.vx||0,observation.vz||0)*.32)+(lead&&car!==lead?4:0);
+  const targetDistance=Math.hypot(observation.x-car.x,observation.z-car.z);
+  const radial=((observation.x-car.x)*(observation.vx||0)+(observation.z-car.z)*(observation.vz||0))/Math.max(1,targetDistance);
   const cap=tune?.top??18+level*9;
-  const pace=searching?Math.min(13,Math.hypot(target.x-car.x,target.z-car.z)):Math.min(cap,Math.max(0,radial+1.65*(distance-gap)));
-  let speed=stopping?0:searching?pace:Math.min(pace,Math.sqrt(42*Math.max(0,distance-6)));
+  const pace=searching?Math.min(13,remaining):Math.min(cap,Math.max(0,radial+1.65*(targetDistance-gap)));
+  let speed=stopping?0:searching?pace:Math.min(pace,Math.sqrt(42*Math.max(0,targetDistance-6)));
   if(intercept&&!stopping){
    speed=atIntercept?0:Math.min(cap,Math.sqrt(34*remaining));
   }
@@ -1287,6 +1548,13 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   }else{car.stuck+=dt;car.speed=0;car.vx=car.vz=0}
   car.model.position.set(car.x,car.y+.03,car.z);
   car.model.rotation.y=-car.yaw;
+  if(searching&&car.inspection&&Math.hypot(car.searchTarget.x-car.x,car.searchTarget.z-car.z)<7&&car.speed<2.5){
+   const site=car.inspection;
+   car.inspection=null;car.searchTarget=null;car.searchRoute=null;
+   const side=(site.x-car.x)*Math.cos(car.yaw)+(site.z-car.z)*Math.sin(car.yaw)>0?1:-1;
+   const officer=exitCruiser(car,side,t)||exitCruiser(car,-side,t);
+   if(officer)officer.inspection={...site,until:t+9,returning:false};
+  }
   if(parkedAtSlot&&car.speed<.2&&Math.abs(turn)<.08){
    car.blockOrder=null;car.vx=car.vz=car.speed=0;
    beginStrip(car,t);
@@ -1340,12 +1608,13 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   if(p.wanted){
    elapsed+=dt;report=Math.max(0,report-dt);
    const seen=!shopVisit&&scan(false,dt);checkAirport(seen);
-   if(shopVisit){hidden=true;cones.length=0}
+   if(shopVisit){hidden=true;cones.length=0;airWatching=false}
    // Give pursuing units time to follow the last known route around a corner.
    contact=hidden?0:seen?pursuitGrace():Math.max(0,contact-dt);
    searching=hidden||(!contact&&!report);
    if(searching&&!wasSearching){
-    for(const car of units){car.inspected=false;car.searchTarget=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
+    checkedSites.clear();
+    for(const car of units){car.inspected=false;car.searchTarget=null;car.searchRoute=null;car.inspection=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
     if(elapsed>2){
      let speaker,d=Infinity;
      for(const car of units){
@@ -1363,13 +1632,14 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    }else{
     lost=0;if(seen)remember();
    }
-   if(!searching&&(seen||report)&&p.mode!==2&&!p.crashed){
+   if(!searching&&seen&&p.mode!==2&&!p.crashed){
     const last=trail[trail.length-1];
     if(!last||Math.hypot(last.x-p.x,last.z-p.z)>4){
      if(last&&Math.hypot(last.x-p.x,last.z-p.z)>160)trail.length=0;
      trail.push({x:p.x,z:p.z});if(trail.length>90)trail.shift();
     }
    }
+   coordinate(t,seen);
    const seconds=Math.floor(elapsed+1e-7);
    if(seconds>best){
     best=seconds;showBest();
@@ -1378,6 +1648,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
    status.textContent=agency()+' · '+clock(elapsed)+'  ·  '+'★'.repeat(p.wanted)+'☆'.repeat(5-p.wanted);
    if(p.wanted<5)status.textContent+=' · '+p.crimeScore+'/'+limits[p.wanted];
    if(searching)status.textContent+=(hidden?' · Hidden ':recognition>.15?' · Spotting '+Math.floor(recognition*100)+'% · ':' · Searching ')+Math.max(1,Math.ceil(searchTime()-lost))+'s';
+   if(searching&&lastSeen.vehicle?.plate)status.textContent+=' · Plate '+lastSeen.vehicle.plate;
    if(searching&&disguise()>.3&&recognition<.15)status.textContent+=' · Outfit changed';
    if(p.wanted>=4)airPatrol(dt,t);
    if(!p.health)return;
@@ -1403,16 +1674,25 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
     }else drive(car,dt,t);
     continue;
    }
-   if(car.index<(easy()?.cars??[0,1,3,5,6,7][p.wanted])||car.index===0&&investigation&&t>=investigation.ready)drive(car,dt,t,waiting);
+   const reserved=reserveAt&&t>=reserveAt&&car.index===roster()&&car.index<regularCruisers;
+   const assigned=car.index<roster()||reserved;
+   if(p.wanted&&assigned&&!car.model.visible&&!car.respondAt&&!(t<car.disabledUntil))car.respondAt=t+2;
+   if(p.wanted&&assigned&&!car.model.visible&&car.respondAt&&car.respondAt<=t&&!(t<car.disabledUntil)){
+    spawn(car);car.respondAt=car.model.visible?0:t+2;
+   }
+   if(p.wanted&&(car.localPatrol||assigned&&car.model.visible)||car.index===0&&investigation&&t>=investigation.ready)drive(car,dt,t,waiting);
    else car.model.visible=false;
+   if(car.localPatrol&&!car.model.visible)releaseLocalPatrol(car);
   }
+  if(p.wanted&&t<backupUntil)status.textContent+=' · Backup requested';
   if(units.some(car=>car.intercept&&car.model.visible))status.textContent+=' · Backup intercepting';
+  else if(p.wanted&&units.some(car=>car.localPatrol&&car.model.visible))status.textContent+=' · Local patrols responding';
   const checking=!p.wanted&&investigation?(investigation.kind==='gunfire'?'Investigating gunfire':investigation.kind==='crash'?'Checking a crash':'Investigating an explosion'):'';
   if(checking)status.textContent=agency()+' · '+checking;
   if(pending&&!p.wanted)status.textContent='Incident reported · Dispatch in '+Math.ceil(pending.left)+'s';
   // The star meter carries only what the player has to act on.
   p.chaseNote=pending&&!p.wanted?'Police called · '+Math.ceil(pending.left)+'s':!p.wanted?(p.restricted?'Restricted area':checking)
-   :!searching?''
+   :!searching?(airWatching?'Air unit tracking · Get under cover':t<backupUntil?'Backup requested':'')
    :(hidden?'Hidden':recognition>.15?'Spotting '+Math.floor(recognition*100)+'%':'Searching')+' · '+Math.max(1,Math.ceil(searchTime()-lost))+'s';
   if(checking&&units[0]?.model.visible&&!units[0].departure)p.responder=units[0];
   if(p.wanted)for(const car of units){
@@ -1537,5 +1817,5 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   showCitation('Citation paid',offense+' · '+paid);
   return true;
  }
- return {enable,trigger,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,replacePlateReport,driverReport,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,update,reset,missileHit,lockPolice,cones,aimDistance};
+ return {enable,trigger,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,update,reset,missileHit,lockPolice,cones,aimDistance};
 }

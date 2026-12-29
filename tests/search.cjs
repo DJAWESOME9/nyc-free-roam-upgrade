@@ -140,11 +140,15 @@ module.exports=async(page,assert)=>{
    for(let i=0;i<150&&!squad.every(c=>c.blockUntil);i++)step();
    if(squad.some(c=>!c.blockUntil||!c.strip.visible||Math.abs(c.yaw-Math.PI/2)>.1||c.speed!==0))
     throw Error('Backup did not park across the street '+JSON.stringify(squad.map(c=>({x:c.x,z:c.z,yaw:c.yaw,speed:c.speed,phase:c.blockOrder?.index}))));
-   const b=squad[0],tires={flatTires:p.flatTires,tireMask:p.tireMask};
-   Object.assign(p,{x:b.x+6*Math.cos(b.yaw),z:b.z+6*Math.sin(b.yaw),flatTires:false,tireMask:0});
+   const b=squad[0],pose={x:p.x,z:p.z,yaw:p.yaw,vx:p.vx,vz:p.vz,flatTires:p.flatTires,tireMask:p.tireMask};
+   const cx=Math.cos(b.yaw),sz=Math.sin(b.yaw);
+   Object.assign(p,{x:b.x+4.58*cx,z:b.z+4.58*sz,yaw:b.yaw+Math.PI/2,vx:20*cx,vz:20*sz,flatTires:false,tireMask:0});
    r.roadblock(t+=1/30,1/30);
-   if(p.tireMask!==15)throw Error('Parked cruiser did not deploy its spike strip');
-   Object.assign(p,tires);
+   if(p.tireMask!==3)throw Error('Only the front axle should hit first');
+   p.x+=2.84*cx;p.z+=2.84*sz;
+   r.roadblock(t+=1/30,1/30);
+   if(p.tireMask!==15)throw Error('The rear axle did not hit the strip');
+   Object.assign(p,pose);
    for(let i=0;i<210&&squad.some(c=>c.driver.phase!=='stripHold');i++)step();
    for(const c of squad){
     const {phase,model}=c.driver;

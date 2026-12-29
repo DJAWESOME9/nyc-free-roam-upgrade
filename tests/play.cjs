@@ -5,7 +5,7 @@ const server=http.createServer((req,res)=>{
  let file=req.url.split('?')[0].slice(1)||'index.html';
  if(!/^[\w.-]+$/.test(file)||!fs.existsSync(file)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',({'js':'text/javascript','css':'text/css','html':'text/html','wav':'audio/wav'})[file.split('.').pop()]||'application/octet-stream');
- if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.ARREST_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {roadblock,footPatrol,exitCruiser,restrain,interceptTarget,drive,scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
+ if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.ESCAPE_TEST||process.env.TACTICS_TEST||process.env.CHASE_TEST||process.env.ARREST_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {roadblock,inspectionSite,blockTiers,get airWatching(){return airWatching},footPatrol,exitCruiser,restrain,interceptTarget,drive,scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
  if(file==='ground.js'&&process.env.INCIDENT_TEST)return res.end(fs.readFileSync(file,'utf8').replace('    return update;','    update.stepReaction=reaction;return update;'));
  if(file==='pursuit.js'&&process.env.INCIDENT_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {get investigation(){return investigation},units,enable,trigger'));
  if(file==='living.js'&&(process.env.HEIST_TEST||process.env.ARMS_TEST||process.env.ACTIVITY_SAVE_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,clockIn,workplaces,drawVenue,wheel'));
@@ -298,6 +298,40 @@ server.listen(0,'127.0.0.1',async()=>{
   assert.deepEqual(errors,[]);console.log('Body marks, tire punctures, glass, engine damage and bounded street marks passed');return;
  }
  if(process.env.INCIDENT_TEST){
+  await page.evaluate(()=>{
+   const {p,life,city}=test;
+   const time=test.t+1;
+   life(0,time,p.x,p.z,{...p,mode:0});
+   const person=life.footTargets.find(a=>a.speed>0&&!a.ped.panic&&Math.hypot(a.x-p.x,a.z-p.z)<70);
+   if(!person)throw Error('No pedestrian near the starting point');
+   const ground=city.ground,obstacle=city.obstacle,shout=life.onTrafficDodge;
+   const {x,y,z,fx,fz,ped}=person;
+   const car={...p,x:x+fx*14,y,z:z+fz*14,mode:1,grounded:true};
+   let warning;
+   life.onTrafficDodge=origin=>{warning=origin};
+   city.ground=()=>y;
+   const step=(speed,t=time)=>life(1/30,t,car.x,car.z,{...car,speed,vx:-fx*speed,vz:-fz*speed});
+   try{
+    city.obstacle=()=>y;
+    step(-18);
+    if(ped.panic?.traffic)throw Error('Pedestrian reacted to a car moving away');
+    step(5);
+    if(ped.panic?.traffic)throw Error('Pedestrian reacted to a slow car');
+    city.obstacle=(a,b)=>Math.hypot(a-(x+fx*7),b-(z+fz*7))<2?y+4:y;
+    step(18);
+    if(ped.panic?.traffic)throw Error('Pedestrian saw the car through a wall');
+    city.obstacle=()=>y;
+    warning=null;
+    step(18);
+    if(!ped.panic?.traffic||!warning)throw Error('Approaching car did not trigger a dodge and voice cue');
+    for(let i=1;i<=20;i++)step(18,time+i/30);
+    const moved=life.footTargets.find(a=>a.ped===ped);
+    if(!moved||Math.abs((moved.x-x)*fz-(moved.z-z)*fx)<2.5)throw Error('Pedestrian did not clear the car’s path');
+   }finally{
+    city.ground=ground;city.obstacle=obstacle;life.onTrafficDodge=shout;
+   }
+  });
+  console.log('Pedestrians dodge and call out with a clear view of an oncoming fast car');
   const outcome=await page.evaluate(()=>{
    const {p,life,city,pursuit}=test;
    const ground=city.ground,obstacle=city.obstacle;
@@ -348,6 +382,142 @@ server.listen(0,'127.0.0.1',async()=>{
  if(process.env.SHOTS_TEST){await require("./shots.cjs")(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.ARMS_TEST){await require('./arms.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.ARREST_TEST){await require('./arrest.cjs')(page,assert);assert.deepEqual(errors,[]);return}
+ if(process.env.ESCAPE_TEST){
+  const result=await page.evaluate(()=>{
+   const {p,life,city,pursuit,doors}=test;
+   const original={obstacle:city.obstacle,ground:city.ground,nearest:city.nearest};
+   const garage=doors.find(entry=>entry.kind==='Garage');
+   city.obstacle=()=>0;city.ground=()=>garage.y;
+   city.nearest=(x,z,yaw)=>({x,z,y:garage.y,yaw});
+   try{
+    Object.assign(p,{x:garage.x+8,z:garage.z,y:garage.y,yaw:0,mode:1,grounded:true,vehiclePlate:'NYC 1234'});
+    life.patrols.length=0;
+    pursuit.enable(true);
+    p.wanted=1;
+    const cruiser=pursuit.units[0];
+    const observe=(distance)=>{
+     Object.assign(cruiser,{x:p.x,y:p.y,z:p.z+distance,yaw:0,speed:0,stuck:0});
+     cruiser.model.position.set(cruiser.x,cruiser.y,cruiser.z);
+     cruiser.model.rotation.y=0;cruiser.model.visible=true;
+    };
+    observe(20);pursuit.update(.1,1);
+    const recorded=pursuit.lastSeen.vehicle?.plate;
+    const site=pursuit.inspectionSite(cruiser,0);
+    city.obstacle=()=>100;
+    p.vehiclePlate='NYC 5678';p.x+=12;
+    pursuit.update(.1,1.1);
+    city.obstacle=()=>0;
+    observe(43);pursuit.update(.1,1.2);
+    const remembered=pursuit.lastSeen.vehicle?.plate;
+    observe(20);pursuit.update(.1,1.3);
+    const noSnap=pursuit.lastSeen.vehicle?.plate===recorded;
+    for(let i=0;i<26;i++){observe(20);pursuit.update(.1,1.4+i*.1)}
+    const newPlate=pursuit.lastSeen.vehicle?.plate;
+    pursuit.reset();
+    pursuit.dispatch({points:10,spot:{x:garage.x,y:garage.y,z:garage.z,yaw:0,vx:0,vz:0}});
+    Object.assign(cruiser,site.road,{speed:0,inspection:site.site,searchTarget:site.road,nextSearch:99,inspected:true});
+    life.nearby.length=0;
+    cruiser.model.visible=true;cruiser.model.position.set(cruiser.x,cruiser.y,cruiser.z);
+    pursuit.drive(cruiser,1/30,5);
+    const gotOut=cruiser.driver?.inspection?.label==='Checking a garage';
+    for(let i=0;i<95;i++)pursuit.footPatrol(1/30,5+i/30);
+    const checked=document.querySelector('#pursuitStatus').textContent.includes('Checking a garage');
+    return {recorded,remembered,noSnap,newPlate,site:site?.site.label,gotOut,checked};
+   }finally{Object.assign(city,original);pursuit.reset()}
+  });
+  assert.deepEqual(result,{recorded:'NYC 1234',remembered:'NYC 1234',noSnap:true,newPlate:'NYC 5678',site:'Checking a garage',gotOut:true,checked:true});
+  assert.deepEqual(errors,[]);console.log('Police remember plates, investigate garage entrances and take time to identify a switched car');return;
+ }
+ if(process.env.TACTICS_TEST){
+  const result=await page.evaluate(()=>{
+   const {p,life,city,pursuit}=test;
+   const original={obstacle:city.obstacle,ground:city.ground,highway:city.highway};
+   const origin={x:p.x,z:p.z};
+   city.obstacle=()=>0;city.ground=()=>0;
+   try{
+    pursuit.enable(true);
+    pursuit.addAircraft();
+    const air=pursuit.aircraft[0];
+    Object.assign(p,{y:0,mode:1,grounded:true,wanted:4,vx:0,vz:0});
+    life.patrols.length=0;
+    const place=()=>{
+     air.model.visible=true;
+     air.model.position.set(origin.x,90,origin.z+90);
+     air.model.rotation.y=Math.PI;
+    };
+    const check=()=>pursuit.airWatching;
+    place();pursuit.update(.1,1);
+    const tracked=check()&&pursuit.lastSeen.x===origin.x&&p.chaseNote.includes('Air unit tracking');
+    p.x+=24;
+    city.highway=(x,z,height)=>height===Infinity&&Math.abs(x-p.x)<2?{h:8,gap:false}:null;
+    place();pursuit.update(.1,1.1);
+    const underDeck=!check()&&pursuit.lastSeen.x===origin.x;
+    city.highway=()=>null;
+    city.obstacle=(x,z)=>z>origin.z+39&&z<origin.z+50?120:0;
+    place();pursuit.update(.1,1.2);
+    const behindBuilding=!check()&&pursuit.lastSeen.x===origin.x;
+    city.obstacle=()=>0;
+    place();pursuit.update(.1,1.3);
+    const regained=check()&&pursuit.lastSeen.x===p.x;
+    const [three,four,five]=Object.values(pursuit.blockTiers);
+    return {tracked,underDeck,behindBuilding,regained,
+     tiers:three.width<four.width&&four.width<five.width&&three.delay>four.delay&&four.delay>five.delay};
+   }finally{
+    Object.assign(city,original);pursuit.reset();
+   }
+  });
+  assert.deepEqual(result,{tracked:true,underDeck:true,behindBuilding:true,regained:true,tiers:true});
+  assert.deepEqual(errors,[]);console.log('Tactical tiers, helicopter reports, roof and building occlusion, and reacquisition passed');return;
+ }
+ if(process.env.CHASE_TEST){
+  const details=await page.evaluate(()=>{
+   const {p,city,life,pursuit}=test;
+   const obstacle=city.obstacle,ground=city.ground;
+   const start={x:p.x,y:p.y,z:p.z,yaw:p.yaw,mode:p.mode};
+   let t=test.t;
+   city.obstacle=()=>0;city.ground=()=>0;
+   try{
+    Object.assign(p,{y:0,yaw:0,mode:1});
+    pursuit.enable(true);
+    const addPatrol=(dx,dz,yaw)=>{
+     const origin={kind:3,speed:10,hp:74,maxHP:100};
+     const target={x:p.x+dx,y:.88,z:p.z+dz,yaw,car:origin};
+     life.patrols.push(target);
+     life.nearby.push({...target,y:0});
+     return target;
+    };
+    life.patrols.length=life.nearby.length=0;
+    const watcher=addPatrol(0,31,0),away=addPatrol(0,42,Math.PI),obscured=addPatrol(22,33,Math.atan2(-22,33));
+    pursuit.scan(false,.3);
+    if(watcher.car.onPursuit)throw Error('A patrol chased a player with no wanted level');
+    pursuit.dispatch({points:60,spot:{x:p.x,y:p.y,z:p.z,yaw:0,mode:1,vx:0,vz:0}});
+    const delayed=pursuit.units[1].respondAt>t&&!pursuit.units[1].model.visible;
+    const playerX=p.x;
+    city.obstacle=x=>x>playerX+8?4:0;
+    for(let i=0;i<6;i++)pursuit.scan(false,.25);
+    const joined=pursuit.units.find(unit=>unit.localPatrol===watcher.car);
+    if(!joined)throw Error('A patrol with sight did not join');
+    const handoff=joined.x===watcher.x&&joined.z===watcher.z&&joined.speed===10&&joined.hp===74&&
+     !life.nearby.some(contact=>contact.car===watcher.car);
+    const ignored=!away.car.onPursuit&&!obscured.car.onPursuit;
+    for(let i=0;i<26;i++)pursuit.scan(false,.05);
+    const unique=pursuit.units.filter(unit=>unit.localPatrol===watcher.car).length;
+    for(let i=0;i<100;i++){life.nearby.length=0;pursuit.update(.04,t+=.04)}
+    const moving=Math.hypot(joined.x-watcher.x,joined.z-watcher.z)>2;
+    const backup=pursuit.units[1].model.visible;
+    const known={x:pursuit.lastSeen.x,z:pursuit.lastSeen.z};
+    city.obstacle=()=>100;
+    p.x+=70;
+    for(let i=0;i<280;i++){life.nearby.length=0;pursuit.update(.04,t+=.04)}
+    const searched=pursuit.searching&&pursuit.lastSeen.x===known.x&&pursuit.lastSeen.z===known.z;
+    pursuit.reset();
+    const released=!watcher.car.onPursuit&&!joined.model.visible&&!joined.localPatrol;
+    return {delayed,handoff,ignored,unique,moving,backup,searched,released};
+   }finally{Object.assign(city,{obstacle,ground});Object.assign(p,start)}
+  });
+  assert.deepEqual(details,{delayed:true,handoff:true,ignored:true,unique:1,moving:true,backup:true,searched:true,released:true});
+  assert.deepEqual(errors,[]);console.log('Sight-based patrol recruitment, delayed backup, pursuit movement, last known position and reset passed');return;
+ }
  if(process.env.SEARCH_TEST){await require('./search.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.THREAT_TEST){await require("./threat.cjs")(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.PARK_TEST){await require("./parking.cjs")(page,assert);assert.deepEqual(errors,[]);return}

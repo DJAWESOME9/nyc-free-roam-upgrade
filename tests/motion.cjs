@@ -52,8 +52,9 @@ module.exports=async(page,assert,tick)=>{
    render(1/30);
   }
   try{
+   const initialHealth=p.health;
    impact(5);
-   const light=p.knockdown;
+   const light={knockdown:p.knockdown,damage:initialHealth-p.health};
    for(let i=0;i<30;i++)step();
    const before=p.health;
    p.close=true;
@@ -70,7 +71,7 @@ module.exports=async(page,assert,tick)=>{
    keys.delete('KeyW');renderer.render=original;
   }
  });
- assert.equal(hit.light,0);
+ assert.deepEqual(hit.light,{knockdown:0,damage:0});
  assert(hit.down.health<hit.down.before&&hit.down.health>0);
  assert(hit.down.angle>1.4&&hit.down.visible);
  assert(hit.drift<.25);

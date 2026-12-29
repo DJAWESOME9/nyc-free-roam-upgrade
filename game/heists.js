@@ -375,7 +375,7 @@ function heistSystem(api){
    save();earn(value,'Armored truck');goal.hidden=true;
    result(true,'TRUCK ROBBED','Sentinel will not forget you',[['Bags',bags+' of 3'],['Guards down',String(guards)],['Trucks robbed',String(d.trucks)]],'Your take '+money(value));
   }});
- const fares=faresSystem({p,city:api.city,scene:api.scene,doors,road:api.road,say:api.say,money,mark:a=>api.mark(a),clearGPS:()=>api.clearGPS(),radio:(who,line)=>radio(who,line),
+ const fares=faresSystem({p,models:api.models,city:api.city,scene:api.scene,doors,road:api.road,say:api.say,money,mark:a=>api.mark(a),clearGPS:()=>api.clearGPS(),radio:fareRadio,
   paid(total,label){const d=api.data;d.fares=(d.fares||0)+1;if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+total;save();earn(total,label)}});
  let tale=null;
  const story=storySystem({data:()=>api.data,save,money,radio:(who,line)=>radio(who,line),result:(...a)=>result(...a),
@@ -505,9 +505,13 @@ function heistSystem(api){
  }
  let run=null,bag=null,radioTimer=0,cardTimer=0,replyTimer=0;
  // The box stays up as long as the recorded line runs. A reply, if any, follows it.
- function radio(who,line,reply){
+ function fareRadio(who,line,id){radio(who,line,null,id)}
+ function pickpocketRadio(who,line,id){radio(who,line,null,null,id)}
+ function radio(who,line,reply,fareClip,pocketClip){
   radioBox.firstChild.textContent=who;radioBox.lastChild.textContent=line;radioBox.hidden=false;
-  const seconds=api.voice?.(who,line)||0;
+  if(fareClip)api.fareVoice?.(fareClip);
+  if(pocketClip)api.pickpocketVoice(pocketClip);
+  const seconds=pocketClip==='intro'?9.75:pocketClip?5.5:fareClip?4.3:api.voice?.(who,line)||0;
   clearTimeout(replyTimer);if(reply)replyTimer=setTimeout(()=>radio('YOU',reply),Math.max(3800,seconds*1000+300));
   clearTimeout(radioTimer);radioTimer=setTimeout(()=>radioBox.hidden=true,Math.max(3800,seconds*1000+600));
  }
@@ -522,25 +526,35 @@ function heistSystem(api){
   api.react?.(passed?'passed':'failed');
   clearTimeout(cardTimer);cardTimer=setTimeout(()=>card.hidden=true,passed?12000:5000);
  }
+ function specialHeists(d){
+  const s=score();
+  note('THE BIG SCORE · Three steps, one very fat vault'+(d.scores?' · Pulled off '+d.scores:''));
+  if(s)row('Call it off','Step '+s.step+' of 3 in progress','Cancel',()=>{delete api.data.score;save();goal.hidden=true;close()});
+  else row('Call Vince','Case a bank, get the gear, take four times the vault money','Start',()=>{close();startScore()});
+  if(truck.active)row('Let the truck go','Call off the armored truck job','Cancel',()=>{truck.cancel();goal.hidden=true;close()});
+  else row('Armored truck','Run down a cash truck and crack it open · Up to '+money(20000),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.cancel();truck.start()});
+ }
+ function missionDirectory(){
+  const d=api.data;
+  if(run)return note('Finish your current heist first.');
+  if(api.job)return note('End your work shift first.');
+  story.directory(row,note,close);
+  const trained=d.lightFingers===2;
+  row('Light Fingers · Vince',trained?'Pickpocketing unlocked':'Meet Vince in person and practice on him',
+   trained?'Done':d.lightFingers==null?'Start':'Set GPS',()=>{close();if(!trained)api.trainPickpocket()});
+  if(turf.active)row('Back off the corner','Leave the Harbor Kings for later','Cancel',()=>{turf.cancel();goal.hidden=true;close()});
+  else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.start()});
+  if(fares.active)row('Go off duty','Stop taking fares','Stop',()=>{fares.cancel();goal.hidden=true;close()});
+  else row('Fares','Pick people up and race them across town · Tips and streak bonuses'+(d.fares?' · '+d.fares+' driven':''),'Start',()=>{close();endRace();boost=null;turf.cancel();truck.cancel();fares.start()});
+  if(boost)row('Cancel the car order','Vince is waiting on '+(boost.suv?'an SUV':'a sedan'),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
+  else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();endRace();startBoost()});
+  if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
+  else row('Street race','Dez sets a lap of the blocks · Gold pays '+money(5000)+(d.raceBest?' · Best '+d.raceBest.toFixed(1)+'s':''),'Start',()=>{close();startRace()});
+  specialHeists(d);
+ }
  function directory(){
   const d=api.data;
-  if(!run&&!api.job){
-   story.directory(row,note,close);
-   const s=score();
-   note('THE BIG SCORE · Three steps, one very fat vault'+(d.scores?' · Pulled off '+d.scores:''));
-   if(s)row('Call it off','Step '+s.step+' of 3 in progress','Cancel',()=>{delete api.data.score;save();goal.hidden=true;close()});
-   else row('Call Vince','Case a bank, get the gear, take four times the vault money','Start',()=>{close();startScore()});
-   if(truck.active)row('Let the truck go','Call off the armored truck job','Cancel',()=>{truck.cancel();goal.hidden=true;close()});
-   else row('Armored truck','Run down a cash truck and crack it open · Up to '+money(20000),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.cancel();truck.start()});
-   if(turf.active)row('Back off the corner','Leave the Harbor Kings for later','Cancel',()=>{turf.cancel();goal.hidden=true;close()});
-   else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.start()});
-   if(fares.active)row('Go off duty','Stop taking fares','Stop',()=>{fares.cancel();goal.hidden=true;close()});
-   else row('Fares','Pick people up and race them across town · Tips and streak bonuses'+(d.fares?' · '+d.fares+' driven':''),'Start',()=>{close();endRace();boost=null;turf.cancel();truck.cancel();fares.start()});
-   if(boost)row('Cancel the car order','Vince is waiting on '+(boost.suv?'an SUV':'a sedan'),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
-   else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();endRace();startBoost()});
-   if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
-   else row('Street race','Dez sets a lap of the blocks · Gold pays '+money(5000)+(d.raceBest?' · Best '+d.raceBest.toFixed(1)+'s':''),'Start',()=>{close();startRace()});
-  }
+  if(!run&&!api.job)specialHeists(d);
   note('Successful escapes '+(d.heists||0)+' · Best haul '+money(d.bestHaul||0)+' · Total '+money(d.lootTotal||0));
   if(run)return note('Get away with the bag to secure '+money(run.value)+'.');
   if(api.job)return note('End your work shift first.');
@@ -1139,5 +1153,5 @@ function heistSystem(api){
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {snapshot,restore,sideSnapshot,restoreSide,truck,turf,tick:scoreTick,directory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {fareRadio,pickpocketRadio,snapshot,restore,sideSnapshot,restoreSide,truck,turf,tick:scoreTick,directory,missionDirectory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
 }
