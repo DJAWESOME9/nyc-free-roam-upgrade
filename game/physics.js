@@ -181,7 +181,9 @@ function createPhysics(city,p,life,callbacks={}) {
       return;
     }
     p.yaw+=turn*2.18*dt;
-    const s=sin(p.yaw),c=cos(p.yaw),speed=dir*(boost?8.25+(p.fit||0)*.4:2.75);
+    // Wading is slow going.
+    const wade=city.real&&typeof pondAt==='function'&&pondAt(p.x,p.z)?.55:1;
+    const s=sin(p.yaw),c=cos(p.yaw),speed=dir*(boost?8.25+(p.fit||0)*.4:2.75)*wade;
     const k=down?6:p.grounded?(dir||strafe?12:17):1.05;
     p.vx=damp(p.vx,s*speed+c*lateralSpeed,k,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,k,dt);
     let x=p.x+dt*p.vx,z=p.z+dt*p.vz;
@@ -445,6 +447,9 @@ function createPhysics(city,p,life,callbacks={}) {
       if(ratio<1)forward=limit(forward+pedal*power*(1-.82*ratio**2)*dt,-top,top);
       else forward=slow(forward,min(abs(forward)-top,dt*6.8));
     }else forward=slow(forward,(1.85+speed*.13+speed*speed*.0015)*dt);
+    // Water drags the car down to a crawl.
+    const deep=city.real&&typeof pondAt==='function'?pondAt(p.x,p.z):0;
+    if(deep&&abs(forward)>4.5)forward=slow(forward,min(abs(forward)-4.5,dt*42*deep));
     // A finite lateral tyre force makes inertia visible through turns. Locking
     // the rear tyres lowers available grip and releases it smoothly on exit.
     forward=slow(forward,(flats*(.25+speed*.032)+(frontAxle+rearAxle)*(.55+speed*.045))*dt);

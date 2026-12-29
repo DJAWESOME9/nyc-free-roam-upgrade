@@ -1,6 +1,54 @@
 'use strict';
 // Plants the real-street parks: groves and meadows, ponds, rocks, flower beds, benches, lamps and ball fields.
 // Everything is laid out from fixed seeds and handed to the map's own chunks, so it culls with the streets.
+// Ponds laid out below. Depth runs from 0 at the bank to 1 a few metres out.
+const parkPonds=[];
+function pondAt(x,z){
+ for(const {shore,cx,cz,reach} of parkPonds){
+  if(Math.abs(x-cx)>reach||Math.abs(z-cz)>reach)continue;
+  let inside=false,edge=Infinity;
+  for(let i=0,j=shore.length-1;i<shore.length;j=i++){
+   const [X,Z]=shore[i],[U,V]=shore[j],dx=U-X,dz=V-Z;
+   if((Z>z)!==(V>z)&&x<X+dx*(z-Z)/dz)inside=!inside;
+   const k=Math.max(0,Math.min(1,((x-X)*dx+(z-Z)*dz)/(dx*dx+dz*dz||1)));
+   edge=Math.min(edge,Math.hypot(x-X-dx*k,z-Z-dz*k));
+  }
+  if(inside)return Math.min(1,.25+edge/3);
+ }
+ return 0;
+}
+// Droplets and spreading rings around whoever is moving through a pond.
+function pondSpray(scene){
+ const drop=new T.InstancedMesh(new T.BoxGeometry(.09,.13,.09),new T.MeshBasicMaterial({color:0xdcf2fb}),90);
+ const ring=new T.InstancedMesh(new T.RingGeometry(.86,1,28).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xd8eef6,transparent:true,opacity:.45,depthWrite:false}),10);
+ const drops=Array.from({length:90},()=>({life:0})),rings=Array.from({length:10},()=>({age:9})),o=new T.Object3D();
+ for(const m of [drop,ring]){m.frustumCulled=false;m.visible=false;scene.add(m)}
+ let next=0,nextRing=0,since=0,was=false;
+ return function(dt,x,z,speed,wet,size){
+  const moving=Math.abs(speed);
+  if(wet){
+   since+=dt;
+   if(since>(moving>.5?.22:1.1)){since=0;Object.assign(rings[nextRing++%10],{x,z,age:0,size})}
+   const count=!was?36:Math.min(6,Math.floor(moving*size*.5*dt*30));
+   for(let i=0;i<count;i++){
+    const a=Math.random()*Math.PI*2,r=size*(.4+Math.random()*.6);
+    Object.assign(drops[next++%90],{x:x+Math.cos(a)*r,y:.05,z:z+Math.sin(a)*r,vx:Math.cos(a)*(1+moving*.12),vz:Math.sin(a)*(1+moving*.12),vy:1.5+Math.random()*(!was?3.5:1.2+moving*.2),life:1});
+   }
+  }
+  was=!!wet;
+  let live=false;
+  drops.forEach((d,i)=>{
+   if(d.life>0){d.vy-=9.8*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;d.life=d.y<0?0:d.life-dt*.8;live=true}
+   o.position.set(d.x||0,d.y||0,d.z||0);o.scale.setScalar(d.life>0?size*.5+.6:0);o.updateMatrix();drop.setMatrixAt(i,o.matrix);
+  });
+  drop.visible=live;drop.instanceMatrix.needsUpdate=true;live=false;
+  rings.forEach((w,i)=>{
+   if(w.age<1.6){w.age+=dt;live=true}
+   o.position.set(w.x||0,.03,w.z||0);o.scale.setScalar(w.age<1.6?w.size*(.5+w.age*1.4):0);o.updateMatrix();ring.setMatrixAt(i,o.matrix);
+  });
+  ring.visible=live;ring.instanceMatrix.needsUpdate=true;
+ };
+}
 function dressParks({parks,buildings,streets,closest,trees,add}){
  const rng=seeded(5151),rr=(a,b)=>a+rng()*(b-a),pick=list=>list[Math.floor(rng()*list.length)];
  // Smooth noise decides where the woods are and where the lawns stay open.
@@ -74,12 +122,17 @@ function dressParks({parks,buildings,streets,closest,trees,add}){
  }
  function pond(x,z,r){
   const shore=blob(x,z,r,18,.22),mid=[x,z];taken.push([x,z,r*1.3]);
+  parkPonds.push({shore,cx:x,cz:z,reach:r*1.3});
   const ring=(f)=>shore.map(([a,b])=>[mid[0]+(a-mid[0])*f,mid[1]+(b-mid[1])*f]);
   add(x,z,M=>{
-   fan(M,ring(1.14),-.03,0xb9ab8c,-1);fan(M,ring(1),-.024,0x3f7f92,-1);fan(M,ring(.62),-.02,0x356e87,-1);
+   fan(M,ring(1.14),.005,0xb9ab8c,-1);fan(M,ring(1),.01,0x3f7f92,-9);fan(M,ring(.62),.014,0x2f6580,-9);
    for(let i=0;i<shore.length;i++){const [a,b]=ring(1.09)[i];if(i%2)dome(M,a,b,rr(.7,1.5),rr(.5,1),0x8d8a82,5)}
    for(let i=0;i<r/3;i++){const a=rng()*TAU,d=rng()*r*.75,X=x+Math.cos(a)*d,Z=z+Math.sin(a)*d;
     fan(M,blob(X,Z,rr(.5,1),7,.15),-.014,0x5f8f3f,-1);if(i%3===0)M.box(X,-.014,Z,.28,.2,.28,0xf3d7e6)}
+   // Reeds along the bank and a few ducks out on the water.
+   for(const [a,b] of ring(.96))if(rng()<.55)for(let i=0;i<7;i++){const X=a+rr(-.8,.8),Z=b+rr(-.8,.8),h=rr(.55,1.25);M.box(X,-.05,Z,.06,h,.06,0x5f7d38);if(i%3===0)M.box(X,h-.1,Z,.13,.26,.13,0x70492e)}
+   for(let i=0;i<5;i++){const a=rng()*TAU,d=rr(.25,.7)*r,X=x+Math.cos(a)*d,Z=z+Math.sin(a)*d,body=i%2?0x8a6a48:0xece9e0;
+    dome(M,X,Z,.34,.34,body);M.box(X+.24,.2,Z,.17,.2,.17,i%2?0x2f6b43:body);M.box(X+.38,.27,Z,.12,.05,.09,0xe8a033)}
   });
  }
  function diamond(x,z){

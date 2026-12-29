@@ -280,6 +280,7 @@ function realCity(scene,renderer,atmos){
  }
  function groundSurface(x,y,z){
   if(y>2)return 'pavement';
+  if(pondAt(x,z))return 'puddle';
   const near=closest(x,z);
   if(near&&near.d<=near.r.width*.5+(near.r.path?0:2.5))return near.r.path?'gravel':'pavement';
   for(const {ring,minX,maxX,minZ,maxZ} of parkShapes){

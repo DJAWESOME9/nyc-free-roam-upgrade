@@ -235,7 +235,7 @@ function cityMaterial(atmos){
   // Ground layers sit centimetres apart, which the depth buffer cannot
   // separate from the air. Keep them in order by surface kind.
   if(N.y>.9&&S<0.){
-   float rank=S==-5.?1.:S==-61.?2.:S==-1.?3.:0.;
+   float rank=S==-5.?1.:S==-61.?2.:S==-1.||S==-9.?3.:0.;
    gl_Position.z-=rank*6e-7*gl_Position.w;
   }
  }`,
@@ -393,6 +393,14 @@ function cityMaterial(atmos){
     float clumps=texture2D(noiseTex,W.xz*.00031).r;
     float green=texture2D(noiseTex,W.xz*.003).g;
     base*=vec3(.73,.83,.79)*(.64+.31*clumps+.21*grain+.22*green);
+   } else if(k==-9.){
+    // Pond water: drifting ripples, sky on the far side and a few glints.
+    float a=texture2D(noiseTex,W.xz*.021+vec2(clockT*.006,clockT*.004)).r;
+    float b=texture2D(noiseTex,W.zx*.057-vec2(clockT*.011,clockT*.007)).r;
+    base*=.74+.3*a+.24*b;
+    float sheen=pow(1.-clamp(V.y,0.,1.),3.);
+    base=mix(base,vec3(.42,.62,.8),sheen*(.42+.26*b)*(1.-.75*nightT));
+    base+=vec3(.24,.28,.3)*smoothstep(.72,.86,a*b*2.)*(1.-smoothstep(30.,140.,dist))*(1.-nightT);
    } else if(k==-51.){
     base*=.79+.23*texture2D(noiseTex,W.xz*.057).r+.11*texture2D(noiseTex,W.xz*.003).r;
     base*=1.-.27*smoothstep(.22,2.95,-W.y);

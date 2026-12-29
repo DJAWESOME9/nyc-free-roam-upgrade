@@ -83,3 +83,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Manhattan parks (game/parks.js, called from manhattan.js): groves, meadows, ponds, ball fields, rocks, benches, lamps, flower beds. Deco entries go in the map chunks and the chunk loop must continue after them. Trees with a 4th value 1 get no leaf billboards (DJ: park graphics, Dec 29).
 
 - Dec 29, 2 PM: fixed menu crash from the 1:39 PM update. sound.js volume() still referenced the removed `fareSource`, so every menu opened blank (ReferenceError). Now stops `activitySource`. When renaming a variable, grep for the old name and open Pause with sound both off and on.
+- Ponds are water now (pondAt/pondSpray in game/parks.js): wading and cars slow and sit low, splashes and rings, water surface code -9. Water must sit ABOVE y=0 or grass hides it up close (DJ: fix the ponds, Dec 29).
