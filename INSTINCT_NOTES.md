@@ -74,3 +74,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Sidewalk walkers detour round the player's standing car (goRound in ground.js).
 - Police blasts set a car alight at damage .65; it explodes 4.5s later (80 health if inside). #hurtFlash vignette fires on any health drop.
 - Sedans, taxis and SUVs within 85m (16 per type) draw the player car models (createCar 5/2) flattened per material; farther cars stay simple.
+- civilian/officer/driver wavs hold three takes per cue (slots 3s, 3s, 3.75s; new takes by Piper libritts_r, start at slot edge).
