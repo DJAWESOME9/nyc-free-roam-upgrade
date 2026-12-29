@@ -42,6 +42,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Motorcycle: `Viper 900` is appended to `garageCars` with `bike:true`. `createBike` in `game/ground.js` builds it with the car model's userData interface plus a seated rider (`setRider`). Narrower traffic collision in `game/physics.js`; hard hits throw the rider (`throwRider` in `game/game.js`); Shift while accelerating wheelies.
 
+- Auto shops (`game/autoshop.js`): engines, rim sets, paint and finishes, bought per car in `data.tune`, opened with K while stopped at a service bay. Charged in both modes; Free Mode cash is $10,000 + `lootTotal` - `spent`. The phone Garage now has Cars and Auto shops tabs; upgrades and paint moved into the shop. Vehicle builders expose `wheelMounts` and `userData.finish`.
+
 ## Working on next
 
 More GTA-style content.
