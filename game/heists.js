@@ -356,6 +356,8 @@ function heistSystem(api){
    save();earn(value,'Armored truck');goal.hidden=true;
    result(true,'TRUCK ROBBED','Sentinel will not forget you',[['Bags',bags+' of 3'],['Guards down',String(guards)],['Trucks robbed',String(d.trucks)]],'Your take '+money(value));
   }});
+ const fares=faresSystem({p,city:api.city,scene:api.scene,doors,road:api.road,say:api.say,money,mark:a=>api.mark(a),clearGPS:()=>api.clearGPS(),radio:(who,line)=>radio(who,line),
+  paid(total,label){const d=api.data;d.fares=(d.fares||0)+1;if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+total;save();earn(total,label)}});
  let tale=null;
  const story=storySystem({data:()=>api.data,save,money,radio:(who,line)=>radio(who,line),result:(...a)=>result(...a),
   pay(amount){if(!p.lifeMode)api.data.lootTotal=(api.data.lootTotal||0)+amount;earn(amount,'Story bonus')},
@@ -368,7 +370,7 @@ function heistSystem(api){
    score(){if(api.job)return busy();if(score())return api.mark(steps[score().step](score()).a);startScore()}
   }});
  function busy(){api.say('End your work shift first');return false}
- goal.lastChild.onclick=()=>{const s=score();if(tale)story.begin();else if(turf.active)api.mark(turf.spot);else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
+ goal.lastChild.onclick=()=>{const s=score();if(tale)story.begin();else if(turf.active)api.mark(turf.spot);else if(fares.active){if(fares.spot)api.mark(fares.spot)}else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
  // Street races: beams mark the checkpoints and the clock starts when you first roll.
  let beams=null;
  function showBeams(){
@@ -459,7 +461,10 @@ function heistSystem(api){
   const war=dt?turf.tick(dt):null;
   if(war){put(goal.firstChild,war[0]);put(goal.children[1],war[1])}
   if(dt)story.tick(dt);
-  const other=race||boost||turf.active||truck.active;
+  if(fares.active&&(run||race||boost||truck.active||turf.active||api.job))fares.cancel(true);
+  const ride=dt?fares.tick(dt):null;
+  if(ride){put(goal.firstChild,ride[0]);put(goal.children[1],ride[1])}
+  const other=race||boost||turf.active||truck.active||fares.active;
   let seen=false;try{seen=localStorage.getItem('nyc.tutorial.2')==='done'}catch{}
   tale=other||valid||run?null:story.hud(seen);
   goal.hidden=!(valid||other||tale)||!!run||!p.health;
@@ -505,6 +510,8 @@ function heistSystem(api){
    else row('Armored truck','Run down a cash truck and crack it open · Up to '+money(20000),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.cancel();truck.start()});
    if(turf.active)row('Back off the corner','Leave the Harbor Kings for later','Cancel',()=>{turf.cancel();goal.hidden=true;close()});
    else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.start()});
+   if(fares.active)row('Go off duty','Stop taking fares','Stop',()=>{fares.cancel();goal.hidden=true;close()});
+   else row('Fares','Pick people up and race them across town · Tips and streak bonuses'+(d.fares?' · '+d.fares+' driven':''),'Start',()=>{close();endRace();boost=null;turf.cancel();truck.cancel();fares.start()});
    if(boost)row('Cancel the car order','Vince is waiting on '+(boost.suv?'an SUV':'a sedan'),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
    else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();endRace();startBoost()});
    if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
