@@ -4,7 +4,7 @@ const aircraftCatalog=[
 ];
 const modeKey='nyc.playMode';
 const towBoostMetersPerCharge=100;
-const towBoostCharge=3;
+const towBoostCharge=2;
 function savedLifeMode(){
  try{return localStorage.getItem(modeKey)==='life'}catch{return false}
 }

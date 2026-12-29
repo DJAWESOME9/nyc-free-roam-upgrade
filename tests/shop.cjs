@@ -124,7 +124,7 @@ module.exports=async(page,assert)=>{
  assert.deepEqual(stages.stages,process.env.REGIONAL?['Transport','Unloading']:process.env.RESUME?['Unloading']:['Dispatch','Backing up','Hooking up','Transport','Unloading']);
  assert(stages.sawRaisedCar&&stages.sawCarLowered);
  assert(stages.removed&&stages.maxMove<=4.01&&stages.maxLift>.08&&stages.paid===1);
- const towed=await read();console.log('Towed',towed);assert(towed.disabled&&towed.shop===towed.interior+' · Repairs'&&towed.cash===fixed.cash-fare-3*Math.floor(stages.boostDistance/100));
+ const towed=await read();console.log('Towed',towed);assert(towed.disabled&&towed.shop===towed.interior+' · Repairs'&&towed.cash===fixed.cash-fare-2*Math.floor(stages.boostDistance/100));
  assert.equal(await page.evaluate(()=>test.world.room.here().name),'Service bay');
  if(process.env.RESUME){
   await page.reload();await page.waitForFunction(()=>window.test);
