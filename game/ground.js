@@ -1789,8 +1789,10 @@
         if(heard<.16)continue;
         const active=ped.panic;
         if(active&&active.until>time&&active.threat){
-          active.until=Math.min(time+8,Math.max(time+3.5,active.until));
-          continue;
+          active.until=Math.max(time+3.5,active.until);
+          const moved=Math.hypot(source.x-active.fromX,source.z-active.fromZ)>6;
+          const closer=Math.hypot(source.x-a.x,source.z-a.z)<Math.hypot(active.fromX-a.x,active.fromZ-a.z);
+          if(!moved||!closer&&(!active.sheltered||incidentBlocked(source,a,1.15,.82)))continue;
         }
         const near=heard>.46||Math.hypot(source.x-a.x,source.z-a.z)<11;
         ped.panic={x:a.x,z:a.z,fromX:source.x,fromZ:source.z,threat:{x:source.x,y:source.y,z:source.z},

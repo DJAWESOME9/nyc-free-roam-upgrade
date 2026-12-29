@@ -435,8 +435,9 @@ function heistSystem(api){
   if(++r.next<r.points.length){api.mark(r.points[r.next]);showBeams();return}
   const time=r.limit-r.left,gold=r.left>r.limit*.25,pay=gold?5000:3000,d=api.data,best=d.raceBest;
   if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+pay;
+  endRace();
   d.raceBest=Math.min(best||Infinity,time);d.races=(d.races||0)+1;save();
-  endRace();earn(pay,'Street race');
+  earn(pay,'Street race');
   result(true,gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],['Target',r.limit+'s']],'Your take '+money(pay));
  }
  function startBoost(){
@@ -872,7 +873,7 @@ function heistSystem(api){
   }
  }
  function sideSnapshot(){
-  if(truck.active)return {truck:truck.snapshot(),pending:pursuit.dispatchPending};
+  if(truck.active)return {truck:truck.snapshot()};
   if(turf.active)return {turf:turf.snapshot()};
   if(race)return {race};
   if(boost)return {boost:{...boost,to:key(boost.to)}};
@@ -882,7 +883,6 @@ function heistSystem(api){
   if(!saved)return;
   if(saved.truck){
    truck.restore(saved.truck);
-   if(saved.pending&&!p.wanted)pursuit.alarm(3,null,true);
   }else if(saved.turf)turf.restore(saved.turf);
   else if(saved.race?.points[saved.race.next]){
    race=saved.race;api.mark(race.points[race.next]);showBeams();
@@ -898,7 +898,7 @@ function heistSystem(api){
    typeof v==='boolean'||typeof v==='string'||Number.isFinite(v)));
   return {site:key(h.site),state,crew:h.hired.map(c=>c.id),gear:h.gear,
    car:h.car?{x:h.car.x,y:h.car.y,z:h.car.z,yaw:h.car.yaw}:null,
-   pending:pursuit.dispatchPending,draw:h.weapon?.draw,
+   draw:h.weapon?.draw,
    points:store?.points.map(a=>({value:a.value,got:a.got,taken:!!a.taken,open:!!a.open,appraise:a.appraise,broken:a.broken})),
    selected:store?.points.indexOf(h.selected),
    task:h.task?{...h.task,a:store.points.indexOf(h.task.a)}:null,
@@ -918,7 +918,6 @@ function heistSystem(api){
   const h=run={...state,site,spec:kindOf(site),store,weapon,hired,has,gear:saved.gear||[],
    car:saved.car,coop:false,online:false};
   if(h.forced&&!p.police)pursuit.enable(true);
-  if(saved.pending&&!p.wanted)pursuit.alarm(stars(h),null,true);
   if(!indoors){
    if(h.car&&!h.drove&&p.parkedVehicle)api.findGetaway(p.parkedVehicle);
    makeBag();street(0);return;

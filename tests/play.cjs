@@ -313,6 +313,8 @@ server.listen(0,'127.0.0.1',async()=>{
     for(let i=0;i<130;i++)life.stepReaction(pedestrian.ped,time+i/30,1/30);
     const shelter=pedestrian.ped.panic;
     const pedestrianResult={covered:shelter?.sheltered,running:shelter?.run,upstairs:!!upstairs.ped.panic};
+    const wall=life.incidentSignal(origin,{x:base.x+1,y:0,z:base.z+9},52);
+    const open=life.incidentSignal(origin,{x:base.x+1,y:0,z:base.z-9},52);
     const driverResult={offset:driver.alert.offset,speed:driver.alert.speed};
     const stopped={speed:13};
     life.nearby.splice(0,life.nearby.length,{x:base.x+18,y:0,z:base.z,yaw:Math.PI/2,car:stopped});
@@ -331,12 +333,13 @@ server.listen(0,'127.0.0.1',async()=>{
     life.patrols[0].yaw=-Math.PI/2;
     pursuit.streetIncident({x:p.x,y:p.y,z:p.z},'gunfire',1);
     pursuit.update(1,time+7);
-    return {pedestrianResult,driverResult,pulledOver:stopped.alert.speed===0,heard,responding,wantedWhileInvestigating,seen:p.wanted};
+    return {pedestrianResult,driverResult,wall,open,pulledOver:stopped.alert.speed===0,heard,responding,wantedWhileInvestigating,seen:p.wanted};
    }finally{
     city.ground=ground;city.obstacle=obstacle;
    }
   });
   assert.deepEqual(outcome.pedestrianResult,{covered:true,running:false,upstairs:false});
+  assert(outcome.wall<outcome.open);
   assert(outcome.driverResult.offset!==0&&outcome.driverResult.speed<12&&outcome.pulledOver);
   assert.deepEqual(outcome.heard,{wanted:0,dispatch:false,note:'Investigating gunfire'});
   assert(outcome.responding&&outcome.wantedWhileInvestigating===0&&outcome.seen===1);

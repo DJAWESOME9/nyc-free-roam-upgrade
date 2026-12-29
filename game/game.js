@@ -148,7 +148,7 @@ function boot(){
   p.crashed=true;
   crash({...p,water:false});
  }
- const pursuit=createPursuit(scene,city,p,life,hurt,shootDown,(strength,origin)=>worldGunshot(origin,strength),worldLine);
+ const pursuit=createPursuit(scene,city,p,life,hurt,shootDown,(strength,origin)=>worldGunshot(origin,strength,strength>=.3?2:undefined,false),worldLine);
  life.onPedestrianHit=fatal=>fatal?p.reportMurder():p.reportCrime(22,false,null,false,0,pursuit.citations.collision);
  life.driverLine=worldLine;
  life.driverNotice=notifyPlayer;
@@ -1056,12 +1056,12 @@ function boot(){
   life.reactIncident(origin,t,kind,strength);
   pursuit.streetIncident(origin,kind,strength,responsible);
  }
- function worldGunshot(origin,strength,weapon){
+ function worldGunshot(origin,strength,weapon,responsible=origin===p){
   const listener=audioListener();
   if(!listener)return;
   const source=origin===p?listener:{x:origin.x,y:origin.y,z:origin.z,room:null};
   sound.gunshot(source,listener,strength,0,weapon);
-  if(origin===p&&weapon)streetIncident(source,'gunfire',weapon===6||weapon===7?.96:.79);
+  if(weapon)streetIncident(source,'gunfire',weapon===6||weapon===7?.96:.79,responsible);
  }
  function worldBulletImpact(point,surface,power){
   const listener=audioListener();
@@ -1198,16 +1198,19 @@ function boot(){
   const indoor=world.indoorPosition();
   const job=world.jobPosition(),heist=world.heistPosition(),side=world.sidePosition();
   if(world.onHeist&&!heist||
-     !indoor&&(document.body.classList.contains('inRoom')&&!job?.cab||p.mode!==2&&!p.grounded))return;
-  const activity=job||heist||side?{health:p.health,wanted:p.wanted||0,score:p.crimeScore||0,police:p.police,
+     !indoor&&document.body.classList.contains('inRoom')&&!job?.cab||
+     !indoor&&!job&&!heist&&!side&&p.mode!==2&&!p.grounded)return;
+  const activity=job||heist||side?{health:p.health,pursuit:pursuit.activityState(),
    parked:parkedCar,style:p.carStyle,stolen:p.stolen}:null;
   const {x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,vx,vy,vz,speed,throttle}=p;
   const plane=p.plane?{code:p.plane.code,jetSize:p.jetSize}:null;
-  const saved=JSON.stringify({x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,plane,indoor,job,heist,side,activity,
-   flight:mode===2?[vx,vy,vz,speed,throttle]:null});
   const key=positionSaveKey();
-  if(positionSaved===key+saved)return;
-  try{localStorage.setItem(key,saved);positionSaved=key+saved}catch{}
+  try{
+   const saved=JSON.stringify({x,y,z,yaw,view,orbit,pitch,mode,zoom,close,roofWalk,plane,indoor,job,heist,side,activity,
+    flight:mode===2?[vx,vy,vz,speed,throttle]:null});
+   if(positionSaved===key+saved)return;
+   localStorage.setItem(key,saved);positionSaved=key+saved;
+  }catch{}
  }
  function restorePosition(){
   let saved;
@@ -1242,7 +1245,7 @@ function boot(){
     models[1].visible=true;
    }
    if(Number.isFinite(activity.health))p.health=clamp(activity.health,1,100);
-   pursuit.restoreActivity(activity);
+   pursuit.restoreActivity(activity.pursuit);
   }
   world.restoreIndoorPosition(indoor);
   world.restoreJob(job);

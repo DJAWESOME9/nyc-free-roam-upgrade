@@ -229,8 +229,10 @@ function armoredSystem(api){
  }
  function snapshot(){
   if(!job)return null;
-  const {bags,guards,...state}=job;
-  return {state,clock,bags:bags.map(b=>!!b.taken),guards:guards.map(g=>({
+  const {bags,guards,path,...state}=job;
+  // Navigation nodes link back to their edges. Driving only needs their positions.
+  const route=path?.map(({x,y,z})=>({x,y,z}));
+  return {state:{...state,path:route},clock,bags:bags.map(b=>!!b.taken),guards:guards.map(g=>({
    hp:g.hp,down:!!g.impact,position:g.model.position.toArray(),yaw:g.model.rotation.y,
    fireAt:g.fireAt,fell:g.fell,shot:g.shot
   }))};

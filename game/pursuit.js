@@ -1030,14 +1030,14 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   reportCrime(10,false,driver,false,delay,citations.theft);
   return {reportedAt:t+delay};
  }
- function dispatch({points,spot,offense}){
+ function dispatch({points,spot,offense},charge=true){
   if(offense&&(!citation||offense.fine>citation.fine))citation=offense;
   const previous=p.wanted;
   quiet=0;
   p.crimeScore=Math.min(999,p.crimeScore+points);
   p.wanted=limits.filter(n=>n<=p.crimeScore).length;
   if(!p.wanted){caution=6;return}
-  if(previous!==p.wanted)p.penalty?.(p.wanted);
+  if(charge&&previous!==p.wanted)p.penalty?.(p.wanted);
   if(!previous){elapsed=0;trail.length=0}
   if(!previous||searching){
    Object.assign(lastSeen,{look:null,mode:null},spot);report=contact=lost=0;searching=true;
@@ -1506,10 +1506,17 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   reportCrime(Math.max(0,limits[stars-1]-(p.crimeScore||0)),true,clerk,confirmed);
 
  }
+ function activityState(){
+  return {police:p.police,score:p.crimeScore,spot:lastSeen,searching,lost,quiet,pending};
+ }
  function restoreActivity(saved){
-  if(saved.police&&!p.police)enable(true);
-  if(!p.police||!saved.wanted||!Number.isFinite(saved.score))return;
-  dispatch({points:saved.score,spot:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:0,vz:0,...description()}});
+  if(saved?.police&&!p.police)enable(true);
+  if(!p.police||!saved)return;
+  if(saved.score>0&&saved.spot){
+   dispatch({points:saved.score,spot:saved.spot},false);
+   searching=!!saved.searching;lost=saved.lost||0;quiet=saved.quiet||0;
+  }
+  pending=saved.pending||null;
  }
  function canTakeTicket(){
   return ticketOffered&&p.wanted===1&&stoppedDriver()&&p.health&&!p.crashed&&!p.ride;
@@ -1530,5 +1537,5 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{}){
   showCitation('Citation paid',offense+' · '+paid);
   return true;
  }
- return {enable,trigger,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,replacePlateReport,driverReport,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,update,reset,missileHit,lockPolice,cones,aimDistance};
+ return {enable,trigger,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,replacePlateReport,driverReport,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,update,reset,missileHit,lockPolice,cones,aimDistance};
 }

@@ -28,6 +28,8 @@ module.exports=async(page,assert)=>{
  await page.evaluate(()=>{
   const {world:w,p,doors,render}=test;
   w.endJob();
+  const key='nyc.position.1.'+(realNY?'manhattan':'regional')+'.free';
+  if(JSON.parse(localStorage.getItem(key)).job)throw Error('Ended shift is still resumable');
   test.mode(0,true);
   const site=doors.find(a=>a.kind==='Bank');
   Object.assign(p,{x:site.x,y:site.y,z:site.z});
@@ -57,5 +59,25 @@ module.exports=async(page,assert)=>{
  await reload();
  assert.deepEqual(await heistState(),getaway);
  assert.equal(await page.evaluate(()=>test.p.police),true);
- console.log('Taxi objective, bank loot and getaway restored after reload');
+ const truckState=()=>page.evaluate(()=>{
+  const {phase,x,z,got,value}=test.world.heists.truck.state;
+  return {phase,x,z,got,value};
+ });
+ await page.evaluate(()=>{
+  const {world:w,p,pursuit,render}=test,truck=w.heists.truck;
+  w.heists.finish(false);pursuit.reset();
+  if(!truck.start())throw Error('No armored truck route');
+  truck.damage(100);
+  const bag=truck.state.bags[0];
+  Object.assign(p,{x:bag.x,y:bag.model.position.y,z:bag.z});
+  render(.03);
+  dispatchEvent(new Event('pagehide'));
+  const key='nyc.position.1.'+(realNY?'manhattan':'regional')+'.free';
+  if(!JSON.parse(localStorage.getItem(key)).side?.truck)throw Error('Armored truck checkpoint was not written');
+ });
+ const truck=await truckState();
+ assert.equal(truck.got,1);
+ await reload();
+ assert.deepEqual(await truckState(),truck);
+ console.log('Taxi objective, bank loot, getaway and armored truck loot restored after reload');
 };

@@ -732,6 +732,7 @@ function freeLife(ctx){
   if(line&&line.stops[cab.index]&&line.stops[cab.end]&&cab.index!==cab.end){
    operate(line,cab.index,cab.end);
    Object.assign(trip.cab,cab.state);trip.view=cab.view;
+   return;
   }
   navigate(0,0);
  }
@@ -908,7 +909,7 @@ function freeLife(ctx){
  const heists=heistSystem({p,doors,clearActivitySave:ctx.clearActivitySave,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},findGetaway:findCar,
-  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,voice:sound.say,react:sound.react,
+  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3,2,false),playerLine:sound.playerLine,voice:sound.say,react:sound.react,
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
   fireIndoor(){
    const i=data.gear;
@@ -1317,6 +1318,7 @@ function freeLife(ctx){
  }
  function operate(l,index,end){
   trip=rail.board(l,index,end);trip.cab={distance:0,speed:0,power:0,doors:0,ready:false,penalty:0};
+  job.control.hidePanel();
   trip.view=2;hideCity(true);bar.classList.add('operator');
   const cab=trip.cab;
   barText(l.name,[['Power',()=>cab.power=1],['Coast',()=>cab.power=0],['Brake',()=>cab.power=-1],['Doors · J',trainDoors],['View',()=>trip.view=(trip.view+1)%3],['Quit',quitTrain]]);
