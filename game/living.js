@@ -875,7 +875,7 @@ function freeLife(ctx){
  const heists=heistSystem({p,doors,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},
-  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,
+  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,voice:sound.say,react:sound.react,
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
   secureGear(gear){
    const items=new Map();
