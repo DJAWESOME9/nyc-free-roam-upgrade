@@ -45,7 +45,34 @@ function createCity(scene,renderer,atmos) {
  const regional=buildRegionalBlocks(),midtown=buildMidtownBlocks();
  let M=new MeshBatch(),skipCollider=false;
  const updates=[],groundPaths=[],context={scene,M,collider,trees,updates,groundPaths};
- function flush(){for(let n=0;n<M.v.length;n+=12)M.v[n+1]+=upland(M.v[n],M.v[n+2]);let m=M.finish(scene,mat);if(m){cast.push(m);chunks.push(m)}}
+ function flush(batch=M){
+  for(let n=0;n<batch.v.length;n+=12)batch.v[n+1]+=upland(batch.v[n],batch.v[n+2]);
+  const mesh=batch.finish(scene,mat);
+  if(mesh){cast.push(mesh);chunks.push(mesh)}
+ }
+ // Keep procedural generation in its original order while grouping nearby
+ // geometry for view culling. Flush older tiles to bound build-time memory.
+ const tiles=new Map();
+ function cityTile(x,z){
+  const key=Math.floor(x/616)+','+Math.floor(z/510);
+  let batch=tiles.get(key);
+  if(batch){
+   tiles.delete(key);
+   if(batch.v.length>420000)flush(batch);
+  }else{
+   if(tiles.size===24){
+    const [oldest,oldBatch]=tiles.entries().next().value;
+    flush(oldBatch);tiles.delete(oldest);
+   }
+   batch=new MeshBatch();
+  }
+  tiles.set(key,batch);
+  return batch;
+ }
+ function flushTiles(){
+  for(const batch of tiles.values())flush(batch);
+  tiles.clear();
+ }
  function cell(i,j,area,park=false){const c={i,j,x:i*DX,z:j*DZ,area,park};cells.set(i+','+j,c);blocks.push(c)}
  function has(i,j){return cells.has(i+','+j)}
  function isPark(i,j){return cells.get(i+','+j)?.park}
@@ -385,11 +412,11 @@ function createCity(scene,renderer,atmos) {
    trees.push([x+u,z+v,rr(6,15)])
   }
  }
- for(let index=0;index<blocks.length;index++){
-  let b=blocks[index],{i,j,x,z,area}=b,isMain=area=='manhattan',near=isMain||i<=13&&i>9||i>=-14&&i< -10;
-  // Stop a batch when it would span distant neighborhoods. This keeps
-  // bounds useful without changing the order of procedural generation.
-  if(index%55===0||index>0&&(Math.abs(blocks[index-1].i-i)>10||Math.abs(blocks[index-1].j-j)>8))flush();
+ flush();
+ const sharedBatch=M;
+ for(const b of blocks){
+  const {i,j,x,z,area}=b,isMain=area==='manhattan',near=isMain||i<=13&&i>9||i>=-14&&i< -10;
+  M=context.M=cityTile(x,z);
   const cx=x+DX/2,cz=z+DZ/2;
   let west=has(i-1,j)?0:19,east=has(i+1,j)?0:19,north=has(i,j-1)?0:19,south=has(i,j+1)?0:19;
   M.box(cx+(east-west)/2,-6,cz+(south-north)/2,DX+east+west,5.94,DZ+north+south,0x797773,-1,0x999999);
@@ -459,7 +486,8 @@ function createCity(scene,renderer,atmos) {
    special(context,b);
   }
  }
- flush();
+ flushTiles();
+ M=context.M=sharedBatch;
  buildFerryTerminals(context);
  buildPark(context);flush();
  pierPark(context);
@@ -559,8 +587,8 @@ function createCity(scene,renderer,atmos) {
   // Group tree geometry geographically, leaving the simulation order intact.
   const ordered=trees.slice().sort((a,b)=>Math.floor(a[0]/820)-Math.floor(b[0]/820)||a[1]-b[1]);
   for(const [x,z,h] of ordered){
-   if(M.v.length>420000)flush();
-   M.box(x,.15,z,.34,h*.64,.34,0x5e5041);
+   const batch=cityTile(x,z);
+   batch.box(x,.15,z,.34,h*.64,.34,0x5e5041);
    let color=channels(leafCols[Math.floor(rng()*leafCols.length)]),a=h*.32,b=h*.4;
    for(let p=0;p<pos.count;p+=3){
     let points=[];
@@ -569,10 +597,10 @@ function createCity(scene,renderer,atmos) {
      points.push([x+a*A,h*.71+b*B,z+a*C]);
     }
     let tint=color.map(c=>c*(.79+rng()*.38));
-    M.triangle(points[0],points[1],points[2],tint);
+    batch.triangle(points[0],points[1],points[2],tint);
    }
   }
-  geo.dispose();flush();
+  geo.dispose();flushTiles();
  }
  buildIslandRamp(M);flush();
  const shore=buildShore(M,blocks,flush,forest);
