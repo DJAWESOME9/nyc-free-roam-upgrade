@@ -63,3 +63,5 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 
 - Map: M opens it (Tab too), game keeps running while open (p.mapOpen), sound ducks to about a quarter (DJ asked for a deeper dip, Dec 28). Sound is the top button only, no key.
 - Surrender button moved below the star meter.
+
+- Phone and its apps no longer pause (building, shop, ticket menus unchanged). Handset look bottom-right; WASD/Shift still move while it is up; P closes it and pauses.

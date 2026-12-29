@@ -774,6 +774,7 @@ function boot(){
    return;
   }
   if(p.mapOpen&&e.target?.matches?.('input,select,textarea,.placeCategory')){if(code==='Escape')ui.show('');return}
+  if(!$('phoneShell').hidden&&e.target?.matches?.('input,select,textarea')){if(code==='Escape')world.key(code);return}
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Tab'].includes(code))e.preventDefault();
   if(!p.paused&&p.mode===1&&code==='KeyE'&&!world.job&&!p.ride&&!world.busy){
    if(!e.repeat&&!pursuit.takeTicket())switchSeat(false);

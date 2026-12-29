@@ -502,6 +502,8 @@ function freeLife(ctx){
   close();ctx.arrive(a);target=null;
  }
  const apps=[['Guide','?'],['Jobs','▣'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
+ let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
   return Math.round(a.price*.012*(1+level*.25));
  }
@@ -517,28 +519,40 @@ function freeLife(ctx){
  }
  function open(name='Phone'){
   if(tow||p.callingTow)return;
-  if(!p.health||p.crashed||trip||jail||p.ride||p.paused&&!menu)return;
+  if(!p.health||p.crashed||trip||jail||p.ride||p.mapOpen||p.paused&&!menu)return;
   if(name==='Garage'&&menu!=='Garage')garageTab='Cars';
   ctx.clear();held=queued=false;if(name==='Auto shop'&&menu!=='Auto shop')Object.assign(p,{orbit:2.25,zoom:.65,pitch:0});
-  menu=name;p.paused=name!=='Repair shop'&&name!=='Auto shop';
-  if(!p.paused)burst=0;
+  // The phone and its apps leave the city running.
+  menu=name;const handset=onPhone(name);p.paused=!handset&&name!=='Repair shop'&&name!=='Auto shop';
+  burst=0;
   sound.volume(p);shell.hidden=false;page.replaceChildren();page.scrollTop=0;
   // The shop sits to one side so the car stays in view while parts go on.
   shell.classList.toggle('side',name==='Auto shop');
+  shell.classList.toggle('handset',handset);shell.classList.toggle('home',name==='Phone');
+  page.setAttribute('aria-modal',String(!handset));
+  phoneTime=null;
+  if(handset){
+   const status=document.createElement('div');status.className='statusBar';
+   status.innerHTML='<b></b><i></i><span><u></u><u></u><u></u><u></u><s></s></span>';page.append(status);
+   phoneTime=status.firstChild;phoneTime.textContent=formatCityTime(clock.minutes);
+  }
   const header=document.createElement('header');page.append(header);
   btn(header,name==='Phone'?'‹':'Home',()=>name==='Phone'?close():open());
   const title=document.createElement('h2');title.textContent=name;header.append(title);btn(header,'×',close);
   const account=document.createElement('div');account.className='account';
   account.innerHTML=data.sandbox&&name==='Auto shop'?'<div><small>Cash to spend</small>'+money(shopCash())+'</div><div><small>Police</small>'+(p.police?'On':'Off')+'</div><div><small>Rep</small>'+data.rep+'</div>':data.sandbox?'<div><small>Free Mode</small>Unlimited</div><div><small>Police</small>'+(p.police?'On':'Off')+'</div><div><small>Rep</small>'+data.rep+'</div>':'<div><small>Cash</small>'+money(data.cash)+'</div><div><small>Bank</small>'+money(data.bank)+'</div><div><small>Rep</small>'+data.rep+'</div>';page.append(account);
   page.append(document.createElement('output'));
+  if(handset){const home=btn(page,'',()=>name==='Phone'?close():open());home.className='homeBar';home.setAttribute('aria-label',name==='Phone'?'Put phone away':'Home screen')}
   if(name==='Phone'){
    row(p.lifeMode?'Life Mode':'Free Mode',p.lifeMode?'Wallet active · Police on':'All purchases are free','Switch',()=>open('Settings'));
    if(data.messages.length){const m=data.messages[0];row(m.who,m.body,'Inbox',()=>open('Messages'))}
    if(inside)row(inside.name,'Rooms, floors and activities','Directory',()=>open('Directory'));
    if(job)row(job.name,job.stop.name,'On shift',()=>open('Jobs'));
    const grid=document.createElement('div');grid.className='apps';page.append(grid);
-   for(const [n,icon] of apps){const a=btn(grid,'',()=>open(n));a.innerHTML='<b>'+icon+'</b>'+n}
+   const tray=document.createElement('div');tray.className='apps tray';
+   for(const [n,icon] of apps){const a=btn(['Contacts','Messages','GPS','Jobs'].includes(n)?tray:grid,'',()=>open(n));a.innerHTML='<b>'+icon+'</b>'+n}
    note(formatCityTime(clock.minutes)+'  •  '+city.district(p.x,p.z)+'  •  Saved locally');
+   page.append(tray);
   }else if(name==='Guide'){
    note('N opens the phone. Choose Jobs to get directions. Walk to the marker and press E to clock in, then collect your work vehicle. End a shift in Jobs. Jobs have gold action buttons. Tap them or press J, K or U when prompted. Use W and S to drive trains and J for the doors. L opens Places. Press E near a door and walk through. Face the lobby exit and press E to open it. Inside, press '+controls.name('KeyL')+' or choose Directory. Drag to look around and press '+controls.name('KeyE')+' for services.');
    note('Hold '+controls.name('KeyQ')+', point and release to switch weapons. Buy guns and ammo here in Gear. Holster and press R for repair shops in Life Mode or instant repairs in Free Mode. T or the bracket keys switch carried guns. Z holsters or draws. '+controls.name('KeyG')+' fires and R reloads. Press C for first-person aiming. Hold Shift to run.');
@@ -647,6 +661,7 @@ function freeLife(ctx){
    if(p.lifeMode)note('Local business · Hudson Rail at '+money(stockPrice())+' per share.');
    if(p.lifeMode)for(const [label,n] of data.history.slice(0,4))note(label+' · '+money(Math.abs(n)));
   }
+ 
  }
  function stockPrice(){return Math.round(90+23*Math.sin(Math.floor(data.age/60)*1.81))}
  shell.onclick=e=>{if(e.target===shell)close()};
@@ -1930,6 +1945,8 @@ function freeLife(ctx){
  }
  function update(dt,t){
   if((menu==='Repair shop'||menu==='Auto shop')&&(!p.health||p.crashed||p.mode!==1))close();
+  if(menu&&onPhone(menu)&&(!p.health||p.crashed||jail||trip||p.ride))close();
+  if(menu&&phoneTime){const now=formatCityTime(clock.minutes);if(phoneTime.textContent!==now)phoneTime.textContent=now}
   roadside.update(dt);rememberCar();heists.street(dt);
   rail?.ambient(t,p);
   const arrival=portals.update(p,dt,ctx.nearby);
@@ -1979,7 +1996,13 @@ function freeLife(ctx){
  }
  function key(k){
   if(tow&&!p.paused&& !['Escape','KeyP','KeyM','Space'].includes(k))return true;
-  if(menu){if(['Escape','KeyN','KeyQ'].includes(k)||menu==='Directory'&&k==='KeyL')close();return true}
+  if(menu){
+   if(['Escape','KeyN','KeyQ'].includes(k)||menu==='Directory'&&k==='KeyL'){close();return true}
+   if(onPhone(menu)){
+    if(k==='KeyP'){close();return false}
+    if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(k))ctx.keys.add(k);
+   }
+   return true}
   if(p.paused)return false;
   if(!p.health||jail||p.crashed)return true;
   if(k==='KeyH'){quickHeal();return true}
