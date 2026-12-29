@@ -178,7 +178,7 @@ test('PvP death transfers carried cash once and blocks further damage until resp
   assert.equal((await post('combat/respawn', {}, victim)).status, 409);
   for (let shot = 0; shot < 4; shot++) {
     if (shot) await new Promise(resolve => setTimeout(resolve, 230));
-    assert.equal((await post('combat/hit', target, attacker)).status, 200);
+    assert.deepEqual(await post('combat/hit', target, attacker), { status: 200, killed: shot === 3 });
   }
   assert.equal((await post('combat/hit', target, attacker)).status, 409);
   assert.equal((await post('combat/respawn', {}, victim)).status, 409);

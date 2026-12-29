@@ -716,7 +716,7 @@ function heistSystem(api){
  }
  function depart(){
   const h=run;
-  if(!h||h.phase==='escape')return;
+  if(!h||h.phase==='escape'||h.response?.grabbed)return;
   if(h.phase==='approach'){
    if(typeof multiplayer!=='undefined')multiplayer.phase('end');
    h.store.focus(null);aim.hidden=true;run=null;panel.hidden=true;api.restoreBar();return;
@@ -843,7 +843,8 @@ function heistSystem(api){
   h.time-=dt;
   if(before>8&&h.time<=8)callout(h,'driver','Sirens two blocks out. Wrap it up!','Sirens. Wrap it up.');
   if(h.time<=0){
-   h.response=h.store.response.update(Math.min(dt,-h.time),api.room,stars(h),p.police);
+   h.response=h.store.response.update(Math.min(dt,-h.time),api.room,stars(h),p.police,p,api.hurt);
+   if(!p.health){finish(false);api.leave();return}
    if(h.response.caught){
     if(p.police){finish(false);api.caught(stars(h))}
     else{finish(false);api.leave()}
@@ -875,7 +876,7 @@ function heistSystem(api){
   const alert=h.response;
   const label=alert?p.police?'POLICE INSIDE':'SECURITY INSIDE':p.police?'RESPONSE IN':'SECURITY IN';
   put(head.firstChild,(p.police?'★'.repeat(stars(h))+' · ':'')+label);
-  put(head.lastChild,alert?(alert.contact?'GRABBED':isFinite(alert.near)?Math.ceil(alert.near)+' m':'ENTRY'):Math.ceil(h.time)+'s');
+  put(head.lastChild,alert?(alert.grabbed?'GRABBED':isFinite(alert.near)?Math.ceil(alert.near)+' m':'ENTRY'):Math.ceil(h.time)+'s');
   put(haul.firstChild,money(h.value)+'  ·  '+h.used+'/6');
   marks.forEach((m,i)=>{
    m.classList.toggle('filled',i<h.used);
@@ -903,14 +904,17 @@ function heistSystem(api){
   if(back&&atExit)detail='At the exit · Leave with '+money(h.value);
   if(lock)detail='Drill '+Math.floor(h.drilled*100)+'% · Heat '+Math.round(h.heat*100)+'%';
   if(h.task)detail=h.task.clerk?'Clerk filling the bag…':h.task.appraise?'Appraising…':a.name+' · '+money(Math.round(a.value*a.got))+' of '+money(a.value);
-  if(alert?.contact)detail='Move away · '+(p.police?'Arrest':'Caught')+' in '+(1.8-alert.contact).toFixed(1)+'s';
+  if(alert?.grabbed){primary.hidden=false;put(primary,'Break free');exit.disabled=true;detail='Grabbed · Tap '+controls.name('KeyG')+' to break free '+alert.taps+'/7'}
+  else if(alert?.contact)detail='Move away · '+(p.police?'Arrest':'Caught')+' in '+(1.8-alert.contact).toFixed(1)+'s';
   put(tip,!alert?.contact&&h.elapsed<h.until?h.hint:detail);
  }
- primary.onclick=act;exit.onclick=depart;
- primary.onpointerdown=()=>holding=true;
+ primary.onclick=()=>run?.response?.grabbed?run.store.response.resist():act();
+ exit.onclick=depart;
+ primary.onpointerdown=()=>{if(!run?.response?.grabbed)holding=true};
  for(const type of ['pointerup','pointercancel','blur'])addEventListener(type,()=>holding=false);
  function keyPress(code){
   if(!run||run.phase==='escape')return false;
+  if(run.response?.grabbed){if(code==='KeyG')run.store.response.resist();return true}
   if(code==='KeyZ'&&run.phase==='approach')depart();
   else if(code==='KeyJ'){api.keys.add(code);act()}
   else if(code==='KeyT')nextLoot();
@@ -918,5 +922,5 @@ function heistSystem(api){
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {truck,turf,tick:scoreTick,directory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {truck,turf,tick:scoreTick,directory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
 }

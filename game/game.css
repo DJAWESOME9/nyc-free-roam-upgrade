@@ -99,6 +99,10 @@ h1{font:italic 800 36px/.95 Barlow,sans-serif;text-transform:uppercase;margin:0 
 @media(max-height:520px){#panel.atlasPanel{padding:16px 20px;max-height:96dvh;overflow:auto}.atlasPanel h1{font-size:27px;margin:0 0 11px}.explore{height:calc(95dvh - 145px)}.atlasPanel #exitBtn{right:14px;top:10px}.trip{flex-direction:row}.trip svg{display:none}#content .travelmode button,#content .choice button{min-width:0;padding:0 7px}}
 @media(pointer:coarse) and (max-width:530px){#bearing{top:61px;left:54%;width:35vw}}
 .displaySettings{display:grid;gap:9px;padding:10px 0}.displaySettings label{display:flex;align-items:center;justify-content:space-between}.displaySettings select{font:inherit;background:#233648;color:#fff;border:1px solid #748391;border-radius:8px;padding:6px 10px}
+#policeCitation{position:fixed;z-index:7;top:35%;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);box-sizing:border-box;padding:14px 18px;border:1px solid #c0a36b;border-radius:4px;background:#fff5d9;color:#302618;box-shadow:0 6px 24px #0006;font:600 14px DM,sans-serif;pointer-events:none}
+#policeCitation strong,#policeCitation span{display:block}
+#policeCitation strong{font-size:17px;margin-bottom:4px}
+body.inRoom #policeCitation,body:has(#shade:not([hidden])) #policeCitation{display:none}
 #pursuitStatus{position:fixed;top:88px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:18px;background:#111f33ed;color:#ffd272;font:700 14px DM,sans-serif;pointer-events:none;text-align:center;width:max-content;max-width:85vw}
 #chaseBest{position:absolute;right:0;top:calc(100% + 9px);padding:8px 13px;background:#101f33ed;color:#ffd272;border:1px solid #ffd27255;border-radius:13px;font:700 14px DM,sans-serif;white-space:pre;pointer-events:none}
 #chaseBest,#pursuitStatus{font-variant-numeric:tabular-nums}
@@ -655,3 +659,13 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 #pursuitStatus,#chaseBest{display:none!important}
 #gtaHud small{display:block;max-width:240px;margin-left:auto;font:700 12px DM,Arial,sans-serif;color:#ffd272}
 #gtaHud small:empty{display:none}
+
+#policeShock {
+ position:fixed;
+ inset:0;
+ pointer-events:none;
+ z-index:6;
+ backdrop-filter:blur(4px) saturate(.6);
+ background:radial-gradient(ellipse at center,transparent 28%,#0d213f9e 100%);
+ box-shadow:inset 0 0 4rem #69bdf581;
+}

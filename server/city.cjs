@@ -240,6 +240,7 @@ function createCityServer({ capacity = 8 } = {}) {
         }
         if (job?.leader === target.id) closeJob(city, job);
       }
+      return reply(res, 200, { killed: !combat.health });
     } else if (route === 'combat/respawn') {
       if (player.combat.health || Date.now() < player.respawnAt) {
         return reply(res, 409, { error: 'Respawn is unavailable' });

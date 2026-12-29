@@ -132,7 +132,7 @@ function medicalResponse(scene,city,wrecks){
   const dx=v.x-medic.position.x,dz=v.z-medic.position.z,h=v.y-medic.position.y;
   if(medic.visible&&!call.down&&dx*dx+dz*dz<.45**2&&h>=0&&h<(phase==='Treating'?1.58:1.95)){
    if(apply){
-    player?.reportCrime?.(35,true);
+    player?.reportMurder?.();
     lastHit="Medic hit";call.down=true;call.interrupted=t;
     fallen.push({body:medic.clone(),time:t,y:medic.position.y});
     scene.add(fallen.at(-1).body);medic.visible=false;

@@ -86,8 +86,12 @@ function storeResponse(k,D){
   const light=new T.PointLight(s<0?0xff1937:0x2677ff,0,7);
   light.position.set(s,2,D+.35);scene.add(light);return light;
  });
- let routes=null,time=0,contact=0;
- function update(dt,room,level,police){
+ let routes=null,time=0,contact=0,nextStrike=0,grabUntil=0,taps=0,immuneUntil=0;
+ function resist(){
+  if(!grabUntil)return;
+  if(++taps>=7){grabUntil=0;immuneUntil=time+2.5}
+ }
+ function update(dt,room,level,police,playerState,hurt){
   const player=room.location;
   routes??=storeRoutes(room.walkable,D);
   time+=dt;
@@ -120,13 +124,19 @@ function storeResponse(k,D){
    }
    if(entering||room.walkable(x,z))a.set(x,0,z);
    if(length>.01)unit.rotation.y=-Math.atan2(dx,-dz);
+   if(police&&close&&!grabUntil&&time>=nextStrike&&time>=immuneUntil){
+    unit.userData.punchAt=time;nextStrike=time+1.2;
+    hurt(12);
+    if(playerState.health>0&&playerState.health<=55){grabUntil=time+2.55;taps=0}
+   }
    unit.userData.update(time,dt,speed);
    if(close||distance>=1.36)near=Math.min(near,distance);
   }
+  if(police)return {count:squad.length,near,grabbed:!!grabUntil,taps,caught:!!grabUntil&&time>=grabUntil};
   contact=near<1.36?contact+dt:0;
   return {count:squad.length,near,contact,caught:contact>=1.8};
  }
- return {update,squad,door};
+ return {update,squad,door,resist};
 }
 
 // Test the center of the shoulder view against the cashier and store geometry.

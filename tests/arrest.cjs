@@ -1,0 +1,200 @@
+module.exports=async(page,assert)=>{
+ const result=await page.evaluate(()=>{
+  const {p,city,life,pursuit,render,restart}=test;
+  const check=(value,message)=>{if(!value)throw Error(message)};
+  test.world.setPlayMode(true);
+  Object.assign(p,{mode:0,paused:false,health:100});
+  restart();pursuit.enable(true);
+  const step=seconds=>{
+   const frames=Math.ceil(seconds*30);
+   for(let i=0;i<frames;i++)render(seconds/frames);
+  };
+
+  if(city.bridges.length){
+   const bridge=city.bridges[0],x=(bridge.x1+bridge.x2)/2,y=bridge.heightAt(x),z=bridge.z+9;
+   Object.assign(p,{x,y,z:z+1.94,yaw:Math.PI/2,view:Math.PI/2,grounded:true});
+   life.nearby.length=0;
+   life.nearby.push({x,y,z,yaw:Math.PI/2,car:{speed:0,kind:0,col:0x773333}});
+   test.jack();
+   check(test.transfer&&test.driver,'Could not start bridge carjacking');
+   const observed=test.driver;
+   for(let i=0;i<105;i++){
+    render(.05);
+    const {x,y,z}=observed.position;
+    check(city.crossing(x,z,12.2)===bridge&&Math.abs(y-bridge.heightAt(x))<.55,'Driver stepped off the bridge deck');
+   }
+   check(p.mode===1&&Math.abs(observed.position.x-x)>5,'Driver did not flee along the bridge');
+   return 'Visible driver fled along the actual regional bridge deck';
+  }
+
+  const x=p.x+1.94,z=p.z,y=p.y;
+  life.nearby.unshift({x,y,z,yaw:0,car:{speed:0,kind:0,col:0x773333}});
+  test.jack();
+  check(test.driver&&test.transfer&&p.mode===0,'Driver must appear while the player stays on foot');
+  step(1.05);
+  check(p.mode===0&&!p.wanted,'Player seated before the driver was out');
+  step(1.35);
+  check(p.mode===1&&test.driver&&pursuit.dispatchPending&&!p.wanted,'Takeover or delayed report failed');
+
+  // A fresh patrol can recognize the same vehicle after clearing the wanted level.
+  const reportAt=p.stolen.reportedAt,patrols=life.patrols.splice(0);
+  const observer={x:p.x,z:p.z+6,y:p.y,yaw:0};
+  life.patrols.push(observer);
+  pursuit.reset();
+  pursuit.update(0,reportAt-.1);
+  check(!pursuit.dispatchPending,'Patrol recognized the vehicle before it was reported');
+  life.patrols.length=0;
+  pursuit.update(0,reportAt);
+  check(!pursuit.dispatchPending,'Vehicle was identified without a patrol in sight');
+  life.patrols.push(observer);
+  const obstacleBeforeRecognition=city.obstacle;
+  try{
+   city.obstacle=()=>100;
+   pursuit.update(0,reportAt);
+   check(!pursuit.dispatchPending,'Patrol recognized the vehicle through a wall');
+   city.obstacle=()=>-4;
+   pursuit.update(0,reportAt);
+   check(pursuit.dispatchPending,'Patrol ignored the reported stolen car');
+   pursuit.update(.9,reportAt+.9);
+   check(p.wanted===1,'Stolen car sighting did not start a pursuit');
+  }finally{city.obstacle=obstacleBeforeRecognition;life.patrols.splice(0,1,...patrols)}
+
+  const world=test.world;
+  const bay=test.doors.filter(a=>a.kind==='Garage'&&/Motors|Motor Works|Auto|Towing/.test(a.name))
+   .map(a=>shiftBay(a,city)).find(Boolean);
+  check(bay,'No auto shop for the plate service test');
+  const street={x:p.x,y:p.y,z:p.z,yaw:p.yaw};
+  const wallet=()=>world.data.cash+world.data.bank;
+  Object.assign(p,bay,{vx:0,vz:0,speed:0,grounded:true});
+  function buyPlates(){
+   const balance=wallet();
+   world.repair();
+   const service=[...document.querySelectorAll('.rowBtn')].find(row=>row.textContent.includes('Replace license plates'));
+   check(service,'Undamaged stolen car could not access the plate service');
+   service.click();
+   check(wallet()===balance-600&&p.stolen.replacementPlate,'New plates were not applied and charged');
+  }
+  const shop=world.atShop();
+  const wall=city.obstacle;
+  life.patrols.push({x:p.x,z:p.z+6,y:p.y,yaw:0});
+  try{
+   city.obstacle=()=>-4;
+   pursuit.update(0,reportAt+1,shop);
+   city.obstacle=()=>100; // They lose sight once the car is inside.
+   buyPlates();
+   for(let i=0;i<200;i++)pursuit.update(.1,reportAt+1+i*.1,shop);
+   check(p.wanted===1,'Police abandoned the shop after witnessing entry');
+   check(document.querySelector('#pursuitStatus').textContent.includes('waiting outside'),'Waiting police status missing');
+   Object.assign(p,street);
+   pursuit.update(.1,reportAt+22);
+   check(p.wanted===1&&!pursuit.searching,'Pursuit failed to resume after leaving watched shop');
+
+   p.stolen={reportedAt:reportAt};
+   Object.assign(p,bay);
+   pursuit.update(.1,reportAt+23,shop);
+   city.obstacle=()=>-4; // Seeing the bay later cannot turn an unseen entry into a witnessed one.
+   buyPlates();
+   check(!p.wanted&&!pursuit.dispatchPending,'Unseen plate change did not clear the chase');
+  }finally{city.obstacle=wall;life.patrols.pop()}
+
+  Object.assign(p,street);
+  life.patrols.push(observer);
+  pursuit.update(0,reportAt+24);
+  life.patrols.pop();
+  check(!pursuit.dispatchPending,'Replacement plates still triggered the old stolen-car report');
+
+  const originalCrossing=city.crossing,originalGround=city.ground,originalLand=city.onLand;
+  try{
+   city.crossing=(x,z,margin=12.65)=>Math.abs(z)<margin?{heightAt:()=>30}:null;
+   city.ground=(x,z)=>Math.abs(z)<12.65?30:-3;
+   city.onLand=()=>false;
+   check(test.seatFooting(0,11.5,30)===30,'Safe bridge walkway rejected');
+   check(test.seatFooting(0,12.5,30)===null,'Bridge edge accepted as footing');
+   check(test.seatFooting(0,15,30)===null,'Open air accepted as footing');
+  }finally{city.crossing=originalCrossing;city.ground=originalGround;city.onLand=originalLand}
+
+  pursuit.reset();
+  const car=pursuit.units[0];
+  const t=test.t,obstacle=city.obstacle;
+  city.obstacle=()=>-4;
+  try{
+   pursuit.dispatch({points:10,spot:{...p}});
+   Object.assign(car,{x:p.x,z:p.z+5,y:p.y,yaw:0,speed:0});
+   car.model.visible=true;car.model.position.set(car.x,car.y,car.z);
+   pursuit.update(.3,t);
+   car.sees=true;p.speed=5;
+   pursuit.drive(car,1/30,t);
+   check(!car.parked&&!car.driver?.phase,'Officer exited while the car was moving');
+   p.speed=0;
+   car.speed=0;
+   pursuit.drive(car,1/30,t+.1);
+   check(!car.parked&&!car.driver?.phase,'Officer skipped the pull-over warning');
+   car.speed=0;
+   pursuit.drive(car,1/30,t+1.1);
+   const officer=car.driver;
+   check(officer?.phase==='exit','Officer stayed in the cruiser after a one-star stop');
+   pursuit.footPatrol(1/30,t+2.05);
+   const side=p.driverDoorSide(officer.model.position);
+   officer.model.position.set(p.x+side*1.94*Math.cos(p.yaw),p.y,p.z+side*1.94*Math.sin(p.yaw));
+   pursuit.footPatrol(1/30,t+2.1);
+   check(p.mode===1,'Officer pulled player out without opening the door');
+   pursuit.footPatrol(1/30,t+2.8);
+   check(pursuit.canTakeTicket()&&p.mode===1&&!p.restrained,'Officer skipped the ticket before arrest');
+   pursuit.footPatrol(1/30,t+10.8);
+   check(p.mode===0&&p.restrained==='Grabbed'&&test.transfer,'Officer did not initiate a pullout');
+   step(1);
+   for(let i=0;i<7;i++)check(pursuit.resist(),'Grab did not accept resistance');
+   check(!p.restrained&&p.health===100,'Resistance did not release the player');
+
+   officer.model.position.set(p.x,p.y,p.z-1.3);p.view=0;
+   check(pursuit.punch(test.t)&&officer.hp>0&&officer.hp<officer.maxHP,'One punch should damage the officer without taking them out');
+   step(3);
+   Object.assign(p,{grounded:true});
+   pursuit.restrain(test.t,'Stunned',2.55);
+   step(.1);
+   check(p.restrained==='Stunned'&&!document.querySelector('#policeShock').hidden,'Taser stun or screen effect missing');
+   pursuit.reset();
+   check(!p.restrained&&document.querySelector('#policeShock').hidden,'Reset left a stun or screen effect');
+   Object.assign(p,{mode:1,stolen:null,weaponDrawn:false,speed:0,grounded:true,changingSeat:false});
+   pursuit.dispatch({points:22,spot:{...p},offense:pursuit.citations.collision});
+   Object.assign(car,{x:p.x,z:p.z+5,y:p.y,yaw:0,speed:0});
+   car.model.visible=true;car.model.position.set(car.x,car.y,car.z);
+   pursuit.update(.3,test.t);
+   const ticketTime=test.t;
+   car.sees=true;
+   pursuit.drive(car,1/30,ticketTime);
+   car.speed=0;
+   pursuit.drive(car,1/30,ticketTime+1.1);
+   check(car.driver?.phase==='exit','Officer did not exit to issue a citation');
+   pursuit.footPatrol(1/30,ticketTime+2.05);
+   check(!pursuit.canTakeTicket(),'Citation was offered before the officer reached the window');
+   const beforeTicket=wallet();
+   for(let frame=1;frame<=150&&!pursuit.canTakeTicket();frame++){
+    pursuit.footPatrol(1/30,ticketTime+2.05+frame/30);
+   }
+   const citation=document.querySelector('#policeCitation');
+   check(car.driver.paper.visible&&!citation.hidden&&citation.textContent.includes('Reckless driving')&&citation.textContent.includes('$250'),'Officer did not present the correct paper citation');
+   check(pursuit.takeTicket()&&!citation.hidden&&citation.textContent.includes('Citation paid'),'Could not accept the ticket at the window');
+   check(p.mode===1&&!p.wanted&&wallet()===Math.max(0,beforeTicket-250),'Citation did not settle the one-star stop');
+
+   const feet=life.footTargets.splice(0), patrols=life.patrols.splice(0);
+   try{
+    life.onPedestrianHit(true);
+    check(!p.wanted&&!pursuit.dispatchPending,'An unwitnessed fatal collision was reported');
+    life.patrols.push({x:p.x,y:p.y,z:p.z+6,yaw:0});
+    city.obstacle=()=>100;
+    life.onPedestrianHit(true);
+    check(!pursuit.dispatchPending,'Police witnessed a fatal collision through a wall');
+    city.obstacle=()=>-4;
+    life.onPedestrianHit(true);
+    check(!p.wanted&&pursuit.dispatchPending,'Police did not report the fatal collision');
+    pursuit.update(.9,test.t+.9);
+    check(p.wanted===2,'A reported fatal collision did not raise two stars');
+   }finally{life.footTargets.splice(0,Infinity,...feet);life.patrols.splice(0,Infinity,...patrols)}
+   pursuit.reset();
+  }finally{city.obstacle=obstacle}
+  return 'Driver exit, bridge footing, stolen-car recognition, witnessed and unseen plate changes, pull-over warning, window citation, arrest after refusal, and witness checks for a fatal collision';
+ });
+ assert.ok(result);
+ console.log(result);
+};

@@ -117,7 +117,11 @@ function boot(){
    hurt(5);p.damage=Math.min(1,p.damage+.22);p.disabled=p.damage>=1;shake=.42;
   }
  },(strength,origin)=>worldGunshot(origin,strength),worldLine);
- life.onPedestrianHit=()=>pursuit.trigger(2);
+ life.onPedestrianHit=fatal=>fatal?p.reportMurder():p.reportCrime(22,false,null,false,0,pursuit.citations.collision);
+ life.driverLine=worldLine;
+ life.driverNotice=notifyPlayer;
+ life.driverFooting=seatFooting;
+ life.driverReport=pursuit.driverReport;
  const stands=airportStands(scene,p);
  city.parkedAircraft=stands.stands;
  function stealPlane(bay){
@@ -184,7 +188,8 @@ function boot(){
   notifyPlayer('Thrown off the bike');
  }
  function impact(hit){
-  const {x,y,z,vx,vy,vz,strength,localX,localZ}=hit;
+  const {x,y,z,vx,vy,vz,strength,localX,localZ,other}=hit;
+  life.collisionDamage(other,strength);
   if(strength>.19)p.reportCrime?.(4);
   hurt(p.police?Math.min(5,Math.ceil(5*strength)):strength*65);models[1].userData.damageHit(localX,localZ,strength);
   if(strength>.3&&p.mode===1&&riding())thrown=true;
@@ -281,35 +286,76 @@ function boot(){
  function nearCar(){
   return parkedCar&&p.mode===0&&Math.hypot(p.x-parkedCar.x,p.y-parkedCar.y,p.z-parkedCar.z)<4.4;
  }
- function switchSeat(enter){
+ function seatFooting(x,z,fromY){
+  const y=city.ground(x,z,fromY),road=city.highway(x,z,fromY);
+  if(Math.abs(y-fromY)>.55||city.obstacle(x,z,.32)>y+.15||road?.gap)return null;
+  const bridge=city.crossing(x,z);
+  if(bridge&&Math.abs(bridge.heightAt(x)-y)<.55){
+   if(!city.crossing(x,z,12.15))return null;
+  }else if(!road&&!city.onLand(x,z))return null;
+  return y;
+ }
+ function switchSeat(enter,forcedSide=0){
   if(p.towing)return;
-  if(transfer||p.crashed||!p.health||p.ride||world.job)return;
+  if(transfer||p.restrained||p.crashed||!p.health||p.ride||world.job&&!forcedSide)return;
   if(enter&&!nearCar()){
    if(parkedCar)world.findCar(parkedCar);
    else notifyPlayer('No parked vehicle');
    return;
   }
-  if(!enter&&(!p.grounded||Math.abs(p.speed)>1))return notifyPlayer('Stop before getting out');
+  if(!enter&&(!p.grounded||Math.abs(p.speed)>(forcedSide?1.5:1)))return notifyPlayer('Stop before getting out');
   const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll};
   const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
   const preferred=enter&&((p.x-car.x)*c+(p.z-car.z)*s)>0?1:-1;
-  for(const side of [preferred,-preferred]){
+  for(const side of forcedSide?[forcedSide]:[preferred,-preferred]){
    const x=car.x+side*1.94*c,z=car.z+side*1.94*s;
-   if(!allowed(x,z,.38)||city.obstacle((x+car.x)/2,(z+car.z)/2,.32)>car.y+.15||Math.abs(city.ground(x,z,car.y)-car.y)>.55||
+   if(!allowed(x,z,.38)||city.obstacle((x+car.x)/2,(z+car.z)/2,.32)>car.y+.15||seatFooting(x,z,car.y)===null||
       life.nearby.some(a=>Math.hypot(a.x-x,a.z-z)<1.55))continue;
    if(!enter){
     world.rememberCar();parkedCar=car;
     Object.assign(p,{mode:0,x,z,close:false,orbit:0,pitch:0,view:car.yaw});
     restart();p.flatTires=false;
    }
-   clear();transfer={enter,side,car,x,z,start:t,fromX:p.x,fromZ:p.z,
+   clear();p.changingSeat=true;transfer={enter,side,car,x,z,start:t,fromX:p.x,fromZ:p.z,
     eye:camera.position.clone(),orientation:camera.quaternion.clone(),fov:camera.fov};
    return;
   }
-  notifyPlayer('Both doors blocked');
+  if(!forcedSide)notifyPlayer('Both doors blocked');
  }
+ p.driverDoorSide=officer=>{
+  const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+  const side=(officer.x-p.x)*c+(officer.z-p.z)*s>0?1:-1;
+  for(const door of [side,-side]){
+   const x=p.x+door*1.94*c,z=p.z+door*1.94*s;
+   if(allowed(x,z,.38)&&seatFooting(x,z,p.y)!==null&&
+      !life.nearby.some(a=>Math.hypot(a.x-x,a.z-z)<1.55))return door;
+  }
+  return side;
+ };
+ p.policePullOut=side=>{
+  if(p.mode!==1||world.room||Math.abs(p.speed)>=1.5)return false;
+  switchSeat(false,side);
+  if(!transfer)return false;
+  if(world.busy)world.close();
+  notifyPlayer('Police are pulling you out');
+  return true;
+ };
  function animateSeat(){
   const {enter,side,car,x,z,start,fromX,fromZ}=transfer;
+  if(transfer.driver&&t<start){
+   const progress=clamp(1-(start-t)/1.35,0,1);
+   const driver=transfer.driver,step=T.MathUtils.smoothstep(progress,.2,.9);
+   const dx=mix(car.x,x,.35+.65*step),dz=mix(car.z,z,.35+.65*step);
+   driver.o.position.set(dx,seatFooting(dx,dz,car.y)??car.y,dz);
+   driver.o.userData.update(t,0,0);
+   driver.o.userData.seatPose(1-step,side,Math.sin(Math.PI*progress));
+   driver.o.rotation.y=-car.yaw+side*step*1.18;
+   driver.o.sockets.chest.rotation.z=-side*.23*Math.sin(Math.PI*progress);
+   models[1].userData.door(side,1.09*T.MathUtils.smoothstep(progress,0,.4));
+   models[0].visible=true;
+   return;
+  }
+  if(transfer.driver){transfer.driver.fleeing=true;transfer.driver=null}
   const u=clamp((t-start)/.95,0,1),f=enter?1-u:u;
   const step=T.MathUtils.smoothstep(f,.14,.86),approach=T.MathUtils.smoothstep(u,0,.32);
   const avatar=models[0];
@@ -333,6 +379,7 @@ function boot(){
   models[1].visible=false;
   if(!cars[index]){cars[index]=createCar(index);scene.add(cars[index])}
   models[1]=cars[index];models[1].userData.paint(world.data.colors[index]);
+  models[1].userData.setPlate?.();
   p.carStyle=index;
  }
  function useCar(index,v){
@@ -344,10 +391,10 @@ function boot(){
  // Carjacking: pull the driver out of whatever just stopped next to you.
  let runner=null;
  function jackable(){
-  if(p.mode!==0||p.towing||transfer||world.job||world.room||!p.grounded)return null;
+  if(p.mode!==0||p.restrained||p.towing||transfer||world.job||world.room||!p.grounded)return null;
   let best=null,near=3.7;
   for(const a of life.nearby){
-   if(!a.car||Math.abs((a.y||0)-p.y)>1.4||Math.abs(a.car.speed)>9)continue;
+   if(!a.car||Math.abs((a.y||0)-p.y)>1.4||Math.abs(a.car.speed)>2.5)continue;
    const d=Math.hypot(a.x-p.x,a.z-p.z);
    if(d<near){near=d;best=a}
   }
@@ -355,40 +402,58 @@ function boot(){
  }
  function jack(){
   const a=jackable();if(!a)return;
-  const {car,x,z,yaw}=a,old=parkedCar,was=p.carStyle||0,c=Math.cos(yaw),s=Math.sin(yaw);
+  const {car,x,z,yaw}=a,old=parkedCar,oldTheft=p.stolen,was=p.carStyle||0,c=Math.cos(yaw),s=Math.sin(yaw);
   // Keep the body you saw: SUVs stay SUVs, sedans and taxis become the sedan.
   // The garage choice is not saved over, so your own car is still yours.
   selectCar(car.kind===2?2:5);
   car.returnAt=Infinity;car.speed=0;
-  life.nearby.splice(life.nearby.indexOf(a),1);
-  parkedCar=p.parkedVehicle={x,y:city.ground(x,z,p.y),z,yaw,damage:0,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
+  const index=life.nearby.indexOf(a);
+  life.nearby.splice(index,1);
+  parkedCar=p.parkedVehicle={x,y:a.y,z,yaw,damage:0,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
   models[1].position.set(x,parkedCar.y,z);models[1].rotation.set(0,-yaw,0);models[1].visible=true;
-  models[1].userData.paint(car.col?.getHex?.()??car.col);
+  if(car.col!=null)models[1].userData.paint(car.col?.getHex?.()??car.col);
   switchSeat(true);
-  if(!transfer){selectCar(was);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;car.returnAt=0;return}
-  // The driver bails out the other side and runs for it.
+  if(!transfer){
+   selectCar(was);p.stolen=oldTheft;models[1].userData.setPlate?.(oldTheft?.replacementPlate);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;
+   car.returnAt=0;life.nearby.splice(index,0,a);return;
+  }
+  if(car.driverLeft){notifyPlayer('Taking abandoned car');return}
   if(runner)scene.remove(runner.o);
-  const side=-transfer.side,o=createWalker(Math.floor(Math.random()*5),Math.floor(Math.random()*3));
-  o.position.set(x+side*1.9*c,parkedCar.y,z+side*1.9*s);scene.add(o);
-  runner={o,dx:side*c,dz:side*s,time:0};
-  o.rotation.y=-Math.atan2(runner.dx,-runner.dz);
-  p.stolen=car.kind;
-  notifyPlayer('Car jacked');
-  pursuit.trigger(1);
+  const side=transfer.side,o=createWalker(Math.floor(Math.random()*5),Math.floor(Math.random()*3));
+  o.position.set(x+side*.68*c,parkedCar.y,z+side*.68*s);
+  o.rotation.y=-yaw;
+  scene.add(o);
+  const elevated=city.crossing(x,z)||city.highway(x,z,a.y);
+  runner={o,dx:elevated?-s:side*c,dz:elevated?c:side*s,time:0,fleeing:false};
+  transfer.driver=runner;transfer.start=t+1.35;
+  p.stolen=pursuit.reportCarjacking(runner,t);
+  notifyPlayer('Driver resisting');
  }
  function run(dt){
   if(!runner)return;
-  const {o,dx,dz}=runner;runner.time+=dt;
-  o.position.x+=dx*dt*4.6;o.position.z+=dz*dt*4.6;o.userData.update(runner.time,dt,4.6);
-  if(runner.time>5){scene.remove(o);runner=null}
+  if(transfer?.driver===runner)return;
+  if(!runner.fleeing){scene.remove(runner.o);runner=null;return}
+  const {o}=runner;runner.time+=dt;
+  // Angle away from the door and keep the fleeing driver on walkable ground.
+  for(const turn of [0,.72,-.72,1.45,-1.45,2.2,-2.2]){
+   const c=Math.cos(turn),s=Math.sin(turn),dx=runner.dx*c-runner.dz*s,dz=runner.dx*s+runner.dz*c;
+   const x=o.position.x+dx*dt*4.6,z=o.position.z+dz*dt*4.6;
+   const y=seatFooting(x,z,o.position.y);
+   if(y===null||Math.hypot(x-p.x,z-p.z)<.85)continue;
+   if(p.mode===1&&Math.abs((x-p.x)*Math.cos(p.yaw)+(z-p.z)*Math.sin(p.yaw))<1.3&&
+      Math.abs((z-p.z)*Math.cos(p.yaw)-(x-p.x)*Math.sin(p.yaw))<2.65)continue;
+   o.position.set(x,y,z);o.rotation.y=-Math.atan2(dx,-dz);
+   o.userData.update(t,dt,4.6);break;
+  }
+  if(runner.time>7){scene.remove(o);runner=null}
  }
  function action(){
-  if(p.paused||p.crashed||p.ride||p.knockdown||!p.health)return;
+  if(p.paused||p.crashed||p.ride||p.knockdown||p.restrained||!p.health)return;
   if(p.towing||transfer)return;
   const lootBag=!world.onHeist&&!world.job&&multiplayer.nearbyBag(cityPose());
   if(lootBag)return ['Pick up loot bag',()=>multiplayer.pickupBag(lootBag),controls.name('KeyE')];
   if(world.onHeist)return nearCar()?['Get in',()=>switchSeat(true),controls.name('KeyE')]:jackable()?['Jack car',jack,controls.name('KeyE')]:undefined;
-  if(p.lifeMode&&p.mode===1&&world.needsRepair()&&world.atShop()&&!p.windowAim)
+  if(p.mode===1&&(world.canReplacePlates()||p.lifeMode&&world.needsRepair())&&world.atShop()&&!p.windowAim)
    return [world.serviceHint(),world.repair,controls.name('KeyR')];
   if(p.mode===1&&!world.job&&!p.windowAim&&Math.abs(p.speed)<2&&!(p.stolen>=0&&p.stolen!==null)&&world.atShop())
    return ['Customize car',()=>world.open('Auto shop'),controls.name('KeyK')];
@@ -702,6 +767,7 @@ function boot(){
    if(!keys.has('ControlLeft')||!code||p.paused)return;
    e.preventDefault();
   }
+  if(p.restrained&&code==='KeyG'&&!p.paused&&!e.repeat){pursuit.resist();return}
   if((p.restrained||p.knockdown)&&p.mode===0&&!['Escape','KeyP','KeyM'].includes(code))return;
   if(p.paused&&($('shade').classList.contains('timeOpen')||$('shade').classList.contains('helicopterShopOpen')||e.target?.classList?.contains('placeCategory')||e.target?.classList?.contains('metroSearch'))){
    if(code==='Escape')ui.show('');
@@ -710,7 +776,7 @@ function boot(){
   if(p.mapOpen&&e.target?.matches?.('input,select,textarea,.placeCategory')){if(code==='Escape')ui.show('');return}
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Tab'].includes(code))e.preventDefault();
   if(!p.paused&&p.mode===1&&code==='KeyE'&&!world.job&&!p.ride&&!world.busy){
-   if(!e.repeat)switchSeat(false);
+   if(!e.repeat&&!pursuit.takeTicket())switchSeat(false);
    return;
   }
   if(code==='ControlLeft'&&p.mode===0&&!p.paused&&!p.ride&&p.health&&!p.crashed){
@@ -859,7 +925,7 @@ function boot(){
  $('health').onclick=()=>{if(!p.paused&&!world.onHeist)world.open('Health')};
  $('condition').onclick=()=>{if(!p.paused)world.repair()};
  const world=freeLife({hurt,p,city,scene,camera,renderer,life,fx,sound,models,pursuit,ui,doors,rail,clock:cityClock,notify:notifyPlayer,clear,rideButton,mode,takeoff,keys,down,nearby:physics.nearby,restart,recover,setTime,repairs,
-  currentAirport,applyMode,worldGunshot,worldLine,
+  currentAirport,applyMode,worldGunshot,
   // The getaway driver leaves your car running at the nearest curb.
   getaway(){
    const r=city.nearest(p.x,p.z,p.yaw),old=parkedCar||{};
@@ -1335,7 +1401,7 @@ function boot(){
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
-  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t);weather(dt,p,display.quality);
+  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t,p.mode===1&&p.stolen?world.atShop():null);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t);weather(dt,p,display.quality);
   // A fixed pedestrian near plane loses centimetre-scale road layers at altitude.
   // Keep the nearest part of the aircraft in view when zoomed or pushed by walls.
   const near=p.mode===2&&!p.crashed?clamp(Math.min(p.clearance*.02,camera.position.distanceTo(p)*.42),.19,8):.19;

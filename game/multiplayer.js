@@ -436,7 +436,7 @@ const multiplayer = (() => {
    const {x,y,z}=model.position;
    if(pose.mode===2||point.y<y||point.y>y+1.65
     ||Math.hypot(point.x-x,point.z-z)>(pose.mode===1?1.25:.45))continue;
-   post('combat/hit',{target:pose.id,x:point.x,y:point.y,z:point.z}).then(confirm).catch(()=>{});
+   post('combat/hit',{target:pose.id,x:point.x,y:point.y,z:point.z}).then(result=>confirm(result.killed)).catch(()=>{});
    return true;
   }
   return false;

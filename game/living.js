@@ -38,7 +38,7 @@ function freeLife(ctx){
  const fee=n=>data.sandbox?'Free':money(n);
  const total=()=>data.cash+data.bank;
  const has=id=>data.assets.includes(id);
- let room=null,inside=null,trip=null,menu='',floor=0,target=null,job=null,toast='',jail=0,search=0,dragX=0,dragY=0;
+ let room=null,inside=null,trip=null,menu='',floor=0,target=null,job=null,toast='',jail=0,dragX=0,dragY=0;
  const make=(id,tag='button')=>{const a=document.createElement(tag);a.id=id;a.hidden=true;document.body.append(a);return a};
  const phone=make('cityPhone'),gear=make('gearKey'),fire=make('onFoot'),reload=make('reload'),arrest=make('surrender'),ammo=make('ammoHUD','div'),cross=make('crosshair','div'),route=make('routeHUD','div'),bar=make('roomBar','div'),shell=make('phoneShell','div');
  shell.innerHTML='<section id="phoneBody" role="dialog" aria-modal="true" aria-label="City phone"></section>';
@@ -82,7 +82,8 @@ function freeLife(ctx){
  }
  let garageTab='Cars';
  function garageMenu(){
-  if(p.mode===1&&needsRepair()){
+  if(p.mode===1&&canReplacePlates())row('Repair shop',serviceHint(),'Service',repair);
+  else if(p.mode===1&&needsRepair()){
    if(p.lifeMode)row('Repair shop',serviceHint(),'Service',repair);
    else row('Instant repair','Keep driving','Free',repair);
   }
@@ -260,6 +261,8 @@ function freeLife(ctx){
   p.damage=record?.damage||0;p.disabled=p.damage>=1;p.flatTires=!!record?.flatTires;p.tireMask=p.flatTires?record.tireMask||15:0;
   for(const hit of record?.dents||[])model.damageHit(...hit);
  }
+ const plateCost=600;
+ const canReplacePlates=()=>!!p.stolen&&!p.stolen.replacementPlate&&!job&&!p.changingSeat;
  const needsRepair=()=>p.damage>0||p.flatTires||p.disabled;
  const shops=doors.filter(a=>a.kind==='Garage'&&/Motors|Motor Works|Auto|Towing/.test(a.name))
   .map(a=>{const bay=shiftBay(a,city);return bay&&{...bay,name:a.name+' · Repairs',service:true}}).filter(Boolean);
@@ -270,7 +273,7 @@ function freeLife(ctx){
  }
  function stopped(){return Math.hypot(p.vx||0,p.vz||0)<.5&&Math.abs(p.speed)<.5}
  function serviceHint(){
-  if(atShop())return stopped()?'Review repair estimate':'Stop for repairs';
+  if(atShop())return stopped()?(canReplacePlates()?'Review shop services':'Review repair estimate'):'Stop for service';
   return p.disabled?'Call Harbor Towing':'Find repair shop';
  }
  let tow=null,towSaveIn=0,towBoostMeters=0,bayUnload=null;
@@ -377,16 +380,18 @@ function freeLife(ctx){
   }
  }
  function shopMenu(){
-  if(!p.lifeMode||p.mode!==1||!needsRepair())return note('Bring a damaged car for service.');
+  const plates=canReplacePlates(),damage=p.lifeMode&&needsRepair();
+  if(p.mode!==1||!plates&&!damage)return note('Bring a damaged or stolen car for service.');
   const here=atShop(),closest=nearest(shops);
   if(!closest)return note('No service bay available.');
   note((p.workName||garageCars[p.carStyle||0].name)+' · '+Math.round(100*p.damage)+'% damage'+(p.flatTires?' · Flat tires':'')+(p.disabled?' · Disabled':''));
   if(here){
    if(!stopped())return note('Stop the car at '+here.name+' before requesting service.');
-   row(here.name,'Repair bodywork, engine and tires',fee(repairCost()),completeRepair);
+   if(damage)row(here.name,'Repair bodywork, engine and tires',fee(repairCost()),completeRepair);
+   if(plates)row('Replace license plates','Fit a new plate number to this car',fee(plateCost),replacePlates);
    return;
   }
-  note('Drive to a marked service bay and stop. Open the condition meter or press '+controls.name('KeyR')+' with your weapon holstered to approve repairs.');
+  note('Drive to a marked service bay and stop. Open the condition meter or press '+controls.name('KeyR')+' with your weapon holstered to review services.');
   for(const a of [...shops].sort((a,b)=>distance(a)-distance(b))){
    row(a.name,gpsDistance(distance(a)),job?'On shift':'Set GPS',()=>mark(a));
   }
@@ -411,7 +416,7 @@ function freeLife(ctx){
   if(tow)return;
   if(p.mode!==1||p.crashed||!p.health)return;
   if(p.lifeMode){
-   if(!needsRepair())return say('Car in good condition');
+   if(!needsRepair()&&!canReplacePlates())return say('Car in good condition');
    rememberCar();
    if(p.disabled&&!atShop()){
     if(menu)close();
@@ -420,7 +425,19 @@ function freeLife(ctx){
    }
    open('Repair shop');return;
   }
+  if(canReplacePlates()){open('Repair shop');return}
   completeRepair();
+ }
+ function replacePlates(){
+  if(!canReplacePlates()||p.mode!==1||p.crashed||!p.health||tow)return;
+  const shop=atShop();
+  if(!shop||!stopped())return say('Stop at a repair shop first');
+  if(!pay(plateCost,'License plates'))return;
+  const number='NYC-'+Math.floor(1000+Math.random()*9000);
+  p.stolen.replacementPlate=number;models[1].userData.setPlate(number);
+  if(target?.service)clearGPS();
+  const result=pursuit.replacePlateReport(shop);
+  close();say('New plates · '+number+' · '+fee(plateCost)+(result?' · '+result:''));
  }
  function completeRepair(){
   if(p.mode!==1||p.crashed||!p.health||!needsRepair())return;
@@ -887,7 +904,7 @@ function freeLife(ctx){
  function enter(a,n=0,arrival=null){
   if(menu)close();
   if(room)room.dispose();
-  inside=a;floor=n;search=0;room=arrival?.room??(a.embed&&!n&&!shopVisit?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a),shopVisit?models[1]:null));
+  inside=a;floor=n;room=arrival?.room??(a.embed&&!n&&!shopVisit?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a),shopVisit?models[1]:null));
   // The street is only drawn behind the room for someone who walked in from it.
   room.compose=!shopVisit&&a.embed&&!n&&(arrival||Math.hypot(p.x-a.x,p.z-a.z)<8)?composeFor(a):null;
   if(arrival)room.arrive(arrival.side);
@@ -926,7 +943,7 @@ function freeLife(ctx){
    Object.assign(p,{x:a.x,y:a.y,z:a.z,yaw,view:yaw,orbit:0,pitch:0,vx:0,vz:0,vy:0,speed:0,sideSpeed:0,grounded:true});
   }
   portals.reset();
-  room?.dispose();room=inside=null;heists.aimAtCashier(0,false);hideCity(false,walking||drivingOut);search=0;
+  room?.dispose();room=inside=null;heists.aimAtCashier(0,false);hideCity(false,walking||drivingOut);
  }
  function topFloor(a){
   return a.kind!=='Mall'&&a.b&&a.b.h-a.y>12?Math.max(1,Math.floor((a.b.h-a.y)/4)-1):0;
@@ -1276,13 +1293,12 @@ function freeLife(ctx){
   projectiles(dt,t);
   heists.tick();
   if(heists.indoors){
-   room.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),heists.weapon,models[0],p.crouch);
+   room.render(camera,renderer,t,dt,heists.grabbed?0:dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),heists.weapon,models[0],p.crouch);
    dragX=dragY=0;heists.updateRoom(dt);return true;
   }
   if(jail>0){jail=Math.max(0,jail-dt);bar.firstChild.textContent='In custody · '+Math.ceil(jail)+'s';if(!jail){leave();say('Released from custody')} }
   if(p.wanted){
-   search+=dt;bar.firstChild.textContent='Police searching · '+Math.ceil(12-search)+'s';
-   if(search>=12){surrender();return true}
+   bar.firstChild.textContent='Police searching outside';
   }
   const armed=armedInStore()&&!room.exiting;
   const crossed=room?.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),armed?storeAimPose:null,models[0],p.crouch);
@@ -1643,13 +1659,16 @@ function freeLife(ctx){
    // A graze breaks stride without using the downed pose or scheduling EMS.
    ped.woundedUntil=t+7;
    ped.panic={start:t,until:t+5,run:true,x,z,fromX:x-dir.x,fromZ:z-dir.z,limp:low,flinch:true};
-   p.reportCrime(18);confirmHit(t);return;
+   p.reportCrime(18,false,null,false,0,pursuit.citations.shooting);confirmHit(t);return;
   }
   ped.panic=null;
   ped.impact={time:t,x,z,vx:dir.x*force,vz:dir.z*force,up:explosion?3:shot?low?.2:high?.85:.52:0,
    shot,low,duration:low?.36:high?.42:.66-force*.048,down:shot};
-  if(shot)life.medical.report(ped);
-  p.reportCrime(25);confirmHit(t);
+  if(shot){
+   life.medical.report(ped);
+   p.reportMurder();
+  }else p.reportCrime(25,false,null,false,0,pursuit.citations.assault);
+  confirmHit(t);
  }
  function throwGrenade(t,dir){
   const model=grenadePool.pop()||carriedModel(8);
@@ -1752,7 +1771,7 @@ function freeLife(ctx){
     const power=Math.round(r.power*(1-.26*Math.max(0,s/r.range-.4)));
     if(heists.truck.hit(v,power)){confirmHit(t);fx.spark(v.x,v.y,v.z,0,1,0,.3);break}
     if(parkedHit(v,t,power))break;
-    if(power&&typeof multiplayer!=='undefined'&&multiplayer.hitPlayer(v,()=>confirmHit(t)))break;
+    if(power&&typeof multiplayer!=='undefined'&&multiplayer.hitPlayer(v,killed=>{if(killed)p.reportMurder();confirmHit(t)}))break;
     if(pursuit.missileHit(v,t,true,true,false,power)){confirmHit(t);break}
     life.lastHit='';
     const result=life.missileHit(v,t,true,true,power);
@@ -1771,7 +1790,13 @@ function freeLife(ctx){
  }
  function shoot(t){
   const i=data.gear,[,,cap,rate,range]=gearList[i];
-  if(!i||motion||loading||t<nextShot)return;
+  if(motion||loading||t<nextShot)return;
+  if(!i){
+   nextShot=t+.45;
+   models[0].userData.punchAt=t;
+   if(pursuit.punch(t)){sound.hit(.2);confirmHit(t)}
+   return;
+  }
   if(cap&&!data.mag[i]){reloadNow();if(!loading)say('Out of ammo · Phone → Gear');nextShot=t+.5;return}
   if(i===10&&!burst)burst=Math.min(3,data.mag[i]);
   if(burst)burst--;
@@ -1879,7 +1904,8 @@ function freeLife(ctx){
   ped.panic={start:t,until:t+3.8,flinch:true,run:Math.random()<.68,x:a.x,z:a.z,fromX:p.x,fromZ:p.z,
    fx:dx/Math.max(.01,d),fz:dz/Math.max(.01,d)};
   if(t>=nextCry){
-   const reply=()=>ctx.worldLine('civilian',2,d,a);
+   const panic=ped.panic;
+   const reply=()=>{if(ped.panic===panic)pursuit.queueWitnessVoice(ped)};
    if(!sound.playerLine('pedestrian',reply))reply();
    nextCry=t+4;
   }
@@ -1910,24 +1936,28 @@ function freeLife(ctx){
   if(arrival){enter(arrival.a,0,arrival);return}
   const foot=p.mode===0&&p.health&&!p.knockdown&&!p.crashed&&!p.ride&&!p.changingSeat;
   const driving=!tow&&!p.callingTow&&p.mode===1&&p.health&&!p.crashed&&!p.ride&&!p.changingSeat;
-  const available=foot||driving,canFire=foot?!!data.gear:driving&&firearms.includes(data.gear);
+  const available=foot||driving,canFire=foot||driving&&firearms.includes(data.gear);
   if(!available)wheel.close();
   stepGear(dt,available);
   p.windowAim=!!(driving&&canFire);
   poseWindow(p.windowAim,t);
-  gear.hidden=!available;fire.hidden=cross.hidden=!canFire;
-  ammo.hidden=!available||!data.gear&&stowBtn.hidden;reload.hidden=fire.hidden||data.gear===1;
+  gear.hidden=!available;fire.hidden=!canFire;
+  const fireLabel=p.restrained==='Grabbed'?'Break free':(data.gear?'Fire':'Punch')+' · '+controls.name('KeyG');
+  if(fire.textContent!==fireLabel)fire.textContent=fireLabel;
+  ammo.hidden=!available||!data.gear&&stowBtn.hidden;reload.hidden=fire.hidden||data.gear<2;
   arrest.hidden=!p.wanted||!p.health||p.crashed;
+  const arrestLabel=pursuit.canTakeTicket()?'Accept ticket':'Surrender';
+  if(arrest.textContent!==arrestLabel)arrest.textContent=arrestLabel;
   phone.hidden=!!tow||!p.health||p.crashed||!!p.ride;
   const i=data.gear;p.scope=foot&&i===7&&!loading&&!motion;
-  cross.hidden=fire.hidden||!!loading||!!motion;
+  cross.hidden=fire.hidden||!i||!!loading||!!motion;
   intimidate(dt,t,!cross.hidden&&!wheel.active&&!p.restrained&&firearms.includes(i)&&(!driving||!!windowGun));
   if(loading>0&&(loading=Math.max(0,loading-dt))===0){
    const n=Math.min(data.reserve[i],gearList[i][2]-data.mag[i]);data.mag[i]+=n;data.reserve[i]-=n;save();wheel.refresh(i);
   }
 
   if(canFire&&!wheel.active&&!p.restrained){
-   if(burst||queued||held||ctx.down('KeyG'))shoot(t);
+   if(queued||i&&(burst||held||ctx.down('KeyG')))shoot(t);
   }
   projectiles(dt,t);
   poseWeapons(foot,t);
@@ -1988,9 +2018,10 @@ function freeLife(ctx){
   }
   return false;
  }
- phone.onclick=()=>open();gear.onclick=()=>open('Gear');arrest.onclick=surrender;reload.onclick=reloadNow;
- fire.onpointerdown=e=>{fire.setPointerCapture(e.pointerId);held=queued=true};fire.onlostpointercapture=()=>held=false;
+ phone.onclick=()=>open();gear.onclick=()=>open('Gear');arrest.onclick=()=>{if(arrest.textContent==='Accept ticket')pursuit.takeTicket();else surrender()};reload.onclick=reloadNow;
+ fire.onpointerdown=e=>{if(p.restrained){pursuit.resist();return}fire.setPointerCapture(e.pointerId);held=queued=true};fire.onlostpointercapture=()=>held=false;
  addEventListener('blur',()=>held=queued=false);
+ p.policeTicket=fine=>bill('Police citation',fine);
  p.detain=surrender;p.penalty=n=>{data.local=Math.max(0,data.local-n);data.rep=Math.max(-100,data.rep-n);save()};
  models[1].userData.paint(data.colors[0]);equip();save();
  function receiveCombatCash(receipt){
@@ -2017,5 +2048,5 @@ function freeLife(ctx){
   earn(receipt.amount,data.sandbox?label+' · '+money(receipt.amount):label);
   save();
  }
- return {drawVenue,wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ return {drawVenue,wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

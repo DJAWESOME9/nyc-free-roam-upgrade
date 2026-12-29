@@ -15,7 +15,7 @@ function turfSystem(api){
   m.hit=power=>{
    if(m.impact)return;
    m.hp-=power||30;if(war)war.hot=true;
-   if(m.hp<=0){api.ammo(6);m.impact={down:true};m.fell=clock;m.gun.visible=m.tracer.visible=false}
+   if(m.hp<=0){p.reportMurder();api.ammo(6);m.impact={down:true};m.fell=clock;m.gun.visible=m.tracer.visible=false}
   };
   members.push(m);return m;
  }

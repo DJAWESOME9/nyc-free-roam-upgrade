@@ -294,7 +294,7 @@ function createPhysics(city,p,life,callbacks={}) {
     p.disabled=p.damage>=.999;
     if(p.disabled)p.damage=1;
     springV-=min(1.35,closing*.055);hitDelay=.115;
-    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength});
+    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength,other});
   }
   // Separating-axis test for two oriented rectangles. The dynamic hull follows
   // the visible bumpers, even when the car is yawed sideways during a slide.

@@ -128,7 +128,8 @@ function makeAtmosphere(scene,renderer,camera){
  for(let i=0;i<100;i++){let h=rand()*25;g.fillStyle=['#798998','#566477','#b3bcc1','#5d7282'][i%4];g.fillRect(rand()*512,131-h,rand()*12+2,h+3);}
  g.fillStyle='#fffcec';g.fillRect(18,58,60,46);g.fillRect(316,41,28,74);
  const envMap=new T.CanvasTexture(env);envMap.mapping=T.EquirectangularReflectionMapping;envMap.colorSpace=T.SRGBColorSpace;scene.environment=envMap;
- const refl=new T.WebGLRenderTarget(768,432,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true});
+ const reflectionWidth=512,reflectionHeight=288;
+ const refl=new T.WebGLRenderTarget(reflectionWidth,reflectionHeight,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true});
  const rcam=new T.PerspectiveCamera(),mat=new T.Matrix4();
  // Dense near the viewer, sparse at the horizon. Phase stays in world coordinates.
  const grid=new T.PlaneGeometry(2,2,144,144),verts=grid.attributes.position;
@@ -182,7 +183,10 @@ function makeAtmosphere(scene,renderer,camera){
   if(camera.position.y<40 && Math.abs(camera.position.x)<370 && camera.position.z<1690 && !force) return;
   if(!force&&oldCam.distanceToSquared(camera.position)<.0001&&oldRot.angleTo(camera.quaternion)<.001&&t-prev<.6)return;
   prev=t;oldCam.copy(camera.position);oldRot.copy(camera.quaternion);
-  rcam.fov=camera.fov;rcam.aspect=camera.aspect;rcam.near=.5;rcam.far=camera.far;rcam.updateProjectionMatrix();
+  rcam.fov=camera.fov;rcam.aspect=camera.aspect;rcam.near=.5;
+  // A low water view needs less distant geometry than an aerial reflection.
+  rcam.far=Math.min(camera.far,2400+Math.max(0,camera.position.y-30)*12);
+  rcam.updateProjectionMatrix();
   rcam.position.copy(camera.position);rcam.position.y=-6-camera.position.y;
   camera.getWorldDirection(fwd);fwd.y*=-1;
   up.set(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1;rcam.up.copy(up);rcam.lookAt(fwd.add(rcam.position));rcam.updateMatrixWorld();
@@ -195,5 +199,5 @@ function makeAtmosphere(scene,renderer,camera){
    renderer.setRenderTarget(previousTarget);water.visible=waterVisible;player.visible=wasVisible;
   }
  }
- return {uniforms,update,sky,water,cycle,setReflectionScale(scale){refl.setSize(Math.round(768*scale),Math.round(432*scale))}};
+ return {uniforms,update,sky,water,cycle,setReflectionScale(scale){refl.setSize(Math.round(reflectionWidth*scale),Math.round(reflectionHeight*scale))}};
 }
