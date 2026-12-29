@@ -390,6 +390,8 @@ function boot(){
   if(world.onHeist)return nearCar()?['Get in',()=>switchSeat(true),controls.name('KeyE')]:jackable()?['Jack car',jack,controls.name('KeyE')]:undefined;
   if(p.lifeMode&&p.mode===1&&world.needsRepair()&&world.atShop()&&!p.windowAim)
    return [world.serviceHint(),world.repair,controls.name('KeyR')];
+  if(p.mode===1&&!world.job&&!p.windowAim&&Math.abs(p.speed)<2&&!(p.stolen>=0&&p.stolen!==null)&&world.atShop())
+   return ['Customize car',()=>world.open('Auto shop'),controls.name('KeyK')];
   if(!world.job&&nearAircraft()&&(!nearCar()||Math.hypot(p.x-p.parkedAircraft.x,p.z-p.parkedAircraft.z)<Math.hypot(p.x-parkedCar.x,p.z-parkedCar.z)))return ['Enter '+p.parkedAircraft.name,boardAircraft,controls.name('KeyE')];
   if(!world.job&&nearCar())return [riding()?'Ride bike':'Enter car',()=>switchSeat(true),controls.name('KeyE')];
   if(jackable())return ['Jack car',jack,controls.name('KeyE')];
@@ -728,9 +730,9 @@ function boot(){
   }
   if(transfer)return;
   if(code==='KeyE'&&p.mode===0&&interactHere())return;
-  if(code==='KeyK'&&p.mode===2){
+  if(code==='KeyK'&&p.mode!==0){
    const option=action();
-   if(option?.[2]==='K')option[1]();
+   if(option?.[2]===controls.name('KeyK'))option[1]();
    return;
   }
   if(code==='KeyE'&&(p.ride||nearbyRide())){board();return}
@@ -1319,6 +1321,7 @@ function boot(){
   if(parkedCar&&!world.job)models[1].visible=true;
   if(transfer)animateSeat();
   p.changingSeat=!!transfer;
+  world.tune();
   // The rider shows only while the bike is being ridden.
   if(models[1].setRider){
    const rider=models[1].setRider(world.data.outfit,world.data.hair);
