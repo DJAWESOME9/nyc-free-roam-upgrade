@@ -706,3 +706,5 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 @media(max-height:700px){#phoneShell.handset.home #phoneBody>p{display:none}#phoneShell.handset.home #phoneBody>.tray{margin-top:auto}}
 
 #hurtFlash{position:fixed;inset:0;z-index:19;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,#d0000000 38%,#c80d0d99 72%,#8f0000e6 100%)}
+#health.regen{animation:regen 1.4s ease-in-out infinite}
+@keyframes regen{50%{box-shadow:0 0 0 2px #58edb3aa,0 0 16px #58edb3cc}}
