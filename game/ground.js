@@ -104,6 +104,8 @@
       tube(rim,black,[-.08,0,0],[.08,0,0],.07,.07,12);
       wheels.push(rim);
     }
+    car.wheelMounts=wheels.flatMap(wheel=>[-1,1].map(side=>({wheel,side,radius:.2,face:.085})));
+    car.userData.finish=f=>Object.assign(paint,{metalness:f.metalness,roughness:f.roughness,clearcoat:f.clearcoat});
     for(const s of [-1,1]){
       tube(frame,silver,[s*.11,.34,-.76],[s*.09,.99,-.46],.032,.032,8);
       tube(frame,black,[s*.1,.34,.74],[s*.09,.55,.1],.04,.04,8);
@@ -606,6 +608,8 @@
     }
     shadow(car,3.15,6.35);shadow(car,2.65,5.42,.029);
     car.userData.paint=tint=>{orange.color.setHex(tint||paintColor);bentPaint.color.copy(orange.color)};
+    car.wheelMounts=wheels.map(w=>({wheel:w.wheel,side:Math.sign(w.x),radius:.265,face:.178}));
+    car.userData.finish=f=>Object.assign(orange,{metalness:f.metalness,roughness:f.roughness,clearcoat:f.clearcoat});
     // Swing an exterior door panel on the selected side of the cabin.
     const door=group();body.add(door);door.visible=false;
     box(door,orange,0,.58,.63,.054,.58,1.26);

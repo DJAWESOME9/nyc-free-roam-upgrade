@@ -302,7 +302,8 @@ function heistSystem(api){
   },land);
  }
  function walletTick(dt){
-  const life=!!p.lifeMode,value=life?api.data.cash+api.data.bank:api.data.lootTotal||0;
+  // Free Mode cash is a starting stake plus what jobs paid, less auto shop parts.
+  const life=!!p.lifeMode,value=life?api.data.cash+api.data.bank:Math.max(0,10000+(api.data.lootTotal||0)-(api.data.spent||0));
   if(value!==shown||life!==shownLife){
    const change=life===shownLife?value-shown:0;shown=value;shownLife=life;
    wallet.classList.toggle('free',!life);
@@ -396,6 +397,7 @@ function heistSystem(api){
   if(!r.started||p.mode!==1||distance(at)>16)return;
   if(++r.next<r.points.length){api.mark(r.points[r.next]);showBeams();return}
   const time=r.limit-r.left,gold=r.left>r.limit*.25,pay=gold?5000:3000,d=api.data,best=d.raceBest;
+  if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+pay;
   d.raceBest=Math.min(best||Infinity,time);d.races=(d.races||0)+1;save();
   endRace();earn(pay,'Street race');
   result(true,gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],['Target',r.limit+'s']],'Your take '+money(pay));
@@ -420,7 +422,7 @@ function heistSystem(api){
   if(!right||p.mode!==1||near>30||p.wanted||Math.abs(p.speed)>2)return;
   const cut=Math.round(b.pay*Math.min(1,p.damage||0)),net=b.pay-cut;
   boost=null;p.stolen=-1;api.clearGPS();earn(net,'Car order · '+b.to.name);
-  const d=api.data;d.orders=(d.orders||0)+1;save();
+  const d=api.data;d.orders=(d.orders||0)+1;if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+net;save();
   result(true,'ORDER PASSED',b.to.name+' · '+(cut?'A few scratches':'Not a mark on it'),[['Price',money(b.pay)],['Damage',(cut?'−':'')+money(cut)]],'Your take '+money(net));
  }
  const nearest=(type,from)=>doors.filter(a=>a.kind===type).sort((a,b)=>Math.hypot(from.x-a.x,from.z-a.z)-Math.hypot(from.x-b.x,from.z-b.z))[0];

@@ -623,7 +623,7 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 /* Cash and wanted stars */
 #gtaHud{position:absolute;right:var(--pad);top:calc(var(--pad)*.86 + 98px);text-align:right;font-family:'Speed',DM,Arial,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;line-height:1.1}
 #gtaHud strong{display:block;font-size:26px;letter-spacing:.5px;color:#8ef08a;-webkit-text-stroke:3px #07140a;paint-order:stroke fill}
-#gtaHud.free strong::before{content:'TAKE ';font-size:12px;color:#fff;letter-spacing:1px}
+#gtaHud.free strong::before{content:'CASH ';font-size:12px;color:#fff;letter-spacing:1px}
 #gtaHud em{display:block;min-height:19px;font-style:normal;font-size:17px;font-weight:700;-webkit-text-stroke:3px #07140a;paint-order:stroke fill}
 #gtaHud em.up{color:#8ef08a}#gtaHud em.down{color:#ff7a6e}
 #gtaHud div{font-size:22px;letter-spacing:2px;text-shadow:0 1px 6px #07111c}
@@ -649,3 +649,5 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 .moneyFly{position:fixed;left:0;top:0;z-index:40;pointer-events:none;white-space:nowrap;font:800 34px/1 'Speed',DM,Arial,sans-serif;font-variant-numeric:tabular-nums;-webkit-text-stroke:5px #07140a;paint-order:stroke fill;opacity:0;text-shadow:0 4px 18px #0008}
 .moneyFly.up{color:#8ef08a}.moneyFly.down{color:#ff7a6e}
 #streetChatter{position:absolute;left:50%;bottom:max(8rem,22%);transform:translateX(-50%);width:max-content;max-width:min(30rem,78vw);padding:.45rem .8rem;border-radius:.45rem;background:rgba(11,19,29,.9);color:#fff;font-size:.9rem;line-height:1.35;text-align:center}
+#phoneShell.side{place-items:center end;justify-content:end;background:none;padding-right:clamp(8px,2vw,30px)}
+#phoneShell.side #phoneBody{width:min(360px,92vw)}
