@@ -77,3 +77,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - civilian/officer/driver wavs hold three takes per cue (slots 3s, 3s, 3.75s; new takes by Piper libritts_r, start at slot edge).
 - Car radio (game/radio.js, game/radio.wav): four stations synthesized live, host lines and police bulletins in 7s slots (16 kHz, Piper libritts_r); U or the on-screen pill changes station. radio.wav loads on first drive.
 - Fares (game/fares.js): phone Heists page row. Pick up a waiting passenger, drive to the named place before the timer; tips drop with damage, every third in a row pays a bonus, wanted level ejects them. Cancelled when another job starts.
+- Cast voices (game/cast.js + cast.wav, 16 kHz Piper libritts_r): every radio() line is voiced by looking up who|text; change a line's text and it goes silent until cast.wav is rebuilt. Player mutters on carjack, crash, police, escape, injury, pass/fail. Story chapters have longer lines and a reply.

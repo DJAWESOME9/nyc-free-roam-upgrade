@@ -483,10 +483,13 @@ function heistSystem(api){
   s.step++;save();
   radio('VINCE',s.step===2?'Thick door. You need a thermal lance. My guy at the pawn shop has one.':'That is the lance. Go take that vault.');
  }
- let run=null,bag=null,radioTimer=0,cardTimer=0;
- function radio(who,line){
+ let run=null,bag=null,radioTimer=0,cardTimer=0,replyTimer=0;
+ // The box stays up as long as the recorded line runs. A reply, if any, follows it.
+ function radio(who,line,reply){
   radioBox.firstChild.textContent=who;radioBox.lastChild.textContent=line;radioBox.hidden=false;
-  clearTimeout(radioTimer);radioTimer=setTimeout(()=>radioBox.hidden=true,3800);
+  const seconds=api.voice?.(who,line)||0;
+  clearTimeout(replyTimer);if(reply)replyTimer=setTimeout(()=>radio('YOU',reply),Math.max(3800,seconds*1000+300));
+  clearTimeout(radioTimer);radioTimer=setTimeout(()=>radioBox.hidden=true,Math.max(3800,seconds*1000+600));
  }
  // A crew member says the line if they were hired; otherwise it comes from your own head.
  const callout=(h,id,line,alone)=>{const c=heistCrew.find(c=>c.id===id);if(h.has[id])radio(c.name.toUpperCase(),line);else if(alone)radio('YOU',alone)};
@@ -496,6 +499,7 @@ function heistSystem(api){
   h2.textContent=title;para.textContent=sub;sum.textContent=total;
   list.replaceChildren(...lines.map(([a,b])=>{const li=document.createElement('li');li.append(Object.assign(document.createElement('span'),{textContent:a}),Object.assign(document.createElement('b'),{textContent:b}));return li}));
   card.hidden=false;
+  api.react?.(passed?'passed':'failed');
   clearTimeout(cardTimer);cardTimer=setTimeout(()=>card.hidden=true,passed?12000:5000);
  }
  function directory(){
