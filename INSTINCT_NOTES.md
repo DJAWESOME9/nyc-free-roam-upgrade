@@ -79,3 +79,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Fares (game/fares.js): phone Heists page row. Pick up a waiting passenger, drive to the named place before the timer; tips drop with damage, every third in a row pays a bonus, wanted level ejects them. Cancelled when another job starts.
 - Cast voices (game/cast.js + cast.wav, 16 kHz Piper libritts_r): every radio() line is voiced by looking up who|text; change a line's text and it goes silent until cast.wav is rebuilt. Player mutters on carjack, crash, police, escape, injury, pass/fail. Story chapters have longer lines and a reply.
 - Tow route: keepRight() in game/towing.js shifts the whole route into the right lane with one corner point per junction (DJ reported a weird tow-truck turn at every intersection, Dec 29).
+- Health regain (recoverHealth in game/game.js): starts 5s after the last hit, 1.5/s, #health glows while it runs (DJ asked, Dec 29).
