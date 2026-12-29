@@ -68,3 +68,6 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 
 - Sound is on by default (starts at first key/click; mute is stored in nyc.sound).
 - Ramp heights: highway lookup penalizes pieces reached past their end, which removed staircase bumps on every ramp. West Side Highway reaches deck height at z=-3272 to meet the GWB ramp.
+
+- Chase camera distance is continuous and eased (camReach) so turning past buildings does not pop. On-foot direction changes swing over a few frames. jack() clears old dents from the shared model.
+- Witness shouts rotate through six takes; civilian.wav take 2 (Get out of here) used to open every reaction.
