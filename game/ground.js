@@ -104,6 +104,8 @@
       tube(rim,black,[-.08,0,0],[.08,0,0],.07,.07,12);
       wheels.push(rim);
     }
+    car.wheelMounts=wheels.flatMap(wheel=>[-1,1].map(side=>({wheel,side,radius:.2,face:.085})));
+    car.userData.finish=f=>Object.assign(paint,{metalness:f.metalness,roughness:f.roughness,clearcoat:f.clearcoat});
     for(const s of [-1,1]){
       tube(frame,silver,[s*.11,.34,-.76],[s*.09,.99,-.46],.032,.032,8);
       tube(frame,black,[s*.1,.34,.74],[s*.09,.55,.1],.04,.04,8);
@@ -606,6 +608,8 @@
     }
     shadow(car,3.15,6.35);shadow(car,2.65,5.42,.029);
     car.userData.paint=tint=>{orange.color.setHex(tint||paintColor);bentPaint.color.copy(orange.color)};
+    car.wheelMounts=wheels.map(w=>({wheel:w.wheel,side:Math.sign(w.x),radius:.265,face:.178}));
+    car.userData.finish=f=>Object.assign(orange,{metalness:f.metalness,roughness:f.roughness,clearcoat:f.clearcoat});
     // Swing an exterior door panel on the selected side of the cabin.
     const door=group();body.add(door);door.visible=false;
     box(door,orange,0,.58,.63,.054,.58,1.26);
@@ -1374,29 +1378,21 @@
     }
     return {hit,step,reset};
   })();
-  function createCruiser(unit=0){
+  function createCruiser(){
     if(!cruiserBody){
       cruiserBody=group();
       cruiserBody.add(...trafficModel(PATROL));
       const white='#ffffff',blue='#1851a1';
       for(const s of [-1,1]){
-        const door=label(cruiserBody,[[null,'#102d56',256,0],['CITY POLICE',white,112,83],['PATROL DIVISION','#aaceff',56,194]],1.28,.25,s*.962,.72,.38);
-        door.rotation.y=s*PI/2;
-        const shield=label(cruiserBody,[['◆','#edc665',243,132],['CP','#102d56',82,128]],.19,.19,s*.978,.716,-.51);
-        shield.rotation.y=s*PI/2;
-        box(cruiserBody,0x20272f,s*.48,.424,-2.485,.125,.245,.16);
+        const stripe=label(cruiserBody,[[null,blue,256,0],['POLICE',white,168,125]],.91,.166,s*.962,.746,.53);
+        stripe.rotation.y=s*PI/2;
       }
-      box(cruiserBody,0x242b35,0,.353,-2.498,1.26,.083,.16);
       label(cruiserBody,[['POLICE',white,173,125]],.87,.14,0,.744,2.281);
-      const hood=label(cruiserBody,[['POLICE',blue,153,132]],1.19,.36,0,.873,-1.77,true);
-      hood.rotation.set(-PI/2,0,PI);
       label(cruiserBody,[[null,'#e8b247',256,0],['NYC  87','#15243c',102,134]],.39,.163,0,.53,2.27);
       shadow(cruiserBody,2.74,5.54);
     }
     const model=cruiserBody.clone(),lights=[];
     model.name='City patrol sedan';
-    const roof=label(model,[[String(81+unit).padStart(2,'0'),'#102d56',192,134]],.74,.47,0,1.468,.31);
-    roof.rotation.x=-PI/2;
     for(const s of [-1,1]){
       const bank=group(),led=unlit(s<0?0xff193c:0x268aff);
       for(let j=0;j<3;j++){
@@ -1404,8 +1400,6 @@
         box(bank,unlit(0xfff5ed),s*(.157+.222*j),1.625,.102,.132,.039,.01);
       }
       box(bank,led,s*.246,.589,-2.417,.195,.065,.044);
-      box(bank,led,s*.49,.415,-2.572,.104,.055,.018);
-      box(bank,led,s*.684,.78,2.268,.176,.041,.02);
       box(bank,led,s*.513,1.036,1.415,.255,.065,.056);
       bank.visible=false;model.add(bank);lights.push(bank);
     }
@@ -1768,16 +1762,7 @@
     const tile=(x,z)=>Math.floor(x/32)*2048+Math.floor(z/32);
     // Open routes wrap from their last point to their first. Keep a recycled
     // car out of rendering, collision and targeting until it is clear of us.
-    let frame=0,forwardRange=0,hasCamera=false;
-    const streetView=new T.Frustum(),viewProjection=new T.Matrix4(),actorBounds=new T.Sphere();
-    function inCamera(x,y,z,radius){
-      if(!hasCamera)return false;
-      actorBounds.center.set(x,y,z);actorBounds.radius=radius;
-      return streetView.intersectsSphere(actorBounds);
-    }
-    function visibleEndpoint(x,y,z,px,pz,reach){
-      return (x-px)**2+(z-pz)**2<reach**2&&inCamera(x,y+.9,z,4);
-    }
+    let frame=0,forwardRange=0;
     function safeToShow(car,dx,dz,d2){
       if(d2>=forwardRange*forwardRange)return true;
       const last=car.target;
@@ -1814,13 +1799,13 @@
       trim.setMatrixAt(trim.count++,m);
     }
     const rampTraffic=(realNY?rampPaths:highwayTrafficRoutes(rampPaths,bridges)).map((path,index)=>{
-      const length=path.getLength(),entry=path.getPointAt(0),end=path.getPointAt(1),count=Math.max(2,Math.round(length/(path.tunnel?43:92)));
+      const length=path.getLength(),count=Math.max(2,Math.round(length/(path.tunnel?43:92)));
       const cars=Array.from({length:count},(_,i)=>({
         u:(i+(.25+index*.45)%1)*length/count,speed:13,kind:i%3,
         col:i%3===1?taxiYellow:palette[(i*7+index)%palette.length]
       }));
       const bounds=path.corridor?new T.Box3().setFromPoints(path.points).expandByScalar(1105):null;
-      return {path,length,cars,bounds,entry,end,open:entry.distanceToSquared(end)>16};
+      return {path,length,cars,bounds};
     });
     // Assign once, independently of player position or wanted level. Patrols
     // keep their lane, speed, spacing and visibility rules for the whole route.
@@ -1850,7 +1835,7 @@
        kick(dx,dz){car.speed=clamp(car.speed+dx*sin(yaw)-dz*cos(yaw),0,20)}});
     }
     function driveRamps(dt,px,py,pz,time,wet){
-      for(const {path,length,cars,bounds,entry,end,open} of rampTraffic){
+      for(const {path,length,cars,bounds} of rampTraffic){
         // Distant traffic keeps its spacing and speed without sampling the 3D track.
         const far=bounds&&(px<bounds.min.x||px>bounds.max.x||pz<bounds.min.z||pz>bounds.max.z);
         for(let i=0;i<cars.length;i++){
@@ -1871,12 +1856,8 @@
           }
           const target=blocked||car.disabled||flat?0:Math.min(path.corridor?22:13,Math.sqrt(10*Math.max(0,gap-7)));
           car.speed+=clamp(target-car.speed,-(flat?car.damageParts.drag:10)*dt,3*dt);
-          const nextU=car.u+Math.min(car.speed*dt,Math.max(0,gap-6));
-          if(open&&nextU>=length&&(visibleEndpoint(end.x,end.y,end.z,px,pz,1100)||
-             visibleEndpoint(entry.x,entry.y,entry.z,px,pz,1100))){
-            car.u=length-.001;car.speed=0;
-          }else car.u=nextU%length;
-          if(d2>1100**2||time<car.returnAt||!hasCamera&&!safeToShow(car,-dx,-dz,d2))continue;
+          car.u=(car.u+Math.min(car.speed*dt,Math.max(0,gap-6)))%length;
+          if(d2>1100**2||time<car.returnAt||!safeToShow(car,-dx,-dz,d2))continue;
           const [paint,trim]=car.kind!==PATROL&&d2>148**2?farPair:traffic[car.kind];
           if(paint.count>=paint.instanceMatrix.count)continue;
           track(car,point.x,point.y,point.z,Math.atan2(forward.x,-forward.z));
@@ -1911,7 +1892,7 @@
       const id=Math.floor(x/160)*1024+Math.floor(z/160);
       if(cell!==id){
         cell=id;walkSet.clear();
-        for(let j=-2;j<=2;j++)for(let k=-2;k<=2;k++){
+        for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
           const batch=walkCells.get(id+j*1024+k);
           if(batch)for(const r of batch)walkSet.add(r);
         }
@@ -1979,7 +1960,7 @@
             if(panic.flinch)o.geometry.attributes.flinch.array[o.count]=.76*sin(PI*clamp((time-panic.start)/.42,0,1));
             o.geometry.attributes.swing.array[o.count]=panic.run?.76*sin(time*13):0;
             plant(o,site.y,panic.run?cos(time*13):0);o.setMatrixAt(o.count++,m);
-            update.footTargets.push({x:panic.x,z:panic.z,y:site.y,fx,fz,ped:guest,speed:panic.run?3.6:0});continue;
+            update.footTargets.push({x:panic.x,z:panic.z,y:site.y,fx,fz,ped:guest});continue;
           }
           if(age<8)continue;
           const along=age<14?(age-8)/6:age>30?(36-age)/6:1;
@@ -1992,7 +1973,7 @@
           o.geometry.attributes.swing.array[o.count]=step*.38;
           plant(o,site.y,along===1?0:cos(age*6));
           o.setMatrixAt(o.count++,m);
-          update.footTargets.push({x,y:site.y,z,ped:guest,fx:dir*site.u,fz:dir*site.v,speed:along===1?0:.6});
+          update.footTargets.push({x,y:site.y,z,ped:guest,fx:dir*site.u,fz:dir*site.v});
         }
       }
     }
@@ -2002,12 +1983,7 @@
     }
     const fallRotation=new T.Matrix4(),walkSize=new T.Vector3();
     const parked={hit:{x:0,y:0,z:0,vx:0,vz:0},s:0,c:1,half:2.4,width:1.05};
-    function update(dt,time,px,pz,player,camera){
-      hasCamera=!!camera;
-      if(camera){
-        camera.updateMatrixWorld();
-        streetView.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      }
+    function update(dt,time,px,pz,player){
       crowdClock.value=time;
       dt=clamp(dt,0,.1);
       for(const batch of batches){
@@ -2016,7 +1992,7 @@
         batch.geometry.attributes.strideRate?.array.fill(0);
       }
       update.towTime=time;
-      update.patrols.length=update.footTargets.length=update.footAudio.length=nearby.length=contacts.length=0;
+      update.patrols.length=update.footTargets.length=nearby.length=contacts.length=0;
       const py=player?.y??0,hasPlayer=!!player;
       parked.s=sin(player?.yaw||0);parked.c=cos(player?.yaw||0);
       parked.half=player?.mode===0?.43:player?.mode===2?3.15:2.4;
@@ -2029,7 +2005,7 @@
       if(player)player.wrecks=wrecks.active;
       if(player)medical.update(dt,time,player);
       shopVisitors(time,px,pz,dt);
-      targets.clear();if(localTraffic)localTraffic(dt,px,py,pz,time,player,drawLocal,inCamera);else driveRamps(dt,px,py,pz,time,player?.weather==='Rain');
+      targets.clear();if(localTraffic)localTraffic(dt,px,py,pz,time,player,drawLocal);else driveRamps(dt,px,py,pz,time,player?.weather==='Rain');
       hazards.length=0;
       if(!realNY){
         roadHazard(player?.towTruck,8);
@@ -2094,37 +2070,19 @@
               const limit=Math.min(Math.max(0,back-4.81),car.u);
               if(travel < -limit){travel=-limit;car.speed=0;}
             }
-            const nextU=car.u+travel;
-            if(hasCamera&&nextU>=r.len){
-              const x=r.horiz?(sign===1?r.end:r.start):line+offset;
-              const z=r.horiz?line+offset:(sign===1?r.end:r.start);
-              const entryX=r.horiz?(sign===1?r.start:r.end):x;
-              const entryZ=r.horiz?z:(sign===1?r.start:r.end);
-              const y=r.surface?r.surface(x):upland(x,z);
-              const entryY=r.surface?r.surface(entryX):upland(entryX,entryZ);
-              if(visibleEndpoint(x,y,z,px,pz,reach)||visibleEndpoint(entryX,entryY,entryZ,px,pz,reach)){
-                travel=Math.max(0,r.len-car.u-.001);car.speed=0;
-              }
-            }
             car.u=(car.u+travel+r.len)%r.len;
             const along=sign===1?r.start+car.u:r.end-car.u;
             const x=r.horiz?along:line+offset,z=r.horiz?line+offset:along;
             const d2=(px-x)**2+(pz-z)**2;
-            if(d2>reach*reach||time<car.returnAt||!hasCamera&&!safeToShow(car,x-px,z-pz,d2))continue;
+            if(d2>reach*reach||time<car.returnAt||!safeToShow(car,x-px,z-pz,d2))continue;
             if(d2<bodyRange*bodyRange){
               const local=b||makeBody(car,r,lane);align(local);contacts.push(local);
             }else drawCar(r,lane,car,x,z,d2,b?.angle||0);
           }
         }
-        const walkRange=hasCamera?220:125;
-        const walkReach=walkRange+20;
-        if(across>walkReach||playerAlong<r.start-walkReach||playerAlong>r.end+walkReach)continue;
+        if(across>138||playerAlong<r.start-138||playerAlong>r.end+138)continue;
         for(const p of r.people){
-          // Reverse at the end of a sidewalk so a walker never jumps to its far end.
-          const period=2*r.len;
-          const progress=((p.u+p.dir*time*p.speed)%period+period)%period;
-          const walkDir=progress<r.len?p.dir:-p.dir;
-          const route=r.start+Math.min(progress,period-progress);
+          const route=r.start+((p.u+p.dir*time*p.speed)%r.len+r.len)%r.len;
           let x=r.horiz?route:p.line,z=r.horiz?p.line:route;
           // Some walkers cross at a corner during the matching signal phase.
           let crossing=0;
@@ -2145,7 +2103,7 @@
           const panic=reaction(p,time,dt);
           if(panic){
             x=panic.x;z=panic.z;p.diverted=true;
-            p.line=r.horiz?z:x;p.dir=walkDir;p.u=clamp((r.horiz?x:z)-r.start,0,r.len)-p.dir*time*p.speed;
+            p.line=r.horiz?z:x;p.u=(r.horiz?x:z)-r.start-p.dir*time*p.speed;
           }
           const hit=p.impact;
           if(hit?.collected)continue;
@@ -2160,13 +2118,13 @@
               const recovery=clamp((age-flight-.65)/1.15,0,1);
               tilt*=1-recovery;
               if(recovery===1){
-                p.dir=walkDir;p.u=clamp((r.horiz?x:z)-r.start,0,r.len)-p.dir*time*p.speed;
+                p.u=(r.horiz?x:z)-r.start-p.dir*time*p.speed;
                 p.line=r.horiz?z:x;p.impact=null;
               }
             }
           }
           const along=r.horiz?x:z,d2=(px-x)**2+(pz-z)**2;
-          if(d2>walkRange**2)continue;
+          if(d2>125**2)continue;
           if(!hit&&player&&!player.towing&&player.mode<2&&Math.abs(py-upland(x,z))<1.7){
             const speed=Math.hypot(player.vx,player.vz),dx=x-px,dz=z-pz;
             const side=dx*parked.c+dz*parked.s,front=dx*parked.s-dz*parked.c;
@@ -2190,11 +2148,10 @@
           const holstered=(bushwick||uptown)&&p.phase<.75&&p.outfit<6;
           const o=walkers[!realNY&&x>1386&&z< -4470&&z> -4794&&p.phase<1.25?p.kind+18:holstered?p.kind+12:p.outfit];if(o.count>=96)continue;
           const i=lower(r.cross,along-10.65),y=realNY?0:i<r.cross.length&&r.cross[i]<along+10.65?.016:.202;
-          const horizontal=crossing?!r.horiz:r.horiz,facing=crossing||walkDir;
-          const idle=hit||realNY&&p.phase<1.22&&r.len>56&&!crossing;
-          if(!p.impact)update.footTargets.push({x,z,y:upland(x,z)+y,ped:p,fx:panic?.fx??(horizontal?facing:0),fz:panic?.fz??(horizontal?0:facing),speed:panic?(panic.run?3.6:0):idle?0:p.speed});
-          const step=panic?(panic.run?1.7*sin(time*13):0):idle?0:sin(p.phase+time*p.speed*5.65);
-          matrix(x,upland(x,z)+y+lift+.18*Math.sin(tilt)+.028*step*step,z,crossing?!r.horiz:r.horiz,crossing||walkDir,p.sz);
+          const horizontal=crossing?!r.horiz:r.horiz,facing=crossing||p.dir;
+          if(!p.impact)update.footTargets.push({x,z,y:upland(x,z)+y,ped:p,fx:panic?.fx??(horizontal?facing:0),fz:panic?.fz??(horizontal?0:facing)});
+          const step=panic?(panic.run?1.7*sin(time*13):0):hit||realNY&&p.phase<1.22&&r.len>56&&!crossing?0:sin(p.phase+time*p.speed*5.65);
+          matrix(x,upland(x,z)+y+lift+.18*Math.sin(tilt)+.028*step*step,z,crossing?!r.horiz:r.horiz,crossing||p.dir,p.sz);
           if(panic?.fx!=null)m.makeRotationY(Math.atan2(-panic.fx,-panic.fz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+.03*step*step,z);
           if(hit?.shot)m.makeRotationY(Math.atan2(hit.vx,hit.vz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+lift+.18*sin(tilt),z);
           if(panic?.flinch)o.geometry.attributes.flinch.array[o.count]=.76*sin(PI*clamp((time-panic.start)/.42,0,1));
@@ -2230,7 +2187,7 @@
         }
       }
     }
-    update.patrols=[];update.footTargets=[];update.footAudio=[];update.nearby=nearby;
+    update.patrols=[];update.footTargets=[];update.nearby=nearby;
     update.targets=targets;update.wrecks=wrecks;
     update.missileHit=(v,t,apply,bullet=false,power=20)=>{
       const responder=medical.hit(v,t,apply,bullet,power);

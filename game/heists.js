@@ -302,7 +302,8 @@ function heistSystem(api){
   },land);
  }
  function walletTick(dt){
-  const life=!!p.lifeMode,value=life?api.data.cash+api.data.bank:api.data.lootTotal||0;
+  // Free Mode cash is a starting stake plus what jobs paid, less auto shop parts.
+  const life=!!p.lifeMode,value=life?api.data.cash+api.data.bank:Math.max(0,10000+(api.data.lootTotal||0)-(api.data.spent||0));
   if(value!==shown||life!==shownLife){
    const change=life===shownLife?value-shown:0;shown=value;shownLife=life;
    wallet.classList.toggle('free',!life);
@@ -396,6 +397,7 @@ function heistSystem(api){
   if(!r.started||p.mode!==1||distance(at)>16)return;
   if(++r.next<r.points.length){api.mark(r.points[r.next]);showBeams();return}
   const time=r.limit-r.left,gold=r.left>r.limit*.25,pay=gold?5000:3000,d=api.data,best=d.raceBest;
+  if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+pay;
   d.raceBest=Math.min(best||Infinity,time);d.races=(d.races||0)+1;save();
   endRace();earn(pay,'Street race');
   result(true,gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],['Target',r.limit+'s']],'Your take '+money(pay));
@@ -420,7 +422,7 @@ function heistSystem(api){
   if(!right||p.mode!==1||near>30||p.wanted||Math.abs(p.speed)>2)return;
   const cut=Math.round(b.pay*Math.min(1,p.damage||0)),net=b.pay-cut;
   boost=null;p.stolen=-1;api.clearGPS();earn(net,'Car order · '+b.to.name);
-  const d=api.data;d.orders=(d.orders||0)+1;save();
+  const d=api.data;d.orders=(d.orders||0)+1;if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+net;save();
   result(true,'ORDER PASSED',b.to.name+' · '+(cut?'A few scratches':'Not a mark on it'),[['Price',money(b.pay)],['Damage',(cut?'−':'')+money(cut)]],'Your take '+money(net));
  }
  const nearest=(type,from)=>doors.filter(a=>a.kind===type).sort((a,b)=>Math.hypot(from.x-a.x,from.z-a.z)-Math.hypot(from.x-b.x,from.z-b.z))[0];
@@ -552,20 +554,8 @@ function heistSystem(api){
   note('Watch the crowd: if someone gets up, put your crosshair on them before they reach the alarm. Press '+controls.name('KeyT')+' to switch loot, '+controls.name('KeyJ')+' to grab or drill, '+controls.name('KeyE')+' at the green exit. A clean job pays 15% more.');
   row('Walk away','Keep browsing the store','Cancel',close);
  }
- let reserving=false,aimRoom=null,aimHeld=0;
- function aimAtCashier(dt,armed){
-  const room=api.room,site=api.inside;
-  if(aimRoom!==room){aimRoom=room;aimHeld=0}
-  const ready=armed&&room?.store&&site&&!run&&!api.job&&!p.wanted&&p.mode===0&&p.health&&!remaining(site);
-  aim.hidden=!ready;
-  const linedUp=ready&&room.store.inSight(api.camera)===true;
-  const previous=aimHeld;
-  aimHeld=linedUp?Math.min(.7,aimHeld+Math.min(.1,dt)):0;
-  aim.classList.toggle('locked',!!linedUp);
-  aim.style.setProperty('--lock',aimHeld/.7*360+'deg');
-  if(!reserving&&previous<.7&&aimHeld>=.7)void begin(false,true);
- }
- async function begin(rush,direct=false){
+ let reserving=false;
+ async function begin(rush){
   const site=api.inside,room=api.room;
   if(!site||!room?.store||run||reserving||p.mode!==0||!p.health)return;
   if(api.job||p.wanted||remaining(site)){
@@ -599,12 +589,10 @@ function heistSystem(api){
   put(cycle,controls.name('KeyT')+' · Next');
   aim.hidden=false;
   api.bar.hidden=true;panel.hidden=false;
-  if(direct)start(run);
   updateRoom(0);
  }
  function flash(h,text){h.hint=text;h.until=h.elapsed+1.6}
  function start(h){
-  api.playerLine('cashier');
   h.witness=h.store.clerk;
   h.phase='collect';h.store.panic();aim.hidden=true;
   if(typeof multiplayer!=='undefined')multiplayer.phase('collect');
@@ -626,7 +614,6 @@ function heistSystem(api){
   if(h.online)multiplayer.loot(h.value);
   if(a.got>.999){
    a.got=1;a.taken=true;flash(h,'+'+money(a.value)+' · '+a.name);
-   if(a===h.store.points[0])api.playerLine('cash');
    if(h.used===6){h.returning=true;callout(h,'driver','Bag is full. Get out of there.','Bag is full. Time to go.')}
   }
  }
@@ -707,8 +694,7 @@ function heistSystem(api){
   if(hero.left<=0){
    h.store.down(hero.o);h.hero=null;h.heroAt=h.clock+8;h.trips++;
    h.time=h.trips===1?h.time*.55:h.time-5;
-   if(h.trips===1)pursuit.alarm(stars(h),hero.o,true);
-   radio('ALARM','A bystander called the police. They are coming sooner.');
+   radio('ALARM','Silent alarm tripped. They are coming sooner.');
   }
  }
  function depart(){
@@ -724,10 +710,9 @@ function heistSystem(api){
   }
   h.store3=h.store.points[3].got>0;
   h.phase='escape';h.inside=!h.response;h.store=h.task=h.hero=null;holding=false;
-  if(p.police&&!h.trips)pursuit.alarm(stars(h),h.witness);
+  if(p.police)pursuit.alarm(stars(h),h.witness);
   api.leave();
   if(!h.value){finish(false);return}
-  api.playerLine('escape');
   if(h.has.driver||h.coop)h.car=api.getaway();
   if(typeof multiplayer!=='undefined')multiplayer.phase('escape',h.coop?{car:{x:h.car.x,z:h.car.z}}:undefined);
   callout(h,'driver','Car is at the curb. Get in and drive!','Outside. Now lose them.');
@@ -915,5 +900,5 @@ function heistSystem(api){
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {truck,turf,tick:scoreTick,directory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {truck,turf,tick:scoreTick,directory,offer,plan,draw:()=>begin(false),get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get indoors(){return !!run&&run.phase!=='escape'}};
 }

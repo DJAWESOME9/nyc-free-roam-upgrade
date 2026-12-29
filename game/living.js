@@ -3,8 +3,6 @@ const aircraftCatalog=[
  {name:'Helicopter',price:35000},...planeTypes
 ];
 const modeKey='nyc.playMode';
-const towBoostMetersPerCharge=100;
-const towBoostCharge=3;
 function savedLifeMode(){
  try{return localStorage.getItem(modeKey)==='life'}catch{return false}
 }
@@ -89,50 +87,91 @@ function freeLife(ctx){
   if(heists.active)return note('Finish the getaway to order a car.');
   if(job)return note('Clock out to use your personal garage.');
   const tabs=document.createElement('div');tabs.className='garageTabs';page.append(tabs);
-  for(const name of ['Cars','Upgrades','Paint']){
+  for(const name of ['Cars','Auto shops']){
    const tab=btn(tabs,name,()=>{garageTab=name;open('Garage')});
    tab.setAttribute('aria-pressed',String(garageTab===name));
   }
+  if(garageTab==='Auto shops'){
+   note('Drive into an auto shop, stop, and press '+controls.name('KeyK')+' to buy engines, wheels, paint and parts.');
+   for(const a of [...shops].sort((a,b)=>distance(a)-distance(b)))row(a.name.replace(' · Repairs',''),gpsDistance(distance(a)),'Set GPS',()=>{mark({...a,service:false,name:a.name.replace(' · Repairs','')});close()});
+   if(atShop()&&p.mode===1)row('Open the shop','You are parked at one','Open',()=>open('Auto shop'));
+   return;
+  }
   const current=p.carStyle||0;
-  if(garageTab==='Cars'){
-   note('Choose a car for street delivery. Acceleration and grip are rated against the Comet GT at 100.');
-   const previews=garagePreviews(renderer);
-   garageCars.forEach(({name,type,power,grip,price},i)=>{
-    const owned=!price||has(name);
-    const item=row(name,type,owned?'Drive':fee(price),()=>{
-     if(inside||p.wanted||job)return say('Leave the building or finish your current activity');
-     if(p.mode===2)return say('Land and exit the aircraft before ordering a car');
-     if(price&&!buy(name,price))return;
-     close();ctx.car(i);
-    });
-    item.classList.add('garageCar');item.dataset.car=i;
-    item.classList.toggle('selected',i===current);
-    const stats=document.createElement('small');
-    stats.textContent='Accel '+Math.round(power*100)+' · Grip '+Math.round(grip*100);
-    item.firstChild.append(stats);
-    item.prepend(previews[i]);
+  note('Choose a car for street delivery. Acceleration and grip are rated against the Comet GT at 100.');
+  const previews=garagePreviews(renderer);
+  garageCars.forEach(({name,type,power,grip,price},i)=>{
+   const owned=!price||has(name);
+   const item=row(name,type,owned?'Drive':fee(price),()=>{
+    if(inside||p.wanted||job)return say('Leave the building or finish your current activity');
+    if(p.mode===2)return say('Land and exit the aircraft before ordering a car');
+    if(price&&!buy(name,price))return;
+    close();ctx.car(i);
    });
-   note('Factory colors shown. All cars reach 200 mph or 250 with boost.');
-   return;
-  }
-  if(garageTab==='Upgrades'){
-   note('Each performance upgrade applies to every car in your garage.');
-   for(const [label,cost,desc] of [
-    ['Turbo',2500,'25% more acceleration power. Top speed stays the same.'],
-    ['Sport tires',1500,'18% more tire grip for braking and cornering.'],
-    ['Reinforced chassis',4200,'About 37% less impact damage to the car.']
-   ])row(label,desc,has(label)?'Installed':fee(cost),()=>{if(!has(label)&&buy(label,cost)){equip();refresh(label+' installed')}});
-   if(p.lifeMode)row('Auto insurance','Half-price repairs and hospital bills',data.insurance?'Insured':'$1,800',()=>{if(!data.insurance&&buy('Insurance',1800)){data.insurance=true;save();refresh()}});
-   return;
-  }
-  note('Repaint '+garageCars[current].name+' · Saved with the car');
-  for(const [label,tint] of [['Factory',0],['Harbor blue',0x1259ca],['Burgundy',0x881939],['Pearl white',0xe4e7ef],['Carbon',0x232830],['Sunflower',0xffbe0d],['British racing green',0x084335],['Copper',0xb4582c],['Glacier silver',0xa8c3d5]]){
-   const paint=row(label,'Body paint',(data.colors[current]||0)===tint?'Applied':fee(320),()=>{
-    if((data.colors[current]||0)===tint||!pay(320,'Paint shop'))return;
-    data.colors[current]=tint;models[1].userData.paint(tint);save();refresh('Paint applied');
+   item.classList.add('garageCar');item.dataset.car=i;
+   item.classList.toggle('selected',i===current);
+   const stats=document.createElement('small');
+   stats.textContent='Accel '+Math.round(power*100)+' · Grip '+Math.round(grip*100);
+   item.firstChild.append(stats);
+   item.prepend(previews[i]);
+  });
+  note('Factory colors shown. All cars reach 200 mph or 250 with boost.');
+ }
+ // Auto shop: parts are bought per car and always cost money, in both modes.
+ const shopCash=()=>data.sandbox?Math.max(0,10000+(data.lootTotal||0)-(data.spent||0)):total();
+ function shopPay(cost,label){
+  if(!data.sandbox)return pay(cost,label);
+  if(shopCash()<cost){say('Not enough cash · Pull a job or a mission');return false}
+  data.spent=(data.spent||0)+cost;save();return true;
+ }
+ const tuneOf=style=>((data.tune??={})[style]??={engine:0,wheels:0,finish:'gloss',own:[]});
+ // Fit the current car with its bought parts. Borrowed and work vehicles stay stock.
+ let tuned='';
+ function tune(){
+  const style=p.carStyle||0,mine=!p.workName&&!(p.stolen!=null&&p.stolen>=0),t=mine?data.tune?.[style]:null;
+  const engine=shopEngines[t?.engine||0],wheels=t?.wheels||0,finish=t?.finish||'gloss';
+  const key=[models[1].uuid,engine.power,wheels,finish].join();
+  p.tunePower=engine.power;p.tuneTop=engine.top;p.tuneGrip=shopWheels[wheels].grip;
+  if(key===tuned)return;
+  tuned=key;
+  if(models[1].wheelMounts)fitWheels(models[1].wheelMounts,wheels);
+  models[1].userData.finish?.(shopFinishes.find(f=>f.id===finish));
+ }
+ function autoShopMenu(){
+  const here=atShop(),style=p.carStyle||0;
+  if(p.mode!==1||!here)return note('Drive a car into an auto shop and stop.');
+  if(p.workName||p.stolen!=null&&p.stolen>=0)return note('The shop only works on your own cars.');
+  const t=tuneOf(style),car=garageCars[style];
+  note(here.name.replace(' · Repairs','')+' · '+car.name+' · Cash '+money(shopCash()));
+  if(data.sandbox)note('Heists, missions and the story add to your cash.');
+  if(needsRepair())row('Repair','Bodywork, engine and tires',data.sandbox?'Free':money(repairCost()),()=>{completeRepair();open('Auto shop')});
+  // A bought part can be fitted again for free.
+  const part=(id,label,desc,price,fitted,fit,color)=>{
+   const owned=!price||t.own.includes(id);
+   const button=row(label,desc,fitted?'Fitted':owned?'Fit':money(price),()=>{
+    if(fitted)return;
+    if(!owned){if(!shopPay(price,label))return;t.own.push(id)}
+    fit();save();tune();refresh(label+' fitted');
    });
-   paint.style.borderLeft='9px solid #'+(tint||garageCars[current].color).toString(16).padStart(6,'0');
-  }
+   button.dataset.part=id;
+   if(color!=null)button.style.borderLeft='9px solid #'+color.toString(16).padStart(6,'0');
+  };
+  note('ENGINE');
+  shopEngines.forEach((e,i)=>part('engine'+i,e.name,e.note,e.price,t.engine===i,()=>t.engine=i));
+  note('WHEELS');
+  shopWheels.forEach((w,i)=>part('wheels'+i,w.name,w.note,w.price,t.wheels===i,()=>t.wheels=i,w.color));
+  note('PAINT');
+  const worn=data.colors[style]||0;
+  for(const [label,tint] of shopPaints)part('paint'+tint,label,'Body color',tint?320:0,worn===tint,()=>{data.colors[style]=tint;models[1].userData.paint(tint)},tint||car.color);
+  note('FINISH');
+  for(const f of shopFinishes)part('finish-'+f.id,f.name,'Paint finish',f.price,t.finish===f.id,()=>t.finish=f.id);
+  note('PARTS · fit every car you own');
+  for(const [label,cost,desc] of [
+   ['Turbo',2500,'25% more acceleration power.'],
+   ['Sport tires',1500,'18% more tire grip for braking and cornering.'],
+   ['Reinforced chassis',4200,'About 37% less impact damage to the car.']
+  ])row(label,desc,has(label)?'Installed':money(cost),()=>{if(!has(label)&&shopPay(cost,label)){data.assets.push(label);save();equip();refresh(label+' installed')}});
+  if(p.lifeMode)row('Auto insurance','Half-price repairs and hospital bills',data.insurance?'Insured':'$1,800',()=>{if(!data.insurance&&buy('Insurance',1800)){data.insurance=true;save();refresh()}});
  }
  function aircraftMenu(){
   if(heists.active)return note('Finish the getaway before calling an aircraft.');
@@ -177,9 +216,7 @@ function freeLife(ctx){
   }
  }
  function post(amount,label){
-  if(label==='Tow speed boost'&&data.history[0]?.[0]===label)data.history[0][1]+=amount;
-  else data.history.unshift([label,amount]);
-  if(data.history.length>15)data.history.length=15;save();
+  data.history.unshift([label,amount]);if(data.history.length>15)data.history.length=15;save();
  }
  function say(msg){if(menu){toast=msg;const o=page.querySelector('output');if(o)o.textContent=msg}else ctx.notify(msg)}
  function pay(cost,label,force=false){
@@ -222,9 +259,7 @@ function freeLife(ctx){
  const needsRepair=()=>p.damage>0||p.flatTires||p.disabled;
  const shops=doors.filter(a=>a.kind==='Garage'&&/Motors|Motor Works|Auto|Towing/.test(a.name))
   .map(a=>{const bay=shiftBay(a,city);return bay&&{...bay,name:a.name+' · Repairs',service:true}}).filter(Boolean);
- let shopVisit=null,shopDriving=false;
  function atShop(){
-  if(shopVisit)return shopVisit;
   return shops.find(a=>distance(a)<=12&&Math.abs(p.y-a.y)<3&&p.grounded);
  }
  function stopped(){return Math.hypot(p.vx||0,p.vz||0)<.5&&Math.abs(p.speed)<.5}
@@ -232,18 +267,17 @@ function freeLife(ctx){
   if(atShop())return stopped()?'Review repair estimate':'Stop for repairs';
   return p.disabled?'Call Harbor Towing':'Find repair shop';
  }
- let tow=null,towSaveIn=0,towBoostMeters=0,bayUnload=null;
+ let tow=null,towSaveIn=0;
  const towKey=realNY?'manhattanTow':'regionalTow';
  function checkpointTow(){
   if(!tow||!data[towKey])return;
-  data[towKey].progress={...tow.snapshot(),boostMeters:towBoostMeters,bayElapsed:bayUnload?.elapsed};
+  data[towKey].progress=tow.snapshot();
   save();towSaveIn=.75;
  }
  addEventListener('pagehide',checkpointTow);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpointTow()});
  function startTow(quote,progress){
   tow=towService(scene,city,p,quote,progress,life);
-  towBoostMeters=progress?.boostMeters??0;
   p.towing=true;p.towTruck=tow.truck.position;target=quote.shop;
   towSaveIn=.75;
  }
@@ -266,74 +300,28 @@ function freeLife(ctx){
   }
   if(!p.disabled||p.mode!==1){delete data[towKey];save();return}
   if(ticket.delivered){
-   enterRepairBay(shop);open('Repair shop');return;
+   Object.assign(p,{x:shop.x,y:shop.y,z:shop.z,yaw:shop.yaw,view:shop.yaw,grounded:true});
+   open('Repair shop');return;
   }
   startTow({shop,winch:ticket.winch,points:ticket.points.map(v=>new T.Vector3(...v))},ticket.progress);
  }
- function parkAtShop(shop){
-  Object.assign(p,{x:shop.x,y:shop.y,z:shop.z,yaw:shop.yaw,view:shop.yaw,
-   orbit:0,pitch:0,vx:0,vy:0,vz:0,speed:0,sideSpeed:0,tilt:0,roll:0,grounded:true});
- }
- function enterRepairBay(shop){
-  parkAtShop(shop);
-  shopVisit=shop;
-  enter(doors.find(a=>a.kind==='Garage'&&a.name+' · Repairs'===shop.name));
-  const bay=room.directory.find(point=>point.name==='Service bay');
-  if(bay)room.go(bay);
- }
- function startBayUnload(){
-  enterRepairBay(tow.shop);
-  const elapsed=data[towKey].progress?.bayElapsed??0;
-  const pose=towBayPose(elapsed);
-  bayUnload={elapsed,pose};
-  tow.poseLift(pose.lift,pose.extension);
-  bar.hidden=true;
-  checkpointTow();
- }
  function finishTow(delivered){
   tow.dispose();tow=null;p.towing=false;p.towTruck=null;
-  document.body.classList.remove('towing');$('footAction').textContent='Brake';
   if(delivered)data[towKey].delivered=true;
   else delete data[towKey];
   target=null;clearGPS();save();
  }
  function towStep(dt){
   if(!tow)return;
-  if(!p.health||p.crashed){
-   if(bayUnload){bayUnload=null;leave()}
-   finishTow(false);return;
-  }
+  if(!p.health||p.crashed){finishTow(false);return}
   const phase=tow.phase;
-  if(phase==='Unloading'){
-   if(!bayUnload)startBayUnload();
-   const elapsed=Math.min(towBayDuration,bayUnload.elapsed+dt);
-   const pose=towBayPose(elapsed);
-   tow.rollWheels(pose.truckOffset-bayUnload.pose.truckOffset);
-   tow.poseLift(pose.lift,pose.extension);
-   bayUnload={elapsed,pose};
-   if(elapsed===towBayDuration){
-    bayUnload=null;finishTow(true);bar.hidden=false;open('Repair shop');
-   }else if((towSaveIn-=dt)<=0)checkpointTow();
-   return;
-  }
-  const fast=phase==='Transport'&&ctx.down('Space')&&(data.sandbox||total()>=towBoostCharge);
-  const remaining=tow.remaining;
-  tow.update(dt,fast);
-  if(fast&&!data.sandbox){
-   towBoostMeters+=remaining-tow.remaining;
-   const charges=Math.floor(towBoostMeters/towBoostMetersPerCharge);
-   if(charges){
-    towBoostMeters-=charges*towBoostMetersPerCharge;
-    data[towKey].progress={...tow.snapshot(),boostMeters:towBoostMeters};
-    pay(charges*towBoostCharge,'Tow speed boost',true);
-    towSaveIn=.75;
-   }
-  }
-  if(tow.phase==='Unloading')startBayUnload();
-  else{
+  if(!tow.update(dt,ctx.down('Space'))){
    towSaveIn-=dt;
    if(towSaveIn<=0||phase!==tow.phase)checkpointTow();
+   return;
   }
+  finishTow(true);ctx.clear();p.orbit=p.pitch=0;p.view=p.yaw;
+  open('Repair shop');
  }
  function shopMenu(){
   if(!p.lifeMode||p.mode!==1||!needsRepair())return note('Bring a damaged car for service.');
@@ -390,10 +378,10 @@ function freeLife(ctx){
   p.flatTires=false;p.tireMask=0;p.damage=0;p.disabled=false;models[1].userData.repair();rememberCar();
   if(target?.service)clearGPS();
   if(menu)close();
-  if(shopVisit)showShopActions();
   if(cost)say('Repaired · '+fee(cost));
  }
  function close(){
+  if(menu==='Auto shop')Object.assign(p,{orbit:0,zoom:1});
   shell.hidden=true;menu='';toast='';p.paused=false;sound.volume(p);ctx.clear();$('game').focus();
  }
  function btn(parent,label,fn){
@@ -460,14 +448,17 @@ function freeLife(ctx){
   if(tow||p.callingTow)return;
   if(!p.health||p.crashed||trip||jail||p.ride||p.paused&&!menu)return;
   if(name==='Garage'&&menu!=='Garage')garageTab='Cars';
-  ctx.clear();held=queued=false;menu=name;p.paused=name!=='Repair shop';
+  ctx.clear();held=queued=false;if(name==='Auto shop'&&menu!=='Auto shop')Object.assign(p,{orbit:2.25,zoom:.65,pitch:0});
+  menu=name;p.paused=name!=='Repair shop'&&name!=='Auto shop';
   if(!p.paused)burst=0;
   sound.volume(p);shell.hidden=false;page.replaceChildren();page.scrollTop=0;
+  // The shop sits to one side so the car stays in view while parts go on.
+  shell.classList.toggle('side',name==='Auto shop');
   const header=document.createElement('header');page.append(header);
   btn(header,name==='Phone'?'‹':'Home',()=>name==='Phone'?close():open());
   const title=document.createElement('h2');title.textContent=name;header.append(title);btn(header,'×',close);
   const account=document.createElement('div');account.className='account';
-  account.innerHTML=data.sandbox?'<div><small>Free Mode</small>Unlimited</div><div><small>Police</small>'+(p.police?'On':'Off')+'</div><div><small>Rep</small>'+data.rep+'</div>':'<div><small>Cash</small>'+money(data.cash)+'</div><div><small>Bank</small>'+money(data.bank)+'</div><div><small>Rep</small>'+data.rep+'</div>';page.append(account);
+  account.innerHTML=data.sandbox&&name==='Auto shop'?'<div><small>Cash to spend</small>'+money(shopCash())+'</div><div><small>Police</small>'+(p.police?'On':'Off')+'</div><div><small>Rep</small>'+data.rep+'</div>':data.sandbox?'<div><small>Free Mode</small>Unlimited</div><div><small>Police</small>'+(p.police?'On':'Off')+'</div><div><small>Rep</small>'+data.rep+'</div>':'<div><small>Cash</small>'+money(data.cash)+'</div><div><small>Bank</small>'+money(data.bank)+'</div><div><small>Rep</small>'+data.rep+'</div>';page.append(account);
   page.append(document.createElement('output'));
   if(name==='Phone'){
    row(p.lifeMode?'Life Mode':'Free Mode',p.lifeMode?'Wallet active · Police on':'All purchases are free','Switch',()=>open('Settings'));
@@ -551,6 +542,8 @@ function freeLife(ctx){
    shopMenu();
   }else if(name==='Garage'){
    garageMenu();
+  }else if(name==='Auto shop'){
+   autoShopMenu();
   }else if(name==='Aircraft'){
    aircraftMenu();
   }else if(name==='Wardrobe'){
@@ -795,7 +788,7 @@ function freeLife(ctx){
  const heists=heistSystem({p,doors,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,
   getaway(){const car=ctx.getaway();findCar(car);return car},
-  city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,
+  city,life,hurt:ctx.hurt,gunshot:()=>sound.hit(.25),
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
   ammo(n){if(firearms.includes(data.gear)){data.reserve[data.gear]=(data.reserve[data.gear]||0)+n;save()}},
   arm(){
@@ -827,40 +820,17 @@ function freeLife(ctx){
   get room(){return room},get inside(){return inside},get data(){return data},get job(){return job},
   restoreBar(){selectGear(0);bar.hidden=false}
  });
- const storeAimPose={draw:1};
- function armedInStore(){return !!room?.store&&firearms.includes(data.gear)}
- function toggleStoreGun(){
-  if(armedInStore())selectGear(0);
-  else{
-   const gun=[data.lastGun,...firearms].find(id=>firearms.includes(id)&&owns(id));
-   if(gun)selectGear(gun);
-   else say('Equip a firearm in Gear first');
-  }
- }
  function enter(a,n=0,arrival=null){
   if(menu)close();
   if(room)room.dispose();
-  inside=a;floor=n;search=0;room=arrival?.room??(a.embed&&!n&&!shopVisit?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a),shopVisit?models[1]:null));
+  inside=a;floor=n;search=0;room=arrival?.room??(a.embed&&!n?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a)));
   // The street is only drawn behind the room for someone who walked in from it.
-  room.compose=!shopVisit&&a.embed&&!n&&(arrival||Math.hypot(p.x-a.x,p.z-a.z)<8)?composeFor(a):null;
+  room.compose=a.embed&&!n&&(arrival||Math.hypot(p.x-a.x,p.z-a.z)<8)?composeFor(a):null;
   if(arrival)room.arrive(arrival.side);
   hideCity(true,!!arrival);
-  if(shopVisit)showShopActions();
-  else barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open('Inside')],['Exit',leave]]);
+  barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open('Inside')],['Exit',leave]]);
   bar.children[1].append(Object.assign(document.createElement('kbd'),{textContent:controls.name('KeyL')}));
-  if(room.store&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw / holster',toggleStoreGun);
- }
- function showShopActions(){
-  barText(inside.name,needsRepair()?
-   [['Repair estimate',()=>open('Repair shop')],['Exit',leave]]:
-   [['Get in car',boardShopCar]]);
- }
- function boardShopCar(){
-  if(!shopVisit||needsRepair()||shopDriving)return;
-  ctx.clear();shopDriving=true;
-  const hint=matchMedia('(pointer:coarse)').matches?'Push the stick forward to drive out':
-   'Drive out · '+controls.name('KeyW')+' to accelerate · '+controls.name('KeyS')+' to reverse';
-  barText(hint,[]);
+  if(room.store&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw gun',()=>heists.draw());
  }
  // The lift has shut its doors: swap floors underneath it and carry on riding.
  function rideTo(n){
@@ -868,18 +838,14 @@ function freeLife(ctx){
   enter(inside,n);room.board(pose,from);
  }
  function leave(walkOut=false){
-  if(bayUnload)return;
   if(menu)close();
-  const walking=walkOut===true&&inside?.u!=null&&!shopVisit;
-  const drivingOut=shopDriving;
-  if(shopVisit){
-   parkAtShop(shopVisit);shopVisit=null;shopDriving=false;
-  }else if(inside?.u!=null){
+  const walking=walkOut===true&&inside?.u!=null;
+  if(inside?.u!=null){
    const a=inside,yaw=a.yaw+Math.PI;
    Object.assign(p,{x:a.x,y:a.y,z:a.z,yaw,view:yaw,orbit:0,pitch:0,vx:0,vz:0,vy:0,speed:0,sideSpeed:0,grounded:true});
   }
   portals.reset();
-  room?.dispose();room=inside=null;heists.aimAtCashier(0,false);hideCity(false,walking||drivingOut);search=0;
+  room?.dispose();room=inside=null;hideCity(false,walking);search=0;
  }
  function topFloor(a){
   return a.kind!=='Mall'&&a.b&&a.b.h-a.y>12?Math.max(1,Math.floor((a.b.h-a.y)/4)-1):0;
@@ -1071,7 +1037,6 @@ function freeLife(ctx){
    else note('Train services are available on the regional map.');
   }
   if(activity==='Aircraft')row('Terminal departures','Choose a helicopter or plane','Aircraft',()=>open('Aircraft'));
-  if(shopVisit&&needsRepair())row('Repair shop','Review repair estimate','Open',()=>open('Repair shop'));
   if(['Banking','Wardrobe','Garage'].includes(activity))row(activity,indoorActivityLabels[activity],'Open',()=>open(activity));
   if(activity==='Museum guide'){
    const exhibits={
@@ -1217,15 +1182,6 @@ function freeLife(ctx){
    if(r.done)alight();return true;
   }
   if(!inside)return false;
-  if(bayUnload){
-   towStep(dt);
-   if(bayUnload){room.renderDelivery(camera,renderer,tow.truck,bayUnload.pose);return true}
-   if(!inside)return false;
-  }
-  if(shopDriving){
-   if(room.driveOut(camera,renderer,t,dt,dir))leave();
-   return true;
-  }
   projectiles(dt,t);
   heists.tick();
   if(heists.indoors){
@@ -1237,15 +1193,13 @@ function freeLife(ctx){
    search+=dt;bar.firstChild.textContent='Police searching · '+Math.ceil(12-search)+'s';
    if(search>=12){surrender();return true}
   }
-  const armed=armedInStore()&&!room.exiting;
-  const crossed=room?.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),armed?storeAimPose:null,models[0],p.crouch);
+  const crossed=room?.render(camera,renderer,t,dt,dir,turn,dragX,dragY,ctx.down('ShiftLeft','ShiftRight'),null,models[0],p.crouch);
   if(crossed?.floor!==undefined){if(!jail)rideTo(crossed.floor);return true}
   if(crossed&&!jail){leave(true);return true}
-  heists.aimAtCashier(dt,armed&&!menu&&!p.paused);
   liftButtons();
   if(room&&!jail&&!p.wanted){
    const level=inside.kind==='Mall'?'L'+(room.level+1)+' · ':floor?'Floor '+floor+' · ':'';
-   const label=shopVisit&&!needsRepair()?controls.name('KeyE')+' · Get in car':room.nearExit()&&Math.cos(room.location.yaw)<-.32?
+   const label=room.nearExit()&&Math.cos(room.location.yaw)<-.32?
     (room.exiting?'Walk outside':controls.name('KeyE')+' · Open exit'):(innerWidth>760?inside.name+' · ':'')+level+room.here().name;
    const car=room.lift;
    const text=car?.busy?'Elevator · '+(car.floor?'Floor '+car.floor:'Ground floor'):room.aboard()?controls.name('KeyE')+' · Up · Q · Down':label;
@@ -1737,10 +1691,7 @@ function freeLife(ctx){
     if(i===9)leftShot=!leftShot;
    }
   }
-  if(firearms.includes(i)){
-   ctx.worldGunshot(p,.65);
-   multiplayer.fireSound();
-  }else if(i!==8)sound.hit(.2);
+  if(i!==8)sound.hit(cap?.65:.2);
   const dir=sight.ray(camera);
   if(i===8){throwGrenade(t,dir);return}
   const focus=range+camera.position.distanceTo(new T.Vector3(p.x,p.y,p.z));
@@ -1831,11 +1782,7 @@ function freeLife(ctx){
   }
   ped.panic={start:t,until:t+3.8,flinch:true,run:Math.random()<.68,x:a.x,z:a.z,fromX:p.x,fromZ:p.z,
    fx:dx/Math.max(.01,d),fz:dz/Math.max(.01,d)};
-  if(t>=nextCry){
-   const reply=()=>ctx.worldLine('civilian',2,d,a);
-   if(!sound.playerLine('pedestrian',reply))reply();
-   nextCry=t+4;
-  }
+  if(t>=nextCry){sound.line('civilian',2,d);nextCry=t+4}
  }
  function surrender(){
   if(!p.wanted)return;
@@ -1856,7 +1803,7 @@ function freeLife(ctx){
   say(receipt);
  }
  function update(dt,t){
-  if(menu==='Repair shop'&&(!p.health||p.crashed||p.mode!==1))close();
+  if((menu==='Repair shop'||menu==='Auto shop')&&(!p.health||p.crashed||p.mode!==1))close();
   roadside.update(dt);rememberCar();heists.street(dt);
   rail?.ambient(t,p);
   const arrival=portals.update(p,dt,ctx.nearby);
@@ -1916,15 +1863,9 @@ function freeLife(ctx){
   if(trip){if(k==='KeyC')trip.view=(trip.view+1)%3;if(!p.lifeMode&&(k==='KeyE'||k==='Escape'))alight(true);return true}
   if(heists.keyPress(k))return true;
   if(inside&&room.store&&(k==='KeyZ'||k==='KeyQ')){
-   if(k==='KeyQ')choose();else toggleStoreGun();
+   if(k==='KeyQ')choose();else heists.draw();
    return true;
   }
-  if(shopDriving){
-   if(['KeyW','KeyS','ArrowUp','ArrowDown'].includes(k))ctx.keys.add(k);
-   return true;
-  }
-  if(shopVisit&&!needsRepair()&&k==='KeyE'){boardShopCar();return true}
-  if(shopVisit&&!needsRepair()&&k==='Escape')return true;
   if(inside&&k==='KeyE'&&room.nearExit()&&Math.cos(room.location.yaw)<-.32){room.openExit();return true}
   if(inside&&room.lift&&room.aboard()&&(k==='KeyE'||k==='KeyQ')){
    const car=room.lift;liftStep(k==='KeyQ'?car.floor-1:car.floor<car.top?car.floor+1:0);return true;
@@ -1970,5 +1911,5 @@ function freeLife(ctx){
   earn(receipt.amount,data.sandbox?label+' · '+money(receipt.amount):label);
   save();
  }
- return {drawVenue,wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,atShop,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ return {drawVenue,wheel,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

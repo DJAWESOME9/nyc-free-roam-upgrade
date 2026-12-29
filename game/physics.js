@@ -385,7 +385,8 @@ function createPhysics(city,p,life,callbacks={}) {
     p.steer=damp(p.steer,targetSteer,response,dt);
     const model=garageCars[p.carStyle||0];
     const heavy=p.workRig==='bus'?.45:p.workRig==='tow'?.53:p.workRig?.62:1;
-    const lateralLimit=drift?32*model.grip:(18+6*agility+46*cornering)*model.grip;
+    const rubber=model.grip*(p.tuneGrip||1);
+    const lateralLimit=drift?32*rubber:(18+6*agility+46*cornering)*rubber;
     const lock=min(speed*(.195+.08*agility),1.65+.49*agility,lateralLimit/(speed+1))*Math.sqrt(heavy);
     yawRate=damp(yawRate,p.steer*sign(p.speed)*lock*(drift?1.18:1-.18*high),unwind?15:11,dt);
     p.yaw+=(yawRate+spin)*dt;spin*=exp(-2.8*dt);
@@ -398,7 +399,7 @@ function createPhysics(city,p,life,callbacks={}) {
     pedal=damp(pedal,p.braking?0:drive,abs(drive)>abs(pedal)?6.6:18,dt);
     boostLevel=damp(boostLevel,boost&&drive>0&&!p.braking?1:0,7,dt);
     const maxMph=vehicleLimits.car[0]+(vehicleLimits.car[1]-vehicleLimits.car[0])*boostLevel;
-    const top=(flats?max(.32,.8-.12*flats):1)*(drive<0?14:maxMph*MPH_TO_MPS*heavy)*(1-.5*wear**1.7);
+    const top=(flats?max(.32,.8-.12*flats):1)*(drive<0?14:maxMph*MPH_TO_MPS*heavy*(p.tuneTop||1))*(1-.5*wear**1.7);
     const slopeForce=9.81*sin(p.tilt);
     if(!drive&&abs(forward)<.15&&abs(slopeForce)<3)forward=0;
     else forward-=slopeForce*dt;
@@ -406,7 +407,7 @@ function createPhysics(city,p,life,callbacks={}) {
       const braking=(p.disabled?7:drift?8.7:brake?23:20)*Math.sqrt(model.grip);
       forward=slow(forward,braking*grip*dt);
     }else if(drive){
-      const power=(p.turbo?1.25:1)*(drive<0?8:12.4+5.2*boostLevel)*engine*heavy*model.power;
+      const power=(p.turbo?1.25:1)*(drive<0?8:12.4+5.2*boostLevel)*engine*heavy*model.power*(p.tunePower||1);
       const ratio=abs(forward)/top;
       if(ratio<1)forward=limit(forward+pedal*power*(1-.82*ratio**2)*dt,-top,top);
       else forward=slow(forward,min(abs(forward)-top,dt*6.8));
@@ -414,7 +415,7 @@ function createPhysics(city,p,life,callbacks={}) {
     // A finite lateral tyre force makes inertia visible through turns. Locking
     // the rear tyres lowers available grip and releases it smoothly on exit.
     if(flats)forward=slow(forward,flats*(.25+speed*.032)*dt);
-    const maxGrip=(drift?5.2:brake?13.5:(26+50*cornering)*model.grip)*grip*(1-.14*(rl+rr));
+    const maxGrip=(drift?5.2:brake?13.5:(26+50*cornering)*rubber)*grip*(1-.14*(rl+rr));
     side=slow(side,min(abs(side)*(1-exp(-(drift?2.8:14+18*cornering)*dt)),maxGrip*dt));
     if(abs(side)<.008)side=0;
     p.slip=damp(p.slip,limit((abs(side)-.7)/6+(brake?speed*.013:0),0,1),12,dt);
