@@ -61,5 +61,5 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 
 - Codex integrated the armored truck job with multiplayer heist settlement. The game now loads storefronts.js for visible street interiors and keeps playable indoor rooms separate. Preserve the armored.js, storefronts.js and multiplayer.js script tags in future index updates.
 
-- Map: M opens it (Tab too), game keeps running while open (p.mapOpen), sound ducks. Sound is the top button only, no key.
+- Map: M opens it (Tab too), game keeps running while open (p.mapOpen), sound ducks to about a quarter (DJ asked for a deeper dip, Dec 28). Sound is the top button only, no key.
 - Surrender button moved below the star meter.
