@@ -133,15 +133,18 @@ function boot(){
  }
  function hurt(amount,source){
   if(!p.health||t<hitUntil||amount<1)return;
-  p.health=Math.max(0,p.health-Math.ceil(amount));hitUntil=t+.9;healAt=t+8;
+  p.health=Math.max(0,p.health-Math.ceil(amount));hitUntil=t+.9;healAt=t+5;
   if(!p.health)startDeath(source);
  }
  function startDeath(source){
   p.downUntil=t+2;
   fatalSource=Number.isFinite(source?.x)&&Number.isFinite(source?.z)?{x:source.x,z:source.z}:null;
  }
+ // Five quiet seconds after the last hit, health creeps back and the bar glows.
  function recoverHealth(dt){
-  if(p.health>0&&p.health<100&&!p.crashed&&t>=healAt)p.health=Math.min(100,p.health+dt*.65);
+  const regaining=p.health>0&&p.health<100&&!p.crashed&&t>=healAt;
+  if(regaining)p.health=Math.min(100,p.health+dt*1.5);
+  $('health').classList.toggle('regen',regaining);
  }
  function shootDown(){
   if(p.mode!==2||p.crashed||!p.health)return;
@@ -1134,7 +1137,7 @@ function boot(){
   if(!p.health)return;
   p.health=Math.min(p.health,health);
   if(!p.health)startDeath(source);
-  healAt=t+8;
+  healAt=t+5;
  },bag=>{
   if(bag){
    forcedBagChase=!p.police;
