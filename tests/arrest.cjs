@@ -1,6 +1,6 @@
 module.exports=async(page,assert)=>{
  const result=await page.evaluate(()=>{
-  const {p,city,life,pursuit,render,restart}=test;
+  const {p,city,life,pursuit,render,restart,models}=test;
   const check=(value,message)=>{if(!value)throw Error(message)};
   test.world.setPlayMode(true);
   Object.assign(p,{mode:0,paused:false,health:100});
@@ -14,7 +14,7 @@ module.exports=async(page,assert)=>{
    const bridge=city.bridges[0],x=(bridge.x1+bridge.x2)/2,y=bridge.heightAt(x),z=bridge.z+9;
    Object.assign(p,{x,y,z:z+1.94,yaw:Math.PI/2,view:Math.PI/2,grounded:true});
    life.nearby.length=0;
-   life.nearby.push({x,y,z,yaw:Math.PI/2,car:{speed:0,kind:0,col:0x773333}});
+   life.nearby.push({x,y,z,yaw:Math.PI/2,car:{speed:0,kind:0,col:0x773333,jackFights:false}});
    test.jack();
    check(test.transfer&&test.driver,'Could not start bridge carjacking');
    const observed=test.driver;
@@ -28,7 +28,7 @@ module.exports=async(page,assert)=>{
   }
 
   const x=p.x+1.94,z=p.z,y=p.y;
-  life.nearby.unshift({x,y,z,yaw:0,car:{speed:0,kind:0,col:0x773333}});
+  life.nearby.unshift({x,y,z,yaw:0,car:{speed:0,kind:0,col:0x773333,jackFights:false}});
   test.jack();
   check(test.driver&&test.transfer&&p.mode===0,'Driver must appear while the player stays on foot');
   step(1.05);
@@ -148,6 +148,7 @@ module.exports=async(page,assert)=>{
 
    officer.model.position.set(p.x,p.y,p.z-1.3);p.view=0;
    check(pursuit.punch(test.t)&&officer.hp>0&&officer.hp<officer.maxHP,'One punch should damage the officer without taking them out');
+   officer.stun=test.t+4;
    step(3);
    Object.assign(p,{grounded:true});
    pursuit.restrain(test.t,'Stunned',2.55);
@@ -176,6 +177,76 @@ module.exports=async(page,assert)=>{
    check(car.driver.paper.visible&&!citation.hidden&&citation.textContent.includes('Reckless driving')&&citation.textContent.includes('$250'),'Officer did not present the correct paper citation');
    check(pursuit.takeTicket()&&!citation.hidden&&citation.textContent.includes('Citation paid'),'Could not accept the ticket at the window');
    check(p.mode===1&&!p.wanted&&wallet()===Math.max(0,beforeTicket-250),'Citation did not settle the one-star stop');
+   check(car.model.visible&&car.driver.model.visible&&car.driver.phase==='back','Paying the ticket removed the officer or cruiser');
+   const departureOrigin={x:car.x,z:car.z};
+   for(let frame=1;frame<=180;frame++)pursuit.update(1/30,ticketTime+8+frame/30);
+   check(car.model.visible&&!car.driver.phase&&Math.hypot(car.x-departureOrigin.x,car.z-departureOrigin.z)>1,'Officer did not return to the cruiser and drive away');
+   pursuit.reset();
+
+   function startStop(){
+    pursuit.dispatch({points:10,spot:{...p}});
+    Object.assign(car,{x:p.x,z:p.z+5,y:p.y,yaw:0,speed:0});
+    car.model.visible=true;car.model.position.set(car.x,car.y,car.z);
+    const start=test.t;
+    pursuit.update(.3,start);
+    car.sees=true;car.speed=0;
+    pursuit.drive(car,1/30,start+1.1);
+    check(car.driver?.phase==='exit','Could not start a traffic stop for the flight test');
+    pursuit.footPatrol(1/30,start+2.05);
+    return start+2.05;
+   }
+
+   const driverPosition={x:p.x,y:p.y,z:p.z};
+   const driveOff=startStop();
+   p.z-=22;p.speed=8;
+   for(let frame=1;frame<=150&&car.parked;frame++)pursuit.footPatrol(1/30,driveOff+frame/30);
+   check(!car.parked&&!car.driver.phase,'Officer did not get back in the cruiser after the driver fled');
+   const parkedZ=car.z;
+   for(let frame=1;frame<=30;frame++)pursuit.update(1/30,driveOff+5+frame/30);
+   check(car.z<parkedZ-1,'Cruiser did not pursue the fleeing driver');
+   p.speed=0;
+   Object.assign(car,{x:p.x,z:p.z+5,speed:0});
+   car.model.position.set(car.x,car.y,car.z);
+   pursuit.drive(car,1/30,driveOff+7);
+   check(car.driver.phase==='exit','Officer did not exit after catching the fleeing driver');
+   pursuit.footPatrol(1/30,driveOff+8);
+   const arrestSide=p.driverDoorSide(car.driver.model.position);
+   car.driver.model.position.set(p.x+arrestSide*1.94*Math.cos(p.yaw),p.y,p.z+arrestSide*1.94*Math.sin(p.yaw));
+   pursuit.footPatrol(1/30,driveOff+8.1);
+   pursuit.footPatrol(1/30,driveOff+8.8);
+   check(p.restrained==='Grabbed'&&!pursuit.canTakeTicket(),'Officer offered another ticket after the driver fled');
+   step(1);
+   pursuit.reset();
+
+   Object.assign(p,driverPosition,{mode:1,speed:0,grounded:true});
+   const runOff=startStop(),runner=car.driver;
+   p.mode=0;p.z-=4;
+   const initialGap=Math.hypot(p.x-runner.model.position.x,p.z-runner.model.position.z);
+   runner.sees=true;
+   pursuit.footPatrol(.1,runOff+.1);
+   check(runner.phase==='run'&&Math.hypot(p.x-runner.model.position.x,p.z-runner.model.position.z)<initialGap,'Officer did not chase on foot');
+   runner.model.position.set(p.x,p.y,p.z+1.2);
+   pursuit.footPatrol(1/30,runOff+.2);
+   check(p.restrained==='Grabbed','Officer did not try to arrest the fleeing player on foot');
+   const arrestScreen=document.querySelector('#arrestScreen'),detain=p.detain;
+   let detained=0;
+   p.detain=()=>{detained++;pursuit.reset()};
+   try{
+    pursuit.footPatrol(1/30,runOff+3);
+    check(p.cuffing&&!p.cuffed&&arrestScreen.hidden&&!pursuit.resist(),'Officer did not begin handcuffing after the struggle');
+    for(let frame=1;frame<=27;frame++)pursuit.footPatrol(1/30,runOff+3+frame/30);
+    check(p.cuffed,'Cuffing did not finish');
+    render(0);
+    const cuffs=models[0].sockets.hands.map(hand=>hand.getObjectByName('Police handcuff'));
+    check(p.cuffed&&cuffs.every(cuff=>cuff?.visible),'Handcuffs were not visible on both wrists');
+    pursuit.footPatrol(1/30,runOff+4.4);
+    render(0);
+    check(!arrestScreen.hidden&&arrestScreen.textContent==='ARRESTED'&&!detained,'Arrest screen was not shown before custody');
+    pursuit.footPatrol(1/30,runOff+6.1);
+    render(0);
+    check(detained===1&&arrestScreen.hidden&&cuffs.every(cuff=>!cuff.visible),'Arrest did not transition cleanly to custody');
+   }finally{p.detain=detain;pursuit.reset()}
+   Object.assign(p,driverPosition,{mode:1,speed:0,grounded:true});
 
    const feet=life.footTargets.splice(0), patrols=life.patrols.splice(0);
    try{
@@ -193,7 +264,22 @@ module.exports=async(page,assert)=>{
    }finally{life.footTargets.splice(0,Infinity,...feet);life.patrols.splice(0,Infinity,...patrols)}
    pursuit.reset();
   }finally{city.obstacle=obstacle}
-  return 'Driver exit, bridge footing, stolen-car recognition, witnessed and unseen plate changes, pull-over warning, window citation, arrest after refusal, and witness checks for a fatal collision';
+  Object.assign(p,{...street,mode:0,health:100,grounded:true});
+  restart();
+  const contestCar=()=>({x:p.x+1.94,y:p.y,z:p.z,yaw:0,car:{speed:0,kind:0,col:0x773333,jackFights:true}});
+  const failed=contestCar();
+  life.nearby.splice(0,life.nearby.length,failed);
+  test.jack();step(1.55);
+  check(p.jackGrapple&&p.mode===0&&failed.car.jacking,'Driver did not grapple');
+  step(4.2);
+  check(!p.jackGrapple&&!test.transfer&&p.mode===0&&!failed.car.jacking&&!failed.car.returnAt,'Driver did not take their car back after winning');
+  const contested=contestCar();
+  life.nearby.splice(0,life.nearby.length,contested);
+  test.jack();step(1.55);
+  for(let i=0;i<6;i++)p.breakDriverGrip();
+  step(1.05);
+  check(!p.jackGrapple&&p.mode===1&&contested.car.returnAt===Infinity,'Winning the grapple did not complete the takeover');
+  return 'Fleeing and fighting drivers, failed and successful grapples, bridge footing, stolen-car recognition, witnessed and unseen plate changes, pull-over warning, window citation, handcuffs and arrest screen before custody, and witness checks for a fatal collision';
  });
  assert.ok(result);
  console.log(result);

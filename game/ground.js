@@ -1222,7 +1222,14 @@
           arm.rotation.set(1.1,-.12,.1);elbow.rotation.x=.38;
         }
         if(root.userData.grabbing){
-          arm.rotation.set(.87,-s*.22,s*.11);elbow.rotation.x=.5;
+          if(root.userData.cuffing){
+            arm.rotation.set(.76,-s*.22,-s*.22);elbow.rotation.x=.23+.1*sin(t*12);
+          }else{
+            arm.rotation.set(.87,-s*.22,s*.11);elbow.rotation.x=.5;
+          }
+        }
+        if(player?.cuffing){
+          arm.rotation.set(-.88,s*.35,-s*.44);elbow.rotation.x=1.15;continue;
         }
         if(player?.restrained==='Grabbed'){
           arm.rotation.x=-.52;elbow.rotation.x=.8;
@@ -2006,6 +2013,7 @@
         const far=bounds&&(px<bounds.min.x||px>bounds.max.x||pz<bounds.min.z||pz>bounds.max.z);
         for(let i=0;i<cars.length;i++){
           const car=cars[i],next=cars[(i+1)%cars.length];
+          if(car.jacking)continue;
           const gap=(next.u-car.u+length)%length;
           const t=car.u/length,point=far?null:path.getPointAt(t),forward=far?null:path.getTangentAt(t);
 
@@ -2209,6 +2217,7 @@
           }
           for(let j=0;j<cars.length;j++){
             const car=cars[j],b=car.body;
+            if(car.jacking)continue;
             const flat=car.damageParts?.flat;
             if(flat)vehicleDamage.step(car,dt,car.speed,player?.weather==='Rain');
             if(car.towYield&&(!player?.towTruck||Math.hypot(b.hit.x-player.towTruck.x,b.hit.z-player.towTruck.z)>18))car.towYield=null;

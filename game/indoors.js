@@ -18,7 +18,7 @@ function cityDoors(scene,city){
   if(!choice)return;
   const a=choice;used.add(a.b);a.b.entry=true;
   a.y=city.ground(a.x,a.z,upland(a.x,a.z));a.yaw=Math.atan2(-a.u,a.v);
-  a.area=kind+' · '+city.district(a.x,a.z);a.category='indoors';a.fresh=true;
+  a.area=(kind==='Arms'?'Gun shop':kind)+' · '+city.district(a.x,a.z);a.category=kind==='Arms'?'arms':'indoors';a.fresh=true;
   const r=city.nearest(a.x,a.z,a.yaw);
   a.views=[[a.x,a.z,a.yaw,-.14],[r.x,r.z,r.yaw],[a.x+a.u*75,a.z+a.v*75,a.yaw,.53,90+a.y]];
   const g=a.sign=new T.Group();scene.add(g);
@@ -88,6 +88,11 @@ function cityDoors(scene,city){
   ['Hudson Cinema','Cinema',-720,5820,37000],
   ['Park Avenue Hotel','Hotel',1110,3200,92000]
  ])add(...entry);
+ for(const [name,x,z] of realNY?[
+  ['Midtown Sporting Arms',-510,4530],['Canal Arms & Ammo',480,7540],['Uptown Sporting Arms',150,-2550]
+ ]:[
+  ['Midtown Arms & Ammo',-77,-1110]
+ ])add(name,'Arms',x,z);
  city.venues=places;city.stores=places.filter(a=>a.stock);
  return places;
 }

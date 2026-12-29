@@ -584,6 +584,7 @@ function freeLife(ctx){
   else if(name==='Directory')browseBuilding();
   else if(name==='Tickets')tickets();
   else if(name==='Gear')gearMenu();
+  else if(name==='Gun counter')gunShopMenu();
   else if(name==='Health')healthMenu();
   else if(name==='Settings'){
    page.append(modeSelector(p,life=>{if(!setPlayMode(life))return false;open('Settings')}));
@@ -876,6 +877,17 @@ function freeLife(ctx){
   getaway(){const car=ctx.getaway();findCar(car);return car},
   city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3),playerLine:sound.playerLine,
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
+  secureGear(gear){
+   const items=new Map();
+   for(const [i,rounds,weapon] of gear){
+    const [name]=gearList[i];
+    if(weapon&&!owns(i)){data.assets.push(name);data.mag[i]=0}
+    data.reserve[i]=(data.reserve[i]??0)+rounds;
+    items.set(i,(items.get(i)||0)+rounds);
+   }
+   if(items.size)save();
+   return [...items].map(([i,rounds])=>[gearList[i][0],rounds+' rounds']);
+  },
   ammo(n){if(firearms.includes(data.gear)){data.reserve[data.gear]=(data.reserve[data.gear]||0)+n;save()}},
   arm(){
    const i=[data.gear,data.lastGun,...firearms].find(id=>firearms.includes(id)&&owns(id));
@@ -925,7 +937,7 @@ function freeLife(ctx){
   if(arrival)room.arrive(arrival.side);
   hideCity(true,!!arrival);
   if(shopVisit)showShopActions();
-  else barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open('Inside')],['Exit',leave]]);
+  else barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open(nearGunCounter()?'Gun counter':'Inside')],['Exit',leave]]);
   bar.children[1].append(Object.assign(document.createElement('kbd'),{textContent:controls.name('KeyL')}));
   if(room.store&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw / holster',toggleStoreGun);
  }
@@ -1126,6 +1138,12 @@ function freeLife(ctx){
   const bag=room.directory.filter(a=>items[a.action]&&has(a.name+' · '+items[a.action][0]));
   if(bag.length)note('In your bag · '+bag.map(a=>items[a.action][0]).join(', '));
  }
+ function nearGunCounter(){
+  if(inside?.kind!=='Arms'||floor||!room)return false;
+  const counter=room.directory.find(point=>point.action==='Arms');
+  const at=room.location;
+  return !!counter&&Math.hypot(at.x-counter.x,at.z-counter.z)<2.7;
+ }
  function roomServices(a,point){
   const activity=point.action;
   if(activity==='Coffee')restore('Order coffee',6,6);
@@ -1134,6 +1152,8 @@ function freeLife(ctx){
    ctx.setTime((clock.minutes+30)%1440,clock.automatic);close();
   });
   if(activity==='Supplies')supplyShop();
+  if(nearGunCounter())row('Guns & ammunition','Shop at the counter','Browse',()=>open('Gun counter'));
+  else if(a.kind==='Arms')note('Walk to the gun counter to shop.');
   if(activity==='Treatment')restore('Treatment',120,100);
   if(activity==='Training')row('Personal training','Improve sprint speed · Fitness '+data.fit+'/5',data.fit>=5?'Maxed':fee(140),()=>{
    if(data.fit<5&&pay(140,'Training')){data.fit++;equip();save();refresh('Fitness '+data.fit+'/5')}
@@ -1196,7 +1216,7 @@ function freeLife(ctx){
    const station=stations.find(s=>s.name==='JFK Terminal 4');
    if(station)row('AirTrain JFK','Jamaica Station · Transfer to E','Tickets',()=>tickets(station));
   }
-  if(a.b&&a.b.h-a.y>12){
+  if(k!=='Arms'&&a.b&&a.b.h-a.y>12){
    if(k!=='Mall'){
     const top=topFloor(a);
     if(top>3)floorPicker(top);
@@ -1207,7 +1227,7 @@ function freeLife(ctx){
     leave();const b=a.b;Object.assign(p,{x:b.x,z:b.z,y:city.obstacle(b.x,b.z,1),mode:0});ctx.restart(true)
    });
   }
-  const apps={Police:['Jobs'],Firehouse:['Jobs'],Arms:['Gear'],Home:['Wardrobe','News']};
+  const apps={Police:['Jobs'],Firehouse:['Jobs'],Home:['Wardrobe','News']};
   for(const app of apps[k]||[])row(app,'','Open',()=>open(app));
   row('Leave building','Back to the street','Exit',leave);
  }
@@ -1326,7 +1346,12 @@ function freeLife(ctx){
    const label=shopVisit&&!needsRepair()?controls.name('KeyE')+' · Get in car':room.nearExit()&&Math.cos(room.location.yaw)<-.32?
     (room.exiting?'Walk outside':controls.name('KeyE')+' · Open exit'):(innerWidth>760?inside.name+' · ':'')+level+room.here().name;
    const car=room.lift;
-   const text=car?.busy?'Elevator · '+(car.floor?'Floor '+car.floor:'Ground floor'):room.aboard()?controls.name('KeyE')+' · Up · Q · Down':label;
+   const shopping=nearGunCounter();
+   if(inside.kind==='Arms'&&bar.children[2]){
+    const label=shopping?'Shop':'Services';
+    if(bar.children[2].textContent!==label)bar.children[2].textContent=label;
+   }
+   const text=shopping?controls.name('KeyE')+' · Shop guns & ammo':car?.busy?'Elevator · '+(car.floor?'Floor '+car.floor:'Ground floor'):room.aboard()?controls.name('KeyE')+' · Up · Q · Down':label;
    if(bar.firstChild.textContent!==text)bar.firstChild.textContent=text;
   }
   dragX=dragY=0;return true;
@@ -1631,6 +1656,35 @@ function freeLife(ctx){
   stowBtn.innerHTML=(i?'Holster':'Draw')+' <kbd>Z</kbd>';
   stowBtn.hidden=!i&&!n;controls.syncHints();
  }
+ function buyWeapon(i){
+  const [name,price,cap]=gearList[i];
+  if(owns(i)||!buy(name,price))return false;
+  data.mag[i]??=cap;data.reserve[i]??=cap*3;save();
+  return true;
+ }
+ const ammoPrice=i=>i===8?300:75;
+ function buyAmmo(i){
+  const cap=gearList[i][2],cost=ammoPrice(i);
+  if(!cap||!owns(i)||!pay(cost,'Ammunition'))return false;
+  data.reserve[i]=(data.reserve[i]??0)+cap*3;save();
+  return true;
+ }
+ function gunShopMenu(){
+  if(!nearGunCounter())return note('Walk to the gun counter to shop.');
+  for(const i of firearms){
+   const [name,price,cap]=gearList[i];
+   if(!owns(i)){
+    row(name,descriptions[i],'Buy · '+fee(price),()=>{
+     if(nearGunCounter()&&buyWeapon(i))refresh(name+' added to your gear');
+    }).dataset.shopWeapon=i;
+   }else{
+    row(name+' ammo',cap*3+' rounds · '+(data.reserve[i]??0)+' in reserve','Buy · '+fee(ammoPrice(i)),()=>{
+     if(nearGunCounter()&&buyAmmo(i))refresh('Ammo added');
+    }).dataset.shopAmmo=i;
+   }
+  }
+  row('Back to shop','Close the counter menu','Done',close);
+ }
  function gearMenu(){
   if(p.mode===1)note('Only firearms can be used from a car. Holster to access vehicle service.');
   if(room?.store)note('Select a firearm, close Gear and press ' + controls.name('KeyZ') + ' or tap Draw gun to aim.');
@@ -1639,7 +1693,7 @@ function freeLife(ctx){
   for(const i of [...firearms,1,0,8]){
    const [name,price,cap]=gearList[i],owned=owns(i);
    const b=btn(wheel,'',()=>{
-    if(!owned){if(!buy(name,price))return;data.mag[i]??=cap;data.reserve[i]??=cap*3}
+    if(!owned&&!buyWeapon(i))return;
     motion=null;animateGear(i);refresh(i?name+' · '+descriptions[i]:'Unarmed');
    });
    b.dataset.gear=i;b.setAttribute('aria-pressed',String(i===(motion?.next??data.gear)));
@@ -1648,8 +1702,8 @@ function freeLife(ctx){
    b.innerHTML=silhouette(i)+'<strong>'+name+'</strong><small>'+info+'</small>';
    b.title=descriptions[i];b.setAttribute('aria-label',name+' · '+descriptions[i]+' · '+info);
   }
-  const selected=motion?.next??data.gear,[name,,cap]=gearList[selected],cost=selected===8?300:75;
-  if(cap)row(name+' ammo',cap*3+' rounds',fee(cost),()=>{if(pay(cost,'Ammunition')){data.reserve[selected]+=cap*3;save();refresh()}});
+  const selected=motion?.next??data.gear,[name,,cap]=gearList[selected],cost=ammoPrice(selected);
+  if(cap)row(name+' ammo',cap*3+' rounds',fee(cost),()=>{if(buyAmmo(selected))refresh()});
   row('Back to game',controls.name('KeyT')+' swaps guns · '+controls.name('KeyZ')+' holsters or draws · '+controls.name('KeyG')+' fires · '+controls.name('KeyR')+' reloads','Done',close);
  }
  const reloadDuration=()=>data.gear===11?2.2:1.2;
@@ -1958,16 +2012,16 @@ function freeLife(ctx){
   stepGear(dt,available);
   p.windowAim=!!(driving&&canFire);
   poseWindow(p.windowAim,t);
-  gear.hidden=!available;fire.hidden=!canFire;
-  const fireLabel=p.restrained==='Grabbed'?'Break free':(data.gear?'Fire':'Punch')+' · '+controls.name('KeyG');
+  gear.hidden=!available;fire.hidden=p.cuffing||!canFire&&!p.jackGrapple;
+  const fireLabel=p.jackGrapple||p.restrained==='Grabbed'?'Break free':(data.gear?'Fire':'Punch')+' · '+controls.name('KeyG');
   if(fire.textContent!==fireLabel)fire.textContent=fireLabel;
-  ammo.hidden=!available||!data.gear&&stowBtn.hidden;reload.hidden=fire.hidden||data.gear<2;
+  ammo.hidden=!available||!data.gear&&stowBtn.hidden;reload.hidden=!canFire||data.gear<2;
   arrest.hidden=!p.wanted||!p.health||p.crashed;
   const arrestLabel=pursuit.canTakeTicket()?'Accept ticket':'Surrender';
   if(arrest.textContent!==arrestLabel)arrest.textContent=arrestLabel;
   phone.hidden=!!tow||!p.health||p.crashed||!!p.ride;
   const i=data.gear;p.scope=foot&&i===7&&!loading&&!motion;
-  cross.hidden=fire.hidden||!i||!!loading||!!motion;
+  cross.hidden=!canFire||!i||!!loading||!!motion;
   intimidate(dt,t,!cross.hidden&&!wheel.active&&!p.restrained&&firearms.includes(i)&&(!driving||!!windowGun));
   if(loading>0&&(loading=Math.max(0,loading-dt))===0){
    const n=Math.min(data.reserve[i],gearList[i][2]-data.mag[i]);data.mag[i]+=n;data.reserve[i]-=n;save();wheel.refresh(i);
@@ -2029,6 +2083,7 @@ function freeLife(ctx){
   if(inside&&room.lift&&room.aboard()&&(k==='KeyE'||k==='KeyQ')){
    const car=room.lift;liftStep(k==='KeyQ'?car.floor-1:car.floor<car.top?car.floor+1:0);return true;
   }
+  if(inside&&k==='KeyE'&&nearGunCounter()){open('Gun counter');return true}
   if(inside){if(k==='Escape')leave();else if(k==='KeyL'||k==='Tab')open('Directory');else if(k==='KeyE'||k==='KeyN')open('Inside');else ctx.keys.add(k);return true}
   if(job&&['KeyJ','KeyK','KeyU'].includes(k)){job.control.choose(['KeyJ','KeyK','KeyU'].indexOf(k));return true}
   if(k==='KeyN'){open();return true}
@@ -2042,7 +2097,7 @@ function freeLife(ctx){
   return false;
  }
  phone.onclick=()=>open();gear.onclick=()=>open('Gear');arrest.onclick=()=>{if(arrest.textContent==='Accept ticket')pursuit.takeTicket();else surrender()};reload.onclick=reloadNow;
- fire.onpointerdown=e=>{if(p.restrained){pursuit.resist();return}fire.setPointerCapture(e.pointerId);held=queued=true};fire.onlostpointercapture=()=>held=false;
+ fire.onpointerdown=e=>{if(p.jackGrapple){p.breakDriverGrip();return}if(p.restrained){pursuit.resist();return}fire.setPointerCapture(e.pointerId);held=queued=true};fire.onlostpointercapture=()=>held=false;
  addEventListener('blur',()=>held=queued=false);
  p.policeTicket=fine=>bill('Police citation',fine);
  p.detain=surrender;p.penalty=n=>{data.local=Math.max(0,data.local-n);data.rep=Math.max(-100,data.rep-n);save()};

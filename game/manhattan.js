@@ -325,7 +325,8 @@ function showManhattan(content,atlas,p,city,actions,close,arrow){
  const category=document.createElement('select');
  category.className='placeCategory';category.setAttribute('aria-label','Place category');
  category.add(new Option('Street corners','streets'));
- for(const [id,name] of placeCategories)if(city.stores.some(a=>a.category===id))category.add(new Option(name,id));
+ const shops=city.stores;
+ for(const [id,name] of placeCategories)if(shops.some(a=>a.category===id))category.add(new Option(name,id));
  input.before(category);
  let pins=[];
  category.onchange=()=>{input.value='';input.placeholder=category.value==='streets'?'Try Fifth Ave & 38th St':'Search stores';search()};
@@ -342,7 +343,7 @@ function showManhattan(content,atlas,p,city,actions,close,arrow){
   g.fillStyle='#122c41';g.fillRect(0,0,w,h);g.drawImage(atlas,ox-6000*k,oz-13500*k,12000*k,27000*k);
   for(const a of pins){
    g.beginPath();g.arc(ox+a.x*k,oz+a.z*k,9,0,TAU);
-   g.fillStyle=heistTypes[a.kind].pin;g.strokeStyle='#10283c';g.lineWidth=3;g.fill();g.stroke();
+   g.fillStyle=heistTypes[a.kind]?.pin??'#548f68';g.strokeStyle='#10283c';g.lineWidth=3;g.fill();g.stroke();
   }
   if(p.navigation)drawGPS(g,p.navigation,ox,oz,k);
   arrow(g,ox+p.x*k,oz+p.z*k,p.yaw,1.35);
@@ -359,13 +360,13 @@ function showManhattan(content,atlas,p,city,actions,close,arrow){
  function search(){
   const terms=input.value.split(/&|,|\/|\s+and\s+|\s+at\s+/i).map(roadKey).filter(Boolean);
   list.replaceChildren();let first=null;
-  pins=city.stores.filter(a=>category.value===a.category&&terms.every(q=>roadKey(a.name+' '+a.area).includes(q)));
+  pins=shops.filter(a=>category.value===a.category&&terms.every(q=>roadKey(a.name+' '+a.area).includes(q)));
   if(category.value!=='streets'){
    for(const a of pins){
     const b=document.createElement('button');b.className='destination';
     const span=document.createElement('span');span.className='twoLine';
     const name=document.createElement('b'),detail=document.createElement('small');
-    name.textContent=a.name;detail.textContent=a.stock.summary;span.append(name,detail);b.append(span);
+    name.textContent=a.name;detail.textContent=a.stock?.summary??a.area;span.append(name,detail);b.append(span);
     b.onclick=()=>selectStore(a);b.onpointerenter=b.onfocus=()=>{focus=a;paint()};list.append(b);
    }
    if(!pins.length)list.textContent='No matching stores.';

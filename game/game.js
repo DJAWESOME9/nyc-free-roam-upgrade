@@ -7,6 +7,33 @@ function boot(){
  const weather=weatherSystem(scene,camera,atmosphere);
  if(!realNY)createLiberty(scene);
  const models=[createWalker(),createCar(),createHelicopter()];models.forEach(a=>scene.add(a));models.forEach((a,i)=>a.visible=i==2);
+ const cuffShape=new T.TorusGeometry(.052,.012,8,20);
+ const cuffMetal=new T.MeshStandardMaterial({color:0xb8c5ce,metalness:.5,roughness:.28});
+ const wristCuffs=models[0].sockets.hands.map(hand=>{
+  const cuff=new T.Mesh(cuffShape,cuffMetal);
+  cuff.name='Police handcuff';cuff.position.z=.035;cuff.visible=false;hand.add(cuff);
+  return cuff;
+ });
+ const cuffLink=new T.Mesh(new T.CylinderGeometry(.009,.009,1,8),cuffMetal);
+ cuffLink.visible=false;scene.add(cuffLink);
+ const cuffFrom=new T.Vector3(),cuffTo=new T.Vector3(),cuffDirection=new T.Vector3(),cuffUp=new T.Vector3(0,1,0);
+ function updateArrestVisuals(){
+  const cuffed=!!p.cuffed&&p.mode===0&&p.health>0;
+  $('arrestScreen').hidden=!cuffed||!p.arrested||p.paused;
+  for(const [index,cuff] of wristCuffs.entries()){
+   const hand=models[0].sockets.hands[index];
+   if(cuff.parent!==hand)hand.add(cuff);
+   cuff.visible=cuffed;
+  }
+  cuffLink.visible=cuffed;
+  if(!cuffed)return;
+  wristCuffs[0].getWorldPosition(cuffFrom);
+  wristCuffs[1].getWorldPosition(cuffTo);
+  cuffDirection.subVectors(cuffTo,cuffFrom);
+  cuffLink.position.copy(cuffFrom).lerp(cuffTo,.5);
+  cuffLink.scale.y=cuffDirection.length();
+  cuffLink.quaternion.setFromUnitVectors(cuffUp,cuffDirection.normalize());
+ }
  const sonic=createSonicBurst(atmosphere.uniforms.noiseTex);
  const helicopter=models[2],fleet=planeTypes.map(type=>type.make());
  const paintKey='nyc.helicopterPaint';
@@ -340,7 +367,67 @@ function boot(){
   notifyPlayer('Police are pulling you out');
   return true;
  };
- function animateSeat(){
+ function cancelJack(){
+  const jack=runner?.jack;
+  if(!jack)return;
+  runner.jack=null;jack.car.jacking=false;
+  scene.remove(runner.o);runner=null;p.jackGrapple=0;
+  models[1].userData.door(0,0);
+  selectCar(jack.style);
+  p.stolen=jack.theft;parkedCar=p.parkedVehicle=jack.parked;
+  if(parkedCar){
+   models[1].userData.setPlate?.(jack.theft?.replacementPlate);
+   models[1].position.set(parkedCar.x,parkedCar.y,parkedCar.z);
+   models[1].rotation.set(0,-parkedCar.yaw,0);
+   models[1].visible=true;
+  }
+ }
+ p.breakDriverGrip=()=>{
+  if(!p.jackGrapple||p.paused||!p.health||!transfer?.driver?.jack)return;
+  transfer.driver.taps++;
+ };
+ function wrestleDriver(driver,dt){
+  const {car,side,x,z,fromX,fromZ}=transfer,avatar=models[0];
+  driver.deadline??=t+3.4;
+  if(driver.taps>=6){
+   driver.jack.car.jacking=false;driver.jack.car.returnAt=Infinity;
+   driver.jack=null;p.jackGrapple=0;
+   p.stolen=pursuit.reportCarjacking(driver,t);
+   transfer.start=t;transfer.fromX=avatar.position.x;transfer.fromZ=avatar.position.z;
+   return false;
+  }
+  if(t>=driver.deadline){
+   p.jackGrapple=0;
+   const retreat=T.MathUtils.smoothstep(t-driver.deadline,0,.55);
+   driver.o.position.set(mix(x,car.x,retreat*.65),car.y,mix(z,car.z,retreat*.65));
+   driver.o.rotation.y=-car.yaw;
+   driver.o.userData.update(t,dt,0);
+   driver.o.userData.seatPose(retreat,side,1-retreat);
+   models[1].userData.door(side,1.09*(1-retreat));
+   if(retreat===1)cancelJack();
+   return true;
+  }
+  p.jackGrapple=1+driver.taps;
+  const c=Math.cos(car.yaw),s=Math.sin(car.yaw),pull=Math.sin(t*13)*.13;
+  const goalX=x+side*c*(.64+pull),goalZ=z+side*s*(.64+pull);
+  const approach=T.MathUtils.smoothstep(t-transfer.start,0,.27);
+  const ax=mix(fromX,goalX,approach),az=mix(fromZ,goalZ,approach);
+  const ay=seatFooting(ax,az,car.y);
+  avatar.position.set(ay===null?x:ax,ay??car.y,ay===null?z:az);
+  avatar.visible=true;
+  avatar.rotation.set(0,-Math.atan2(x-avatar.position.x,avatar.position.z-z),0);
+  avatar.userData.grabbing=true;avatar.userData.update(t,dt,0);
+  avatar.userData.grabbing=false;
+  avatar.sockets.chest.rotation.z=pull;
+  driver.o.position.set(x,seatFooting(x,z,car.y)??car.y,z);
+  driver.o.rotation.set(0,avatar.rotation.y+Math.PI,0);
+  driver.o.userData.grabbing=true;driver.o.userData.update(t,dt,0);
+  driver.o.userData.grabbing=false;
+  driver.o.sockets.chest.rotation.z=-pull;
+  models[1].userData.door(side,1.09);
+  return true;
+ }
+ function animateSeat(dt){
   const {enter,side,car,x,z,start,fromX,fromZ}=transfer;
   if(transfer.driver&&t<start){
    const progress=clamp(1-(start-t)/1.35,0,1);
@@ -355,7 +442,12 @@ function boot(){
    models[0].visible=true;
    return;
   }
-  if(transfer.driver){transfer.driver.fleeing=true;transfer.driver=null}
+  if(transfer.driver?.jack&&wrestleDriver(transfer.driver,dt))return;
+  if(transfer.driver){
+   transfer.driver.fleeing=true;transfer.driver=null;
+   // Apply the normal entry animation on the next frame after the grapple ends.
+   if(start!==transfer.start)return;
+  }
   const u=clamp((t-start)/.95,0,1),f=enter?1-u:u;
   const step=T.MathUtils.smoothstep(f,.14,.86),approach=T.MathUtils.smoothstep(u,0,.32);
   const avatar=models[0];
@@ -375,6 +467,7 @@ function boot(){
   }
  }
  function selectCar(index){
+  if(runner?.jack)cancelJack();
   parkedCar=transfer=null;p.stolen=null;
   models[1].visible=false;
   if(!cars[index]){cars[index]=createCar(index);scene.add(cars[index])}
@@ -408,7 +501,7 @@ function boot(){
   selectCar(car.kind===2?2:5);
   // The model is shared by every car of this shape, so clear the last one's dents.
   models[1].userData.repair();
-  car.returnAt=Infinity;car.speed=0;
+  car.speed=0;
   const index=life.nearby.indexOf(a);
   life.nearby.splice(index,1);
   parkedCar=p.parkedVehicle={x,y:a.y,z,yaw,damage:0,disabled:false,flatTires:false,tireMask:0,tilt:0,roll:0};
@@ -419,7 +512,7 @@ function boot(){
    selectCar(was);p.stolen=oldTheft;models[1].userData.setPlate?.(oldTheft?.replacementPlate);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;
    car.returnAt=0;life.nearby.splice(index,0,a);return;
   }
-  if(car.driverLeft){notifyPlayer('Taking abandoned car');return}
+  if(car.driverLeft){car.returnAt=Infinity;notifyPlayer('Taking abandoned car');return}
   if(runner)scene.remove(runner.o);
   const side=transfer.side,o=createWalker(Math.floor(Math.random()*5),Math.floor(Math.random()*3));
   o.position.set(x+side*.68*c,parkedCar.y,z+side*.68*s);
@@ -428,8 +521,12 @@ function boot(){
   const elevated=city.crossing(x,z)||city.highway(x,z,a.y);
   runner={o,dx:elevated?-s:side*c,dz:elevated?c:side*s,time:0,fleeing:false};
   transfer.driver=runner;transfer.start=t+1.35;
-  p.stolen=pursuit.reportCarjacking(runner,t);
-  notifyPlayer('Driver resisting');
+  if(car.jackFights??=Math.random()<.4){
+   car.jacking=true;
+   runner.jack={car,parked:old,theft:oldTheft,style:was};runner.taps=0;
+  }else{
+   car.returnAt=Infinity;p.stolen=pursuit.reportCarjacking(runner,t);
+  }
  }
  function run(dt){
   if(!runner)return;
@@ -522,7 +619,7 @@ function boot(){
   if(p.sway){camera.rotateZ(.075*p.sway*Math.sin(t*2.6));camera.rotateX(.028*p.sway*Math.sin(t*3.1))}
   chute.visible=!!p.chute;
   if(p.chute){chute.position.set(p.x,p.y,p.z);chute.rotation.y=-p.yaw}
-  status.textContent=t<noticeEnd?notice:p.flatTires&&p.mode===1?(p.lifeMode?'Flat tires · Find a repair shop':'Flat tires · Tap condition to repair'):drinks?(p.sway?'Drunk':'Drinks')+' • '+drinks+'/5':p.chute?'Gliding • Steer to land':'';
+  status.textContent=p.jackGrapple?'Tap '+controls.name('KeyG')+' to break free · '+(p.jackGrapple-1)+'/6':t<noticeEnd?notice:p.flatTires&&p.mode===1?(p.lifeMode?'Flat tires · Find a repair shop':'Flat tires · Tap condition to repair'):drinks?(p.sway?'Drunk':'Drinks')+' • '+drinks+'/5':p.chute?'Gliding • Steer to land':'';
   if(document.body.classList.contains('towing')!==!!world.tow){
    document.body.classList.toggle('towing',!!world.tow);
    $('footAction').textContent=world.tow?'4×':'Brake';
@@ -610,7 +707,7 @@ function boot(){
    if(n===1&&parkedCar&&p.mode===0)return switchSeat(true);
   }
   if(!p.health||p.crashed)return;
-  if(force&&transfer){models[1].userData.door(0,0);transfer=null}
+  if(force&&transfer){if(runner?.jack)cancelJack();models[1].userData.door(0,0);transfer=null}
   if(!force&&!p.ride){
    if(p.mode===2&&n!==2&&!world.job)return exitAircraft(n===1);
    if(p.mode===2&&n!==2&&!p.grounded)return notifyPlayer('Land before leaving the aircraft');
@@ -763,6 +860,7 @@ function boot(){
    if(!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyP','KeyM'].includes(code))return;
   }
   if(code==='Look'){if(world.room)return;if(!p.paused){p.orbit=p.pitch=0;p.view=p.yaw}return}
+  if(transfer&&code==='KeyG'&&!e.repeat&&!e.altKey&&!e.metaKey){p.breakDriverGrip();return}
   if(transfer&&!['Escape','KeyP','KeyM'].includes(code))return;
   if(e.metaKey||e.altKey)return;
   if(e.ctrlKey&&e.code!=='ControlLeft'){
@@ -1161,8 +1259,16 @@ function boot(){
  let windowBlend=0,windowOffset=0;
  const windowRotation=new T.Quaternion(),windowAngles=new T.Euler();
  function positionCamera(){
+  if(p.cuffing&&!transfer)return frameCamera({...p,view:p.yaw+.78,pitch:0,zoom:.76,close:false});
   if(!transfer)return frameCamera(p.knockdown&&p.close?{...p,close:false}:p);
   const {enter,car,eye,orientation,fov,start}=transfer;
+  if(transfer.driver?.jack&&t>=start){
+   const avatar=models[0],view=-avatar.rotation.y;
+   frameCamera({...p,x:avatar.position.x,z:avatar.position.z,view,yaw:view,orbit:0,pitch:0,close:false});
+   const blend=1-T.MathUtils.smoothstep(t-start,0,.35);
+   camera.position.lerp(eye,blend);camera.quaternion.slerp(orientation,blend);
+   return;
+  }
   frameCamera(enter?{...p,...car,mode:1,view:car.yaw,orbit:0,pitch:0,close:false,grounded:true}:p);
   const u=T.MathUtils.smoothstep((t-start)/.95,0,1);
   camera.position.lerp(eye,1-u);
@@ -1358,6 +1464,7 @@ function boot(){
   recoverHealth(dt);
   const specialFrame=renderer.info.render.frame;
   if(world.special(dt,t,clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1))){
+   updateArrestVisuals();
    chatter(p,life.footTargets,t,cityClock.minutes,true);
    const listener=audioListener();
    sound.updateSpatialVoices(listener);sound.updateWorldSounds(listener,dt,[],[]);
@@ -1400,7 +1507,8 @@ function boot(){
   active.rotation.set(p.tilt+1.53*fall,-p.yaw,p.roll,'YXZ');active.userData.update(t,dt,fall?0:p.speed,p.steer,p);
   if(parkedCar&&p.mode===1&&!transfer&&!world.job)parkedCar=null;
   if(parkedCar&&!world.job)models[1].visible=true;
-  if(transfer)animateSeat();
+  if(transfer?.driver?.jack&&(!p.health||p.crashed))cancelJack();
+  if(transfer)animateSeat(dt);
   p.changingSeat=!!transfer;
   world.tune();
   // The rider shows only while the bike is being ridden.
@@ -1442,9 +1550,10 @@ function boot(){
     prevT=t;reflectionDeferred=false;
    }
   }
+  updateArrestVisuals();
   $('deathScreen').hidden=p.health>0||p.paused;
   if(updateMirror&&(!drewReflection||forceReflection))rearView(mirrorActive);
-  if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&!p.knockdown);
+  if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&!p.knockdown&&!p.cuffing);
   const before=renderer.info.render.frame;renderer.render(scene,camera);
   world.drawVenue?.();
   if(renderer.info.render.frame!==before)optics(dt);

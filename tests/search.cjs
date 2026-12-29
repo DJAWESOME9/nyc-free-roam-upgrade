@@ -16,8 +16,13 @@ module.exports=async(page,assert)=>{
   step(18);if(!r.searching||!document.querySelector('#pursuitStatus').textContent.includes('Spotting'))throw Error('instant recognition or no warning');
   step(1,-20);step(18);if(!r.searching||r.lost<1.2)throw Error('broken sight carried over');
   step(11);if(r.searching||r.lost)throw Error('no chase');
-  step(1,-20);if(!r.searching)throw Error('cannot escape');
   life.patrols.length=0;
+  step(239,-20);if(r.searching||r.lost||!p.wanted)throw Error('Brief loss of sight ended an active chase');
+  step(1);if(r.searching||r.lost)throw Error('Police failed to regain sight during pursuit');
+  step(239,-20);if(r.searching||r.lost)throw Error('Regaining sight did not renew pursuit');
+  step(2,-20);if(!r.searching||!p.wanted)throw Error('Police failed to start searching after losing sight');
+  step(330,-20);if(!r.searching||!p.wanted)throw Error('Police stopped searching too soon');
+  step(330,-20);if(p.wanted)throw Error('Player could not escape after staying out of sight');
   const look={outfit:0,hair:0,watch:false};
   const recognition=(stars,change,d=25)=>{
    r.reset();Object.assign(p,{mode:0,appearance:{...look,...change}});
@@ -160,7 +165,7 @@ module.exports=async(page,assert)=>{
    for(const stars of [1,2,3,4,5]){
     r.reset();Object.assign(p,{lifeMode,wanted:stars,mode:1,y:600});
     let f=0;
-    while(p.wanted&&f<1500){
+    while(p.wanted&&f<1800){
      for(const a of r.aircraft)a.model.visible=false;
      life.nearby.length=0;r.update(1/30,t+=1/30);f++;
     }
@@ -171,5 +176,5 @@ module.exports=async(page,assert)=>{
   return {times,plain,changed,minor,high,elite,near,closest,interceptDistance};
  });
  console.log('Uninterrupted recognition, broken sight, search seconds',result);
- assert.deepEqual(result.times,[[10,14,18,36,46],[14,18,22,36,46]]);
+ assert.deepEqual(result.times,[[16,21,26,44,55],[20,24,28,44,55]]);
 };

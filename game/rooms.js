@@ -63,7 +63,7 @@ const indoorPlans={
  Pawn:['Trade desk','Records','Instruments','Books'],
  Jewelry:['Watches','Showcases','Consultation','Collection'],
  Barber:['Styling','Waiting area','Shampoo','Products'],
- Arms:['Service desk','Display cases','Supplies','Equipment'],
+ Arms:['Display cases','Equipment'],
  Office:['Reception','Client seating','Workstations','Meeting room','Archives','Break room']
 };
 const indoorFinishes={
@@ -167,6 +167,7 @@ function buildingRooms(k,place,floor,style,serviceCar){
  const windows=!fit&&(view||transit||home||['Hotel','Office','Campus','Restaurant','Café'].includes(kind));
  const planks=grid<.7,trimHeight=medical||workshop?1.08:home?.16:.32;
  stop(home?'Foyer':transit?'Main concourse':'Entrance',0,D-2.4);
+ if(kind==='Arms'&&!floor)stop('Gun counter',-.95,D-5.15,-PI/2,0,'Arms');
  box(0,-.2,0,W*2,.2,D*2,tile);
  box(0,H,0,W*2,.15,D*2,club?0x241734:white);
  for(let z=-D+grid;z<D;z+=grid)box(0,.003,z,W*2,.007,.014,seam);

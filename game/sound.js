@@ -79,6 +79,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   }
   function line(role,i,distance=0,origin,listener){
     // The four driver takes start on 3.75-second boundaries.
+    if(role==='ticket')return playVoice(role,i===0?0:4.8,i===0?4:4,distance,undefined,origin,listener);
     if(role==='driver')return playVoice(role,3.75*i,3.5,distance,undefined,origin,listener);
     const start=starts[role][i];
     return playVoice(role,3*i+start,2.9-start,distance,undefined,origin,listener);
@@ -221,7 +222,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     limiter.attack.value=.003;limiter.release.value=.162;
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
-    for(const name of [...Object.keys(starts),'driver','player','horn']){
+    for(const name of [...Object.keys(starts),'driver','player','horn','ticket']){
       fetch(name+'.wav'+(name==='player'?'?v=2':'')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
     }
     exterior=filter('lowpass',18000,.65);exterior.connect(bus);

@@ -132,7 +132,7 @@ for(const name of bergenCore){
 const placeCategories=[
  ['queens','Queens neighborhoods','pin'],['brooklyn','Brooklyn neighborhoods','pin'],['bergen','Bergen County towns','pin'],['sights','Parks & landmarks','pin'],['express','Regional highways','car'],
  ['landmarks','Landmarks','pin'],['north','Northern region','pin'],['rail','Rail stations','pin'],['malls','Shopping malls','pin'],
- ['banks','Banks','pin'],['jewelers','Jewelry stores','pin'],['pawn','Pawn shops','pin'],['indoors','Interiors','pin'],['houses','Personal Houses','pin'],
+ ['banks','Banks','pin'],['jewelers','Jewelry stores','pin'],['pawn','Pawn shops','pin'],['arms','Gun shops','pin'],['indoors','Interiors','pin'],['houses','Personal Houses','pin'],
  ['cars','Car Stores','car'],['bars','Bars','pin'],['helicopters','Helicopter Shops','helicopter']
 ];
 let placeCategory='landmarks';

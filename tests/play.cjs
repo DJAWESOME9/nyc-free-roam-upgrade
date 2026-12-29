@@ -6,7 +6,7 @@ const server=http.createServer((req,res)=>{
  if(!/^[\w.-]+$/.test(file)||!fs.existsSync(file)){res.writeHead(404);return res.end()}
  res.setHeader('Content-Type',({'js':'text/javascript','css':'text/css','html':'text/html','wav':'audio/wav'})[file.split('.').pop()]||'application/octet-stream');
  if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.ARREST_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {roadblock,footPatrol,exitCruiser,restrain,interceptTarget,drive,scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
- if(file==='living.js'&&process.env.HEIST_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,drawVenue,wheel'));
+ if(file==='living.js'&&(process.env.HEIST_TEST||process.env.ARMS_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,drawVenue,wheel'));
  if(file==='game.js')return res.end(fs.readFileSync(file,'utf8').replace('lastFrame=performance.now();requestAnimationFrame(frame);','lastFrame=performance.now();').replace(' render(0);$(\'startup\')',' if(FAST)renderer.render=()=>{};window.test={jack,seatFooting,get driver(){return runner?.o},atmosphere,missiles,shootDown,aircraft,restart,hurt,get axes(){return [stickX,stickY]},setTime,scene,camera,doors,fx,display,renderer,life,sight,p,world,city,models,pursuit,mode,render,ui,sound,keys,get parked(){return parkedCar},get transfer(){return transfer},get t(){return t}}; render(0);$(\'startup\')').replace('if(FAST)',process.env.SYSTEMS?'if(true)':'if(false)'));
  res.end(fs.readFileSync(file));
 });
@@ -156,6 +156,7 @@ server.listen(0,'127.0.0.1',async()=>{
  }
  if(process.env.STREET_TEST){await require("./street.cjs")(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.SHOTS_TEST){await require("./shots.cjs")(page,assert);assert.deepEqual(errors,[]);return}
+ if(process.env.ARMS_TEST){await require('./arms.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.ARREST_TEST){await require('./arrest.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.SEARCH_TEST){await require('./search.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.THREAT_TEST){await require("./threat.cjs")(page,assert);assert.deepEqual(errors,[]);return}

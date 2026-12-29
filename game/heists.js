@@ -6,7 +6,10 @@ const heistTypes={
  Jewelry:{category:'jewelers',pin:'#f597d5',label:'Jewelry store',color:'#432642',stars:2,response:26,brief:'Smash the cases and scoop up the pieces.',goods:[
   ['Register',550,1,'cash',1.2],['Gold watches',1250,2,'watches',1.6],['Emeralds',1800,2,'gems',1.8],['Pink diamonds',3600,3,'diamonds',2.5]]},
  Pawn:{category:'pawn',pin:'#fbc072',label:'Pawn shop',color:'#8d391f',stars:1,response:22,brief:'Appraise secondhand goods before packing them. A rare find can be worth more than a full bag.',goods:[
-  ['Register',380,1,'cash',1],['Studio camera',680,2,'camera',1.3],['Turntable',840,3,'vinyl',1.5],['Vintage guitar',1150,3,'guitar',2]]}
+  ['Register',380,1,'cash',1],['Studio camera',680,2,'camera',1.3],['Turntable',840,3,'vinyl',1.5],['Vintage guitar',1150,3,'guitar',2]]},
+ Arms:{category:'arms',pin:'#8eb69a',label:'Gun shop',color:'#304839',stars:2,response:29,brief:'Break the cases for weapons and ammo. Keep the cashier from reaching the exit.',goods:[
+  ['Register',420,1,'cash',1.2],['Pistol case',0,1,'weapon',1.5,[[2,36,true]]],['SMG case',0,2,'weapon',2,[[4,90,true]]],
+  ['Ammo case',0,2,'ammo',1.8,[[2,36],[4,90],[6,18],[5,90]]]]}
 };
 // Each branch has a stable stock list. The maximum must fit in the six-slot bag.
 function storeStock(a){
@@ -25,7 +28,7 @@ function storeStock(a){
   });
   if(slots<=6)max=Math.max(max,value);
  }
- const summary='$'+values[0].toLocaleString('en-US')+' cash · $'+max.toLocaleString('en-US')+' max';
+ const summary=a.kind==='Arms'?'Weapons & ammunition cases':'$'+values[0].toLocaleString('en-US')+' cash · $'+max.toLocaleString('en-US')+' max';
  return {values,max,summary};
 }
 function addHeistStores(add,real){
@@ -50,7 +53,7 @@ function markHeistStore(a){
 }
 function heistFloor(k,place,D){
  const {scene,box,sign,guest,ink,brass,white,motion,random}=k;
- const spec=heistTypes[place.kind],bank=place.kind==='Bank',gems=place.kind==='Jewelry';
+ const spec=heistTypes[place.kind],bank=place.kind==='Bank',gems=place.kind==='Jewelry',arms=place.kind==='Arms';
  const exit={x:0,z:D-1.75},people=[],points=[],assets=new Map();
  function group(parent,x=0,y=0,z=0){
   const o=new T.Group();o.position.set(x,y,z);parent.add(o);return o;
@@ -61,7 +64,7 @@ function heistFloor(k,place,D){
   const m=new T.Mesh(assets.get(shape),assets.get(c));m.scale.set(w,h,d);m.position.set(x,y,z);parent.add(m);return m;
  }
  const cube=(g,...args)=>mesh(g,'cube',...args);
- const accent=bank?0x1d4f5b:gems?0x4c3049:0x853419;
+ const accent=bank?0x1d4f5b:gems?0x4c3049:arms?0x465a4b:0x853419;
  // Brass-inlaid aisle, with a clear path back from each counter to the door.
  for(const s of [-1,1]){
   box(s*.91,.017,D-9,.04,.014,15,brass);
@@ -90,10 +93,10 @@ function heistFloor(k,place,D){
  });
  const beacon=new T.PointLight(0xff3221,0,10);beacon.position.set(0,3.2,D-7);scene.add(beacon);
  const coords=[[-2.22,5.15],[2.35,8.25],[-2.35,11.85],[0,15.85]];
- for(const [i,[name,base,slots,kind,seconds]] of spec.goods.entries()){
+ for(const [i,[name,base,slots,kind,seconds,gear]] of spec.goods.entries()){
   const [x,depth]=coords[i],z=D-depth,vault=kind==='vault',wide=vault?3.33:2.52;
   const root=group(scene,x,0,z),stock=group(root,0,1.04,0);
-  const a={x,z,name,base,slots,kind,seconds,stock,root,glass:gems&&i>0,appraise:!bank&&!gems&&i>0};
+  const a={x,z,name,base,slots,kind,seconds,stock,root,gear,glass:(gems||arms)&&i>0,appraise:!bank&&!gems&&!arms&&i>0};
   points.push(a);
   box(x,0,z,wide,.97,1.19,accent,true);
   box(x,.95,z,wide+.07,.08,1.25,bank?0xc4cfd0:ink);
@@ -132,8 +135,20 @@ function heistFloor(k,place,D){
     cube(a.cover,brass,s*1.2,.37,.55,.04,.74,.04);
     cube(a.cover,brass,0,.74,s*.56,2.44,.036,.04);
    }
-   for(let j=-2;j<=2;j++){
+   if(kind==='weapon'){
+    const item=carriedModel(gear[0][0]);
+    item.traverse(o=>{
+     if(o.geometry)o.geometry=o.geometry.clone();
+     if(o.material)o.material=o.material.clone();
+    });
+    item.rotation.y=PI/2;item.scale.setScalar(2.4);item.position.set(.15,.26,0);stock.add(item);
+   }else for(let j=-2;j<=2;j++){
     const pos=j*.44;
+    if(kind==='ammo'){
+     cube(stock,j%2?0x657758:0xb89356,pos,.16,0,.37,.3,.48);
+     cube(stock,white,pos,.22,.246,.21,.12,.014);
+     continue;
+    }
     cube(stock,0xece0d5,pos,.08,0,.36,.16,.41);
     if(kind==='watches'){
      mesh(stock,'ring',brass,pos,.31,0,.132,.15,.13).rotation.y=PI/2;
@@ -500,7 +515,7 @@ function heistSystem(api){
   if(api.job)return note('End your work shift first.');
   note('Walk in, press '+controls.name('KeyZ')+' or tap Draw gun, and keep the crosshair on the cashier. Plan a crew from Services › Robbery first. Lose the police to keep the take.');
   const venues=doors.filter(kindOf).sort((a,b)=>distance(a)-distance(b));
-  for(const type of ['Pawn','Jewelry','Bank']){
+  for(const type of ['Pawn','Jewelry','Bank','Arms']){
    const spec=heistTypes[type];
    note(spec.label.toUpperCase()+'   '+'★'.repeat(spec.stars)+'   ·   '+spec.brief);
    for(const a of venues.filter(o=>o.kind===type)){
@@ -541,7 +556,7 @@ function heistSystem(api){
   for(const [i,item] of store.points.entries()){
    if(!i)continue;
    const action=item.glass?'Smash the case':item.appraise?'Appraise first':item.kind==='vault'?'Drill the door':'Grab';
-   const desc=(item.appraise?'Unknown value':money(stock.values[i]))+' · '+item.slots+' slots · '+action;
+   const desc=(item.gear?'Equipment':item.appraise?'Unknown value':money(stock.values[i]))+' · '+item.slots+' slots · '+action;
    const button=row(item.name,desc,'Target',()=>{
     store.priority=store.priority===item?null:item;
     for(const [o,b] of options)toggle(b,store.priority===o,'Selected','Target');
@@ -592,7 +607,7 @@ function heistSystem(api){
   api.clearGPS();card.hidden=true;
   const spec=kindOf(site),store=room.store,hired=crew();
   const has=Object.fromEntries(hired.map(c=>[c.id,true]));
-  run={site,spec,store,rush,weapon,coop,online,hired,has,selected:store.priority,aimTime:0,phase:'approach',used:0,value:0,
+  run={site,spec,store,rush,weapon,coop,online,hired,has,selected:store.priority,aimTime:0,phase:'approach',used:0,value:0,gear:[],
    time:spec.response-(rush?10:0)+(has.hacker?12:0),hint:'',until:0,elapsed:0,clock:0,nerve:0,hero:null,heroAt:5.5,trips:0,
    heat:0,drilled:0,jam:0};
   run.big=score()?.step===3&&score().bank===key(site);
@@ -628,7 +643,9 @@ function heistSystem(api){
   a.got+=part;
   if(h.online)multiplayer.loot(h.value);
   if(a.got>.999){
-   a.got=1;a.taken=true;flash(h,'+'+money(a.value)+' · '+a.name);
+   a.got=1;a.taken=true;
+   if(a.gear)h.gear.push(...a.gear);
+   flash(h,a.gear?a.name+' packed':'+'+money(a.value)+' · '+a.name);
    if(a===h.store.points[0])api.playerLine('cash');
    if(h.used===6){h.returning=true;callout(h,'driver','Bag is full. Get out of there.','Bag is full. Time to go.')}
   }
@@ -687,6 +704,42 @@ function heistSystem(api){
    flash(h,'Vault open · Grab the reserve');callout(h,'muscle','She is open! Fill the bag!','We are in.');
   }
  }
+ function cashierEscape(h,dt){
+  const {store}=h,clerk=store.clerk,v=clerk.position;
+  const exit={x:store.exit.x,z:store.exit.z+.9};
+  if(h.cashierCalled||h.task?.clerk)return;
+  const aimed=store.aimedAt(api.camera,clerk);
+  if(aimed){
+   h.cashierNerve=0;clerk.userData.surrender=true;
+   return;
+  }
+  h.cashierNerve=(h.cashierNerve||0)+dt;
+  if(h.cashierNerve<1.15)return;
+  if(!h.cashierRoute){
+   h.cashierRoute=storeRoutes(api.room.walkable,store.exit.z+1.75);
+   h.cashierRoute.track(exit.x,exit.z);
+   flash(h,'Cashier heading for the exit');
+  }
+  clerk.userData.held=true;clerk.userData.surrender=false;
+  const goal=h.cashierRoute.aim(v,exit),dx=goal.x-v.x,dz=goal.z-v.z;
+  const gap=Math.hypot(dx,dz),stride=Math.min(gap,3.5*dt);
+  const yaw=Math.atan2(dx,-dz),towardAisle=v.x<0?1:-1;
+  let speed=0;
+  // The route grid is coarser than the case corners. Step toward the
+  // center aisle when the straight segment clips a case.
+  for(const turn of [0,.65*towardAisle,-.65*towardAisle,1.45*towardAisle,-1.45*towardAisle]){
+   const angle=yaw+turn,x=v.x+stride*Math.sin(angle),z=v.z-stride*Math.cos(angle);
+   if(!api.room.walkable(x,z))continue;
+   v.set(x,0,z);clerk.rotation.y=-angle;speed=dt?stride/dt:0;
+   break;
+  }
+  clerk.userData.update(h.elapsed,dt,speed);
+  if(Math.hypot(v.x-exit.x,v.z-exit.z)>.45)return;
+  h.cashierCalled=true;clerk.visible=false;h.trips++;
+  h.time=Math.min(h.time,9);
+  pursuit.alarm(stars(h),clerk,true);
+  radio('ALARM','The cashier got outside and called the police.');
+ }
  // Someone on the floor works up the nerve to hit the alarm.
  function crowd(h,dt){
   if(h.task?.clerk)return;
@@ -729,7 +782,7 @@ function heistSystem(api){
   h.phase='escape';h.inside=!h.response;h.store=h.task=h.hero=null;holding=false;
   if(p.police&&!h.trips)pursuit.alarm(stars(h),h.witness);
   api.leave();
-  if(!h.value){finish(false);return}
+  if(!h.value&&!h.gear.length){finish(false);return}
   api.playerLine('escape');
   if(h.has.driver||h.coop)h.car=api.getaway();
   if(typeof multiplayer!=='undefined')multiplayer.phase('escape',h.coop?{car:{x:h.car.x,z:h.car.z}}:undefined);
@@ -759,14 +812,16 @@ function heistSystem(api){
    result(false,p.health?'BUSTED':'WASTED','Heist failed · '+h.site.name,[['Bag lost',money(h.value)]],'$0');
    notify('Robbery failed · Bag lost');return;
   }
+  const equipment=api.secureGear(h.gear);
   if(settled&&h.coop){
+   if(equipment.length)notify('Gear secured · '+equipment.map(([name])=>name).join(', '));
    // The crew payout arrives on its own; the leader still gets credit for The Big Score.
    if(h.big&&h.store3){const d=api.data;delete d.score;d.scores=(d.scores||0)+1;save()}
    return;
   }
   const clean=!h.trips&&h.inside;
   const bonus=clean?Math.round(h.value*.15):0,gross=h.value+bonus;
-  const lines=[['Loot',money(h.value)]];
+  const lines=[['Loot',money(h.value)],...equipment];
   if(bonus)lines.push(['Clean job bonus',money(bonus)]);
   let net=gross;
   for(const c of h.hired){const share=Math.round(gross*c.cut);net-=share;lines.push([c.name+' · '+c.role,'−'+money(share)])}
@@ -851,7 +906,8 @@ function heistSystem(api){
     return;
    }
   }
-  crowd(h,dt);
+  if(h.site.kind==='Arms')cashierEscape(h,dt);
+  else crowd(h,dt);
   let {a,d,arrow,back,done,atExit}=target(h);
   const task=h.task;
   if(task){
@@ -893,17 +949,17 @@ function heistSystem(api){
    dial.lastChild.style.left=h.task.elapsed/h.task.seconds*100+'%';
   }
   const visible=d<=3.05&&!h.task;
-  const prompt=back?'Leave':lock?(h.jam?'Cooling…':'Hold to drill'):a.glass&&a.cover.visible?'Smash glass':a.appraise?'Appraise':a.got?'Keep grabbing':'Grab '+money(a.value);
+  const prompt=back?'Leave':lock?(h.jam?'Cooling…':'Hold to drill'):a.glass&&a.cover.visible?'Smash glass':a.appraise?'Appraise':a.got?'Keep grabbing':a.gear?'Grab '+a.name:'Grab '+money(a.value);
   cycle.hidden=!!h.task||done||h.store.points.filter(o=>!o.taken&&room4(h,o)).length<2;
   primary.hidden=!visible||back;
   put(primary,controls.name('KeyJ')+' · '+prompt);
   put(exit,controls.name('KeyE')+' · '+(atExit?'Leave':back&&!done?'Keep looting':'Find exit'));
   exit.disabled=back&&done&&!atExit;
-  let detail=back?'Green exit':a.name+' · '+(a.appraise?'Unknown':money(a.value))+' · '+a.slots+(a.slots===1?' slot':' slots');
+  let detail=back?'Green exit':a.name+' · '+(a.gear?'Gear':a.appraise?'Unknown':money(a.value))+' · '+a.slots+(a.slots===1?' slot':' slots');
   if(d>3.05||back)detail=arrow+'  '+detail+' · '+Math.ceil(d)+' m';
   if(back&&atExit)detail='At the exit · Leave with '+money(h.value);
   if(lock)detail='Drill '+Math.floor(h.drilled*100)+'% · Heat '+Math.round(h.heat*100)+'%';
-  if(h.task)detail=h.task.clerk?'Clerk filling the bag…':h.task.appraise?'Appraising…':a.name+' · '+money(Math.round(a.value*a.got))+' of '+money(a.value);
+  if(h.task)detail=h.task.clerk?'Clerk filling the bag…':h.task.appraise?'Appraising…':a.name+' · '+(a.gear?Math.floor(a.got*100)+'% packed':money(Math.round(a.value*a.got))+' of '+money(a.value));
   if(alert?.grabbed){primary.hidden=false;put(primary,'Break free');exit.disabled=true;detail='Grabbed · Tap '+controls.name('KeyG')+' to break free '+alert.taps+'/7'}
   else if(alert?.contact)detail='Move away · '+(p.police?'Arrest':'Caught')+' in '+(1.8-alert.contact).toFixed(1)+'s';
   put(tip,!alert?.contact&&h.elapsed<h.until?h.hint:detail);
