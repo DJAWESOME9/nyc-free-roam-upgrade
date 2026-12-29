@@ -168,10 +168,25 @@ function boot(){
   shadow.position.set(p.x,floor+.053,p.z);shadow.rotation.set(-PI/2,0,angle,'ZXY');shadow.rotateZ(-p.yaw);
   shadow.scale.set(4.4+h*.35,8.9+h*.23,1);shadow.material.opacity=.84*Math.pow(1-h/36,2);
  }
+ // A hard hit on a motorcycle puts the rider on the road, once physics has finished.
+ let thrown=false;
+ const riding=()=>!!garageCars[p.carStyle||0].bike&&!p.workName;
+ function throwRider(){
+  thrown=false;
+  if(p.mode!==1||p.crashed||!p.health||transfer||p.ride||world.job||!riding())return;
+  parkCurrentCar();
+  const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+  let x=p.x,z=p.z;
+  for(const side of [-1,1]){const nx=p.x+side*1.5*c,nz=p.z+side*1.5*s;if(allowed(nx,nz,0)){x=nx;z=nz;break}}
+  Object.assign(p,{mode:0,x,z,close:false,orbit:0,pitch:0,view:p.yaw});
+  restart();p.flatTires=false;p.knockdown=trafficKnockdownTime;
+  notifyPlayer('Thrown off the bike');
+ }
  function impact(hit){
   const {x,y,z,vx,vy,vz,strength,localX,localZ}=hit;
   if(strength>.19)p.reportCrime?.(4);
   hurt(p.police?Math.min(5,Math.ceil(5*strength)):strength*65);models[1].userData.damageHit(localX,localZ,strength);
+  if(strength>.3&&p.mode===1&&riding())thrown=true;
   fx.spark(x,y,z,vx,vy,vz,strength);sound.hit(strength);
   shake=Math.max(shake,Math.min(.25,.038+strength*.48));
  }
@@ -375,7 +390,7 @@ function boot(){
   if(p.lifeMode&&p.mode===1&&world.needsRepair()&&world.atShop()&&!p.windowAim)
    return [world.serviceHint(),world.repair,controls.name('KeyR')];
   if(!world.job&&nearAircraft()&&(!nearCar()||Math.hypot(p.x-p.parkedAircraft.x,p.z-p.parkedAircraft.z)<Math.hypot(p.x-parkedCar.x,p.z-parkedCar.z)))return ['Enter '+p.parkedAircraft.name,boardAircraft,controls.name('KeyE')];
-  if(!world.job&&nearCar())return ['Enter car',()=>switchSeat(true),controls.name('KeyE')];
+  if(!world.job&&nearCar())return [riding()?'Ride bike':'Enter car',()=>switchSeat(true),controls.name('KeyE')];
   if(jackable())return ['Jack car',jack,controls.name('KeyE')];
   if(p.destination?.shiftName||world.job?.bay){
    const work=world.nearby();
@@ -968,6 +983,7 @@ function boot(){
    input.strafe=turn/scale;input.dir=dir/scale;input.turn=0;
   }
   p.turnInput=turn;impairedControls(input,dt);
+  p.wheelie=p.mode===1&&!!input.boost&&input.dir>0&&!input.brake;
   if(p.mode===0&&(p.crouch>.05||p.restrained)){
    const scale=p.restrained?0:1-.53*p.crouch;
    input.dir*=scale;input.strafe=(input.strafe||0)*scale;input.boost=input.jump=false;
@@ -977,7 +993,8 @@ function boot(){
    input.frameFraction=(i+1)/steps;
    physics.step(dt/steps,input);queuedJump=input.jump=false;
   }
-  if(p.crashed)return;
+  if(p.crashed){thrown=false;return}
+  if(thrown)return throwRider();
   if(p.mode===2&&t>=recordAt&&p.clearance>3&&city.obstacle(p.x,p.z,8)<p.y-1){
    history.push({x:p.x,y:p.y,z:p.z,yaw:p.yaw});if(history.length>7)history.shift();recordAt=t+.18;
   }
@@ -1216,6 +1233,11 @@ function boot(){
   if(parkedCar&&!world.job)models[1].visible=true;
   if(transfer)animateSeat();
   p.changingSeat=!!transfer;
+  // The rider shows only while the bike is being ridden.
+  if(models[1].setRider){
+   const rider=models[1].setRider(world.data.outfit,world.data.hair);
+   if(rider)rider.visible=p.mode===1&&!transfer&&!p.crashed&&!p.close&&p.health>0;
+  }
   windowBlend=p.mode===1&&!transfer&&!p.ride?damp(windowBlend,p.windowAim?1:0,13,dt):0;
   windowOffset=windowBlend?damp(windowOffset,1.72*windowBlend*(p.windowSide||-1),10,dt):0;
   if(p.mode!==0)models[0].visible=false;

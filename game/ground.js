@@ -87,7 +87,74 @@
     }
     const o=add(p,new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({map:shadowTexture,transparent:true,depthWrite:false}),0,y,0);o.rotation.x=-PI/2;return o;
   }
+  // A sport bike with a rider. It keeps the car model's interface so parking,
+  // paint, saves and the garage treat it like any other vehicle.
+  function createBike(style,display){
+    const paintColor=garageCars[style].color;
+    const car=group(),lean=group(),pitch=group(),frame=group(),wheels=[];
+    car.add(lean);lean.add(pitch);pitch.add(frame);pitch.position.z=.74;frame.position.z=-.74;
+    const paint=new T.MeshPhysicalMaterial({color:paintColor,metalness:.32,roughness:.29,clearcoat:.85,clearcoatRoughness:.14,envMapIntensity:.68});
+    const black=mat(0x12171b,56,0x777777),tire=mat(0x151719,5,0x111111),silver=mat(0xaab4b8,90,0xffffff);
+    const head=unlit(0x8a979e),tail=unlit(0xff2834);
+    for(const z of [-.76,.74]){
+      const hub=group(),rim=group();frame.add(hub);hub.position.set(0,.34,z);hub.add(rim);
+      add(rim,new T.TorusGeometry(.27,.075,10,28),tire).rotation.y=PI/2;
+      add(rim,new T.TorusGeometry(.19,.018,6,28),silver).rotation.y=PI/2;
+      for(let j=0;j<5;j++){const a=j*TAU/5;tube(rim,silver,[0,0,0],[0,.2*cos(a),.2*sin(a)],.022,.014,6);}
+      tube(rim,black,[-.08,0,0],[.08,0,0],.07,.07,12);
+      wheels.push(rim);
+    }
+    for(const s of [-1,1]){
+      tube(frame,silver,[s*.11,.34,-.76],[s*.09,.99,-.46],.032,.032,8);
+      tube(frame,black,[s*.1,.34,.74],[s*.09,.55,.1],.04,.04,8);
+      tube(frame,black,[s*.05,1.01,-.46],[s*.32,.99,-.38],.022,.022,8);
+      tube(frame,silver,[s*.12,.41,.18],[s*.24,.41,.18],.022,.022,8);
+      box(frame,paint,s*.15,.6,-.22,.05,.26,.56,-.18);
+    }
+    box(frame,black,0,.48,.02,.24,.28,.5);
+    oval(frame,paint,0,.83,-.19,.19,.17,.34);
+    box(frame,black,0,.8,.3,.22,.1,.52);
+    box(frame,paint,0,.86,.68,.2,.13,.4,.28);
+    box(frame,tail,0,.87,.89,.14,.05,.03);
+    oval(frame,paint,0,.93,-.62,.19,.2,.18);
+    box(frame,black,0,1.11,-.56,.24,.14,.03,-.55);
+    oval(frame,head,0,.91,-.79,.09,.065,.03);
+    box(frame,paint,0,.68,-.76,.13,.05,.44);
+    tube(frame,silver,[.17,.38,.1],[.19,.6,.92],.055,.075,12);
+    shadow(car,1.25,2.75);
+    let rider=null,look='';
+    car.setRider=(outfit=0,hair=0)=>{
+      if(display||look===outfit+':'+hair)return rider;
+      look=outfit+':'+hair;if(rider)frame.remove(rider);
+      rider=createWalker(outfit,hair);
+      rider.userData.update(0,0);rider.userData.seatPose(1,0,.5);
+      const {hands,chest}=rider.sockets;
+      chest.rotation.x-=.2;
+      for(const grip of hands){const arm=grip.parent.parent;arm.rotation.x+=1.05;}
+      rider.traverse(o=>{if(o.isMesh&&shadowTexture&&o.material.map===shadowTexture)o.visible=false;});
+      rider.position.set(0,.37,.22);rider.visible=false;frame.add(rider);
+      car.rider=rider;return rider;
+    };
+    car.userData.dentsLog=[];
+    car.userData.paint=tint=>paint.color.setHex(tint||paintColor);
+    car.userData.door=()=>{};
+    car.userData.damageHit=()=>{};
+    car.userData.repair=()=>{};
+    car.userData.update=(time,dt,speed=0,steer=0,p)=>{
+      const sec=clamp(dt,0,.077),v=abs(speed),ease=1-Math.exp(-sec*8);
+      for(const w of wheels)w.rotation.x-=dt*speed/.34;
+      // Lean into the corner, and lift the front while boosting from low speed.
+      const tilt=clamp(-(p?.lateral||0)*.024-steer*Math.min(v,20)*.008,-.6,.6);
+      lean.rotation.z+=(tilt-lean.rotation.z)*ease;
+      const up=p?.wheelie&&v>2&&v<48?.52:0;
+      pitch.rotation.x+=(up-pitch.rotation.x)*(1-Math.exp(-sec*(up?5:9)));
+      head.color.setHex(p?.headlights?0xfffcea:0x8a979e);
+      tail.color.setHex(p?.braking?0xff9a66:0xff2834);
+    };
+    return car;
+  }
   function createCar(style=0,display=false){
+    if(garageCars[style].bike)return createBike(style,display);
     const paintColor=garageCars[style].color;
     const car=group(),fixed=group(),body=group(),wheels=[];
     const finish=(color,metalness,roughness,clearcoat=0)=>new T.MeshPhysicalMaterial({
