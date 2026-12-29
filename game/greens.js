@@ -41,8 +41,9 @@ function createLeaves(scene,trees){
   const ids=[],cx=Math.floor(x/192),cz=Math.floor(z/192);
   for(let u=-1;u<=1;u++)for(let v=-1;v<=1;v++)ids.push(...(byTile.get((cx+u)*1024+cz+v)||[]));
   for(const i of ids){
-   const [X,Z,h]=trees[i],dist=Math.hypot(x-X,z-Z);
-   if(dist>185)continue;
+   const [X,Z,h,bare]=trees[i],dist=Math.hypot(x-X,z-Z);
+   // Pines and blossom trees keep their own shape.
+   if(bare||dist>185)continue;
    let n=dist<80?10:5;
    if(leaves.count+n>=4800)break;
    for(let j=0;j<n;j++){
