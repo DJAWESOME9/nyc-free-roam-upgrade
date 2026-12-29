@@ -19,6 +19,58 @@ function winchAccess(city,p,from,road,next){
   if(clear)return end;
  }
 }
+// Shift the whole route into the right-hand lane: each junction becomes the one
+// point where the lane coming in meets the lane going out, so the truck never
+// steers back to the centerline on its way through.
+function keepRight(city,points,path,roadPoints){
+ const legs=[];
+ for(let i=1;i<path.length;i++){
+  const a=path[i-1],b=path[i],from=roadPoints.get(a),to=roadPoints.get(b);
+  if(!from||!to||from===to){legs.push(null);continue}
+  const edge=a.links?.find(e=>e.a===b||e.b===b)??a.e??b.e,lane=edge?.lane||0;
+  const x=to.x-from.x,z=to.z-from.z,len=Math.hypot(x,z)||1;
+  legs.push({x:x/len,z:z/len,sx:-z/len*lane,sz:x/len*lane});
+ }
+ const moved=new Map(),shifted=new Map();
+ // The pickup and the shop door stay put, so pull into the lane just after
+ // leaving and hold it until just before arriving.
+ for(const [i,inset] of [[1,16],[path.length-1,-6]]){
+  const a=roadPoints.get(path[i-1]),b=roadPoints.get(path[i]),leg=legs[i-1];
+  if(!leg||a.distanceTo(b)<25)continue;
+  const on=inset>0?a.clone().lerp(b,inset/a.distanceTo(b)):b.clone().lerp(a,-inset/a.distanceTo(b));
+  const side=on.clone();side.x+=leg.sx;side.z+=leg.sz;
+  points.splice(points.indexOf(b),0,on);shifted.set(on,side);
+ }
+ for(let i=1;i<path.length;i++){
+  const at=roadPoints.get(path[i]),into=legs[i-1],out=legs[i]??into;
+  if(!at||!into||at===points[0]||at===points[1])continue;
+  const v=at.clone(),cross=into.x*out.z-into.z*out.x;
+  // Nearly straight (or doubling back): split the difference between the two lanes.
+  let dx=(into.sx+out.sx)/2,dz=(into.sz+out.sz)/2;
+  if(Math.abs(cross)>.35){
+   const t=((out.sx-into.sx)*out.z-(out.sz-into.sz)*out.x)/cross,x=into.sx+into.x*t,z=into.sz+into.z*t;
+   if(Math.hypot(x,z)<9){dx=x;dz=z}
+  }
+  v.x+=dx;v.z+=dz;
+  const j=points.indexOf(at);
+  if(j>1&&j<points.length-1)shifted.set(at,v);
+ }
+ for(const [at,v] of shifted)moved.set(points.indexOf(at),v);
+ // Anywhere a shifted leg would clip something, stay on the centerline there.
+ const clear=(a,b)=>{
+  const n=Math.max(1,Math.ceil(a.distanceTo(b)/4)),v=a.clone();
+  for(let i=0;i<=n;i++){
+   v.lerpVectors(a,b,i/n);
+   if(city.obstacle(v.x,v.z,1.45)>=v.y+.45||Math.abs(city.ground(v.x,v.z,v.y)-v.y)>=1.6)return false;
+  }
+  return true;
+ };
+ for(let pass=0;pass<2;pass++)for(let j=1;j<points.length;j++){
+  if(!moved.has(j)&&!moved.has(j-1))continue;
+  if(!clear(moved.get(j-1)??points[j-1],moved.get(j)??points[j])){moved.delete(j);moved.delete(j-1)}
+ }
+ for(const [j,v] of moved)points[j]=v;
+}
 function towQuote(city,p,shops){
  for(const shop of [...shops].sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))){
   const path=navigationNetwork(city)(shop,false)?.(p);
@@ -38,32 +90,9 @@ function towQuote(city,p,shops){
    points[1]=access;
   }
   const distance=points.slice(1).reduce((n,v,i)=>n+v.distanceTo(points[i]),0);
-  // The GPS follows road centerlines. Put the tow in the right-hand lane
-  // between the pickup, intersections, and the shop entrance.
+  // The GPS follows road centerlines. Put the tow in the right-hand lane.
   if(winch)roadPoints.set(path[0],points[1]);
-  for(let i=path.length-1;i>0;i--){
-   const a=path[i-1],b=path[i],from=roadPoints.get(a),to=roadPoints.get(b);
-   if(!from||!to||from===to)continue;
-   const edge=a.links?.find(e=>e.a===b||e.b===b)??a.e??b.e;
-   if(!edge?.lane)continue;
-   const dx=to.x-from.x,dz=to.z-from.z,len=Math.hypot(dx,dz);
-   const inset=i===1?16:6;
-   if(len<inset+9)continue;
-   const lane=[inset,len-6].map(d=>{
-    const v=from.clone().lerp(to,d/len);
-    v.x-=dz/len*edge.lane;v.z+=dx/len*edge.lane;
-    return v;
-   });
-   const samples=Math.ceil(lane[0].distanceTo(lane[1])/4);
-   const probe=new T.Vector3();
-   let clear=true;
-   for(let j=0;j<=samples&&clear;j++){
-    probe.lerpVectors(lane[0],lane[1],j/samples);
-    clear=city.obstacle(probe.x,probe.z,1.45)<probe.y+.45&&
-     Math.abs(city.ground(probe.x,probe.z,probe.y)-probe.y)<1.6;
-   }
-   if(clear)points.splice(points.indexOf(to),0,...lane);
-  }
+  keepRight(city,points,path,roadPoints);
   return {shop,points,winch,distance,fare:100+Math.round(distance*.05)};
  }
 }
