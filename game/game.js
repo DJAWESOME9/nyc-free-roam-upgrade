@@ -115,7 +115,7 @@ function boot(){
   const distance=Math.hypot(origin.x-p.x,origin.z-p.z);
   if(worldLine('civilian',2,distance,origin))lastTrafficShout=time;
  };
- const fx=createImpactFX(scene,city);
+ const fx=createImpactFX(scene,city),spray=pondSpray(scene);
  const keys=new Set(),touchKeys=new Map(),sound=soundEngine(multiplayer,soundBlocked,soundSpace,soundSurface),v=new T.Vector3(),aim=new T.Vector3();
  const chatter=streetChatter($('streetChatter'));
  function openingHeading(){return -.792-clamp((1.33-innerWidth/innerHeight)*.38,0,.32)}
@@ -1706,6 +1706,10 @@ function boot(){
   active.position.set(p.x,p.y+.012+hover+.22*fall,p.z);
   p.footHeight=p.mode===0&&p.grounded&&!p.roofWalk&&!transfer&&!fall?footHeight:null;
   active.rotation.set(p.tilt+1.53*fall,-p.yaw,p.roll,'YXZ');
+  // In a pond the body rides low in the water, up to the waist or the door sills.
+  const wet=realNY&&p.mode<2&&p.y<.6&&!p.ride?pondAt(p.x,p.z):0;
+  active.position.y-=wet*(p.mode===0?.95:.6);
+  spray(dt,p.x,p.z,p.speed,wet,p.mode===0?.6:2.1);
   active.userData.update(t,dt,!p.health||fall?0:p.speed,p.steer,p);
   if(bodyLoot){
    const age=bodyLoot.elapsed;
