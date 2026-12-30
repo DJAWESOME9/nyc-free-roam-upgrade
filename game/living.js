@@ -90,7 +90,7 @@ function freeLife(ctx){
   if(heists.active)return note('Finish the getaway to order a car.');
   if(job)return note('Clock out to use your personal garage.');
   const tabs=document.createElement('div');tabs.className='garageTabs';page.append(tabs);
-  for(const name of ['Cars','Auto shops','Docks']){
+  for(const name of ['Cars','Auto shops',...(city.real?['Docks']:[])]){
    const tab=btn(tabs,name,()=>{garageTab=name;open('Garage')});
    tab.setAttribute('aria-pressed',String(garageTab===name));
   }
@@ -526,7 +526,7 @@ function freeLife(ctx){
   if(p.mode===2)return say('Land and exit the aircraft before travelling');
   close();ctx.arrive(a);target=null;
  }
- const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Casino','♠'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
  const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
  let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
