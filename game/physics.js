@@ -320,6 +320,8 @@ function createPhysics(city,p,life,callbacks={}) {
   // Separating-axis test for two oriented rectangles. The dynamic hull follows
   // the visible bumpers, even when the car is yawed sideways during a slide.
   function carContact(ob,traffic){
+    // A monster truck drives over traffic instead of bouncing off it.
+    if(traffic&&garageCars[p.carStyle||0]?.monster&&!p.workRig)return;
     if(ob.belowDeck&&city.crossing(p.x,p.z,10))return;
     const dx=p.x-ob.x,dz=p.z-ob.z,w=traffic?1:ob.w,d=traffic?2.32:ob.d;
     if(traffic?abs(p.y-ob.y)>1.45:(p.y>=ob.h||p.y+1.42<(ob.base??-5)))return;

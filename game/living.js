@@ -176,7 +176,7 @@ function freeLife(ctx){
   for(const [label,tint] of shopPaints)part('paint'+tint,label,'Body color',tint?320:0,worn===tint,()=>{data.colors[style]=tint;models[1].userData.paint(tint)},tint||car.color);
   note('FINISH');
   for(const f of shopFinishes)part('finish-'+f.id,f.name,'Paint finish',f.price,t.finish===f.id,()=>t.finish=f.id);
-  if(!car.bike){
+  if(!car.bike&&!car.monster){
    note('SPOILER');
    shopSpoilers.forEach((s,i)=>part('spoiler'+i,s.name,s.note,s.price,(t.spoiler||0)===i,()=>t.spoiler=i));
   }
