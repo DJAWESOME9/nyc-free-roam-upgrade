@@ -86,3 +86,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Ponds are water now (pondAt/pondSpray in game/parks.js): wading and cars slow and sit low, splashes and rings, water surface code -9. Water must sit ABOVE y=0 or grass hides it up close (DJ: fix the ponds, Dec 29).
 - Manhattan land base lowered to y=-.2 (manhattan.js): at -.08 the huge triangles lost depth accuracy and grey paving showed through park grass while driving (Dec 29).
 - Car mods (game/carmods.js): spoilers, underglow and nitro flames as auto shop parts; fitted by tune() in living.js, flames keyed on p.nitroOn from physics.js (DJ: work on all of those ideas, Dec 30).
+- Jet skis and speedboats (game/boats.js): board from a dock or any river edge (E / B), police water chases (T, or when wanted). Hooks: p.boat in game.js, pursuit.js officers ignore it, Garage > Docks tab in living.js (DJ: work on all of those ideas, Dec 30).

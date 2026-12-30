@@ -90,9 +90,14 @@ function freeLife(ctx){
   if(heists.active)return note('Finish the getaway to order a car.');
   if(job)return note('Clock out to use your personal garage.');
   const tabs=document.createElement('div');tabs.className='garageTabs';page.append(tabs);
-  for(const name of ['Cars','Auto shops']){
+  for(const name of ['Cars','Auto shops','Docks']){
    const tab=btn(tabs,name,()=>{garageTab=name;open('Garage')});
    tab.setAttribute('aria-pressed',String(garageTab===name));
+  }
+  if(garageTab==='Docks'){
+   note('Walk to a dock or any open river edge, then press E for a jet ski or B for a speedboat. T starts a water chase.');
+   for(const a of [...(window.nycDocks||[])].sort((a,b)=>distance(a)-distance(b)))row(a.name,gpsDistance(distance(a)),'Set GPS',()=>{mark({x:a.x-a.dx*2,z:a.z-a.dz*2,name:a.name});close()});
+   return;
   }
   if(garageTab==='Auto shops'){
    note('Drive into an auto shop, stop, and press '+controls.name('KeyK')+' to buy engines, wheels, paint and parts.');
