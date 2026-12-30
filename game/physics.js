@@ -433,7 +433,9 @@ function createPhysics(city,p,life,callbacks={}) {
     if(p.braking||drive*pedal<0)pedal=0;
     pedal=damp(pedal,p.braking?0:drive,abs(drive)>abs(pedal)?6.6:18,dt);
     boostLevel=damp(boostLevel,boost&&drive>0&&!p.braking?1:0,7,dt);
-    const maxMph=vehicleLimits.car[0]+(vehicleLimits.car[1]-vehicleLimits.car[0])*boostLevel;
+    // Nitro adds a harder shove and a little more top end while boosting.
+    const shot=p.nitro?boostLevel:0;p.nitroOn=shot>.25;
+    const maxMph=(vehicleLimits.car[0]+(vehicleLimits.car[1]-vehicleLimits.car[0])*boostLevel)*(1+.08*shot);
     const top=(flats?max(.32,.8-.12*flats):1)*(drive<0?14:maxMph*MPH_TO_MPS*heavy*(p.tuneTop||1))*(1-.5*wear**1.7)*(1-.38*engineDamage);
     const slopeForce=9.81*sin(p.tilt);
     if(!drive&&abs(forward)<.15&&abs(slopeForce)<3)forward=0;
@@ -442,7 +444,7 @@ function createPhysics(city,p,life,callbacks={}) {
       const braking=(p.disabled?7:drift?8.7:brake?23:20)*Math.sqrt(model.grip);
       forward=slow(forward,braking*grip*dt);
     }else if(drive){
-      const power=(p.turbo?1.25:1)*(drive<0?8:12.4+5.2*boostLevel)*engine*heavy*model.power*(p.tunePower||1);
+      const power=(p.turbo?1.25:1)*(drive<0?8:12.4+5.2*boostLevel)*engine*heavy*model.power*(p.tunePower||1)*(1+.35*shot);
       const ratio=abs(forward)/top;
       if(ratio<1)forward=limit(forward+pedal*power*(1-.82*ratio**2)*dt,-top,top);
       else forward=slow(forward,min(abs(forward)-top,dt*6.8));
