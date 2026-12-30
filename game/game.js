@@ -541,7 +541,7 @@ function boot(){
    const count=life.wrecks.active.length;
    if(!life.missileHit(point,t,true))continue;
    const wreck=life.wrecks.active.length>count&&life.wrecks.active[life.wrecks.active.length-1];
-   if(wreck)wreck.model.scale.y=.45;
+   if(wreck){wreck.model.scale.y=.45;world.data.crushed=(world.data.crushed||0)+1;world.save()}
    models[1].lift=1;shake=Math.max(shake,.5);
    sound.crashImpact(Math.max(12,Math.abs(p.speed)),0,0,false);
   }
