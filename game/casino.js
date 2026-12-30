@@ -81,6 +81,54 @@ function casinoSystem({p,city,scene,world,locked,clear}){
   world.save();
  }
 
+ // Sound effects are synthesized here and follow the game's sound button.
+ let audio=null,master=null,hiss=null,played=0;
+ function voice(){
+  if(document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on')return null;
+  try{
+   if(!audio){
+    audio=new AudioContext();master=audio.createGain();master.gain.value=.5;master.connect(audio.destination);
+    hiss=audio.createBuffer(1,audio.sampleRate/4,audio.sampleRate);
+    const data=hiss.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=random()*2-1;
+   }
+   if(audio.state==='suspended')audio.resume();
+  }catch{audio=null}
+  return audio;
+ }
+ function envelope(at,length,level){
+  const g=audio.createGain();g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(level,at+.006);
+  g.gain.exponentialRampToValueAtTime(.0001,at+length);g.connect(master);return g;
+ }
+ function tone(freq,length,type='sine',level=.3,delay=0,to=0){
+  if(!voice())return;
+  const at=audio.currentTime+delay,o=audio.createOscillator();o.type=type;o.frequency.setValueAtTime(freq,at);
+  if(to)o.frequency.exponentialRampToValueAtTime(to,at+length);
+  o.connect(envelope(at,length,level));o.start(at);o.stop(at+length+.02);played++;
+ }
+ function swish(freq,length,level=.3,delay=0){
+  if(!voice())return;
+  const at=audio.currentTime+delay,n=audio.createBufferSource(),f=audio.createBiquadFilter();
+  n.buffer=hiss;f.type='bandpass';f.frequency.value=freq;f.Q.value=.9;n.connect(f);f.connect(envelope(at,length,level));
+  n.start(at);n.stop(at+length+.02);played++;
+ }
+ const sfx={
+  enter(){[523,659,784,1047].forEach((f,i)=>tone(f,.5,'sine',.18,i*.09))},
+  click(){tone(1400,.04,'square',.08)},
+  chips(){[2600,3300,2900].forEach((f,i)=>tone(f,.07,'triangle',.22,i*.045))},
+  card(delay=0){swish(3200,.09,.5,delay)},
+  reel(){tone(760,.035,'square',.07)},
+  stop(){tone(190,.12,'triangle',.45,0,80);swish(900,.05,.25)},
+  ball(slow){tone(2100-slow*700,.03,'triangle',.2);swish(5000,.02,.15)},
+  drop(){[0,.07,.12,.15].forEach((d,i)=>tone(1700-i*180,.05,'triangle',.3-i*.05,d))},
+  win(delay=0){[659,784,988,1319].forEach((f,i)=>tone(f,.28,'triangle',.3,delay+i*.09))},
+  jackpot(){
+   for(let i=0;i<14;i++)tone([784,988,1175,1568][i%4]*(i>7?1.25:1),.22,'square',.12,i*.085);
+   for(let i=0;i<26;i++)tone(2400+random()*1600,.08,'triangle',.16,.2+i*.055);
+  },
+  push(delay=0){tone(523,.18,'sine',.25,delay);tone(523,.18,'sine',.25,delay+.16)},
+  lose(delay=0){tone(311,.22,'sawtooth',.14,delay);tone(233,.4,'sawtooth',.14,delay+.2,180)}
+ };
+
  const style=document.createElement('style');
  style.textContent=`#casinoShade{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(6,2,8,.72);font:600 15px/1.35 system-ui,sans-serif;color:#fff}
 #casinoShade[hidden],#casinoDoor[hidden]{display:none}
@@ -108,11 +156,11 @@ function casinoSystem({p,city,scene,world,locked,clear}){
  let game='Slots',bet=50,busy=false,message='',timer=0,reels=['🍎','🗽','🚕'],hand=null,number=0,pick='red';
  const button=(parent,text,action,pressed)=>{
   const b=el(parent,'button',text);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));
-  b.onclick=()=>{b.blur();action()};return b;
+  b.onclick=()=>{b.blur();sfx.click();action()};return b;
  };
  const stake=amount=>{
   if(cash()<amount){message='Not enough cash for that bet';render();return false}
-  move(-amount);return true;
+  move(-amount);sfx.chips();return true;
  };
  function render(){
   panel.textContent='';
@@ -139,11 +187,14 @@ function casinoSystem({p,city,scene,world,locked,clear}){
   render();
   timer=setInterval(()=>{
    tick++;reels=result.map((s,i)=>tick>8+i*5?s:roll());
+   if(tick<19)sfx.reel();
+   if(tick===9||tick===14||tick===19)sfx.stop();
    panel.querySelectorAll('.reel').forEach((r,i)=>r.textContent=reels[i]);
    if(tick>19){
     clearInterval(timer);busy=false;
     const pays=slotPays(result)*placed;if(pays)move(pays);
     message=pays>placed?'You win '+money(pays)+'!':pays?'Pair · bet returned':'No luck this time';render();
+    if(pays>=placed*12)sfx.jackpot();else if(pays>placed)sfx.win(.1);else if(pays)sfx.push(.1);else sfx.lose(.1);
    }
   },80);
  }
@@ -166,6 +217,7 @@ function casinoSystem({p,city,scene,world,locked,clear}){
  function deal(){
   if(hand&&!hand.done||!stake(bet))return;
   hand={you:[draw(),draw()],dealer:[draw(),draw()],bet,done:false};message='';
+  for(let i=0;i<4;i++)sfx.card(i*.13);
   if(natural(hand.you)||natural(hand.dealer))settle();else render();
  }
  function settle(){
@@ -178,14 +230,17 @@ function casinoSystem({p,city,scene,world,locked,clear}){
   else if(dealer>21||you>dealer){back=h.bet*2;message='You win '+money(h.bet)+'!'}
   else if(you===dealer){back=h.bet;message='Push · bet returned'}
   else message='Dealer wins with '+dealer;
+  // Let the last cards land before the result plays.
+  const wait=.55;for(let i=2;i<h.dealer.length;i++)sfx.card((i-2)*.13);
+  if(back>h.bet)sfx.win(wait);else if(back)sfx.push(wait);else sfx.lose(wait);
   if(back)move(back);
   render();
  }
- function hit(){if(!hand||hand.done)return;hand.you.push(draw());if(total(hand.you)>=21)settle();else render()}
+ function hit(){if(!hand||hand.done)return;hand.you.push(draw());sfx.card();if(total(hand.you)>=21)settle();else render()}
  function stand(){if(hand&&!hand.done)settle()}
  function double(){
   if(!hand||hand.done||hand.you.length!==2||!stake(hand.bet))return;
-  hand.bet*=2;hand.you.push(draw());settle();
+  hand.bet*=2;hand.you.push(draw());sfx.card();settle();
  }
  function blackjack(){
   const show=(cards,hide)=>{
@@ -216,12 +271,14 @@ function casinoSystem({p,city,scene,world,locked,clear}){
   render();
   timer=setInterval(()=>{
    tick++;number=tick>24?result:floor(random()*37);
+   if(tick<=24)sfx.ball(tick/24);else sfx.drop();
    const w=panel.querySelector('.wheel');if(w){w.textContent=number;w.style.background=colour(number)}
    if(tick>24){
     clearInterval(timer);busy=false;
     const pays=choice==='number'?(result===target?36:0):wagers[choice][2](result)?wagers[choice][1]:0;
     if(pays)move(pays*placed);
     message=pays?result+' · You win '+money(pays*placed-placed)+'!':result+' · No win';render();
+    if(pays>=36)sfx.jackpot();else if(pays)sfx.win(.3);else sfx.lose(.3);
    }
   },85);
  }
@@ -242,7 +299,7 @@ function casinoSystem({p,city,scene,world,locked,clear}){
  function open(){
   if(!near())return false;
   if(p.wanted)return false;
-  clear();message='';shade.hidden=false;door.hidden=true;
+  clear();message='';shade.hidden=false;door.hidden=true;sfx.enter();
   if(document.pointerLockElement)document.exitPointerLock();
   render();return true;
  }
@@ -268,5 +325,5 @@ function casinoSystem({p,city,scene,world,locked,clear}){
   const step=floor(t*5);
   bulbs.forEach((b,i)=>b.material=(i+step)%3?bulbOn:bulbOff);
  }
- return {update,key,open,close,site,get active(){return !shade.hidden}};
+ return {update,key,open,close,site,get active(){return !shade.hidden},get sound(){return {audio,master,played}}};
 }
