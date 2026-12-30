@@ -314,7 +314,7 @@ function boot(){
  status.style.cssText='position:fixed;left:50%;top:14%;transform:translateX(-50%);border-radius:18px;background:#142434df;color:white;padding:8px 15px;z-index:5;pointer-events:none;text-align:center;font:bold 14px sans-serif';
  status.hidden=true;document.body.append(status);
  let delayedSteer=0;
- let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null;
+ let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null;
  function notifyPlayer(text){notice=text;noticeEnd=t+3}
  function landedRoof(){
   return !p.plane&&p.mode===2&&p.grounded&&p.y>city.ground(p.x,p.z)+1&&Math.abs(city.obstacle(p.x,p.z,1.26)-p.y)<.3;
@@ -778,7 +778,7 @@ function boot(){
    parkedModel(p.parkedAircraft).visible=false;p.parkedAircraft=null;
   }
   jumpResult.hidden=true;
-  boats?.leave();
+  boats?.leave();skate?.leave();
   p.ride=null;ferry.update(t,p);
   clear();history.length=0;recordAt=t;shake=0;p.recoverIn=0;
   delayedSteer=0;missiles.clear();physics.reset();fx.clear();
@@ -819,6 +819,7 @@ function boot(){
   p.view=realNY?p.yaw:openingHeading();p.orbit=p.view-p.yaw;restart()
  }
  function mode(n,force=false,training=false){
+  if(p.skate)skate.leave();
   if(p.boat){if(!force)return notifyPlayer('Step off the boat first');boats.leave()}
   // Vehicles cannot be summoned indoors.
   if(n!==0&&p.health&&!p.crashed)city.leaveShop?.(p);
@@ -1010,8 +1011,9 @@ function boot(){
   }
   if(!e.repeat&&pickpocket.active&&code==='Escape'){pickpocket.close();return}
   if(p.boat&&!p.paused){e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space'].includes(code)){keys.add(code);return}if(e.repeat||bounty.key(code)||boats.key(code))return}
+  if(p.skate&&!p.paused){e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code)){keys.add(code);return}if(e.repeat||bounty.key(code)||skate.key(code))return}
   if(casino.active){e.preventDefault();if(!e.repeat)casino.key(code);return}
-  if(!e.repeat&&!p.paused&&!p.boat&&(bounty.key(code)||casino.key(code)||boats.key(code)))return;
+  if(!e.repeat&&!p.paused&&!p.boat&&(bounty.key(code)||casino.key(code)||boats.key(code)||skate.key(code)))return;
   if(e.repeat||world.key(code))return;
   if(code=='Escape'||code=='KeyP'){pickpocket.close();ui.show(p.paused||(p.mapOpen&&code=='Escape')?'':'pause');return}
   if(code==='Slash'){e.preventDefault();ui.toggle('controls');return}
@@ -1436,6 +1438,7 @@ function boot(){
   const dir=clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),turn=clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),boost=down('ShiftLeft','ShiftRight');
   const input={dir,turn,boost,brake:down('Space'),lift:down('KeyE','Space')-down('KeyQ','ControlLeft','KeyF'),jump:queuedJump};
   if(p.boat){queuedJump=false;boats.drive(dt,input,mouse.desktop);return}
+  if(p.skate){queuedJump=false;skate.drive(dt,{...input,mouse:mouse.desktop});return}
   if(casino.active){queuedJump=false;Object.assign(input,{dir:0,turn:0,boost:false,brake:false,lift:0,jump:false})}
   const yawBefore=p.yaw;
   const desktopWalk=mouse.desktop&&p.mode===0&&!p.chute;
@@ -1520,6 +1523,7 @@ function boot(){
  }
  let camReach=1,camStamp=-1;
  function frameCamera(p){
+  if(p.skate&&deathAt===null)return skate.frame(camera);
   if(p.boat)return boats.frame(camera);
   if(p.ride?.ferry){
    if(p.close){
@@ -1686,6 +1690,7 @@ function boot(){
  boats=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:boatSystem({p,city,scene,world,pursuit,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  casino=!realNY?{update(){},key:()=>false,active:false}:casinoSystem({p,city,scene,world,clear,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
 bounty=!realNY?{update(){},key:()=>false}:bountySystem({p,city,scene,world,boats,notify:notifyPlayer,locked:()=>!!(world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
+skate=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:skateSystem({p,city,scene,world,life,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
 pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,notify:notifyPlayer,
   available:()=>!ui.practicing&&!multiplayer.ride&&!transfer&&!bodyLoot&&!p.callingTow&&!p.towing});
  let prevT=0;
@@ -1781,8 +1786,8 @@ pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,no
   const wet=realNY&&p.mode<2&&p.y<.6&&!p.ride?pondAt(p.x,p.z):0;
   active.position.y-=wet*(p.mode===0?.95:.6);
   spray(dt,p.x,p.z,p.speed,wet,p.mode===0?.6:2.1);
-  boats.pose(active,t);
-  active.userData.update(t,dt,!p.health||fall||p.boat?0:p.speed,p.steer,p);
+  boats.pose(active,t);skate.pose(active);
+  active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
   if(bodyLoot){
    const age=bodyLoot.elapsed;
    const bend=T.MathUtils.smoothstep(age,0,.38)*(1-T.MathUtils.smoothstep(age,1.05,1.43));
@@ -1812,7 +1817,7 @@ pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,no
   windowOffset=windowBlend?damp(windowOffset,1.72*windowBlend*(p.windowSide||-1),10,dt):0;
   if(p.mode!==0)models[0].visible=false;
   sonic.update(p,models[p.mode],t);
-  boats.update(t,dt);casino.update(t);bounty.update(t,dt);crush(t);
+  boats.update(t,dt);casino.update(t);skate.update(t,dt);bounty.update(t,dt);crush(t);
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();

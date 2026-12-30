@@ -92,3 +92,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Casino sound effects are synthesized in game/casino.js (sfx), muted by the game's sound button (DJ: add sound, Dec 30).
 - Bounty hunter jobs (game/bounty.js): phone Bounties app; foot, car and boat targets; Manhattan only (DJ: add bounty hunter jobs, monster truck, skateboard, Dec 30).
 - Monster truck 'Crusher' (createMonster in game/ground.js, garageCars entry in leisure.js): skips traffic contact in physics.js; crush() in game.js wrecks what it rolls over (DJ, Dec 30).
+- Skateboard (game/skate.js): B on foot; ollie, flips, spins, grabs, rail grinds, three skate plazas near start; p.skate hooks in game.js; Manhattan only (DJ, Dec 30).
