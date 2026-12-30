@@ -2,6 +2,9 @@ module.exports=async(page,assert)=>{
  const result=await page.evaluate(()=>{
   const {p,city,life,pursuit,render,restart,models}=test;
   const check=(value,message)=>{if(!value)throw Error(message)};
+  const escapeCard=document.querySelector('#escapeCard');
+  const escapeButton=document.querySelector('#escapeButton');
+  const escapeMeter=document.querySelector('#escapeMeter');
   test.world.setPlayMode(true);
   Object.assign(p,{mode:0,paused:false,health:100});
   restart();pursuit.enable(true);
@@ -146,7 +149,13 @@ module.exports=async(page,assert)=>{
    pursuit.footPatrol(1/30,t+10.8);
    check(p.mode===0&&p.restrained==='Grabbed'&&test.transfer,'Officer did not initiate a pullout');
    step(1);
-   for(let i=0;i<7;i++)check(pursuit.resist(),'Grab did not accept resistance');
+   check(!escapeCard.hidden&&escapeMeter.max===7&&escapeMeter.value===0,'Police escape meter did not open');
+   escapeButton.click();
+   check(escapeMeter.value===1,'Police escape button did not update progress');
+   step(.22);
+   check(escapeMeter.value>0&&escapeMeter.value<1,'Police escape pressure did not drain between taps');
+   escapeButton.click();
+   for(let i=2;i<8;i++)check(pursuit.resist(),'Grab did not accept resistance');
    check(!p.restrained&&p.health===100,'Resistance did not release the player');
 
    officer.model.position.set(p.x,p.y,p.z-1.3);p.view=0;
@@ -237,6 +246,14 @@ module.exports=async(page,assert)=>{
    try{
     pursuit.footPatrol(1/30,runOff+3);
     check(p.cuffing&&!p.cuffed&&arrestScreen.hidden&&!pursuit.resist(),'Officer did not begin handcuffing after the struggle');
+    const avatar=models[0],officer=runner.model;
+    const cuffTwist=phase=>{
+     avatar.userData.update(test.t,0,0,0,p);
+     officer.userData.update(test.t,0,0);
+     pursuit.poseGrip(avatar,runOff+3+phase);
+     return avatar.sockets.chest.rotation.y;
+    };
+    check(Math.abs(cuffTwist(.12)-cuffTwist(.39))>.1,'Player did not visibly twist during handcuffing');
     for(let frame=1;frame<=27;frame++)pursuit.footPatrol(1/30,runOff+3+frame/30);
     check(p.cuffed,'Cuffing did not finish');
     render(0);
@@ -274,12 +291,22 @@ module.exports=async(page,assert)=>{
   life.nearby.splice(0,life.nearby.length,failed);
   test.jack();step(1.55);
   check(p.jackGrapple&&p.mode===0&&failed.car.jacking,'Driver did not grapple');
+  check(!escapeCard.hidden&&escapeMeter.max===6&&escapeMeter.value===0,'Driver escape meter did not open');
+  escapeButton.click();
+  step(.32);
+  check(escapeMeter.value>0&&escapeMeter.value<1,'Driver escape pressure did not drain between taps');
   step(4.2);
+  check(escapeCard.hidden,'Driver escape meter stayed open after timeout');
   check(!p.jackGrapple&&!test.transfer&&p.mode===0&&!failed.car.jacking&&!failed.car.returnAt,'Driver did not take their car back after winning');
   const contested=contestCar();
   life.nearby.splice(0,life.nearby.length,contested);
   test.jack();step(1.55);
-  for(let i=0;i<6;i++)p.breakDriverGrip();
+  escapeButton.click();
+  check(escapeMeter.value===1,'Driver escape button did not update progress');
+  for(let i=0;i<6;i++){
+   step(.14);
+   p.breakDriverGrip();
+  }
   step(1.05);
   check(!p.jackGrapple&&p.mode===1&&contested.car.returnAt===Infinity,'Winning the grapple did not complete the takeover');
   return 'Fleeing and fighting drivers, failed and successful grapples, bridge footing, stolen-car recognition, witnessed and unseen plate changes, pull-over warning, window citation, handcuffs and arrest screen before custody, and witness checks for a fatal collision';

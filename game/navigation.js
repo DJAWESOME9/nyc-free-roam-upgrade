@@ -79,14 +79,16 @@ function navigationNetwork(city){
    if(join)connect(n,join);
   }
  }
- function snap(pos,foot,reachable){
+ function snap(pos,foot,heading){
   let best=Infinity,hit;
   function test(e){
    if(e.walk&&!foot)return;
    const {a,b,dx,dz,len}=e;
    const t=clamp(((pos.x-a.x)*dx+(pos.z-a.z)*dz)/(len*len),0,1);
    const x=a.x+t*dx,z=a.z+t*dz,dy=pos.y==null?0:pos.y-mix(a.y,b.y,t);
-   const score=(x-pos.x)**2+(z-pos.z)**2+9*dy*dy;
+   const alignment=heading?(dx*heading.x+dz*heading.z)/len:0;
+   const score=(x-pos.x)**2+(z-pos.z)**2+9*dy*dy+
+    (heading?36*(1-Math.abs(alignment)):0);
    if(score<best){best=score;hit={x,z,y:mix(a.y,b.y,t),e,t}}
   }
   const u=Math.floor(pos.x/200),v=Math.floor(pos.z/200);
@@ -129,8 +131,8 @@ function navigationNetwork(city){
    if(d!==cost[n.id])continue;
    for(const e of n.links)if(foot||!e.walk&&(n===e.a?e.dir<=0:e.dir>=0))offer(n===e.a?e.b:e.a,d+e.len*weight(e),n.id);
   }
-  return pos=>{
-   const start=snap(pos,foot,cost);
+  return (pos,heading,guided=false)=>{
+   const start=snap(pos,foot,heading);
    if(!start||Math.hypot(start.x-pos.x,start.z-pos.z)>220)return null;
    const path=[start],e=start.e;
    if(e!==end||!foot&&e.dir*(goal.t-start.t)<0){
@@ -138,12 +140,16 @@ function navigationNetwork(city){
     const viaA=foot||e.dir<=0||start.t===0?cost[e.a.id]+size*start.t:Infinity;
     const viaB=foot||e.dir>=0||start.t===1?cost[e.b.id]+size*(1-start.t):Infinity;
     if(!isFinite(Math.min(viaA,viaB)))return null;
-    let i=viaA<viaB?e.a.id:e.b.id;
+    const forward=heading?(e.dx*heading.x+e.dz*heading.z)/e.len:0;
+    // Prefer continuing to a legal turn over a quick U-turn.
+    const changeDirection=90;
+    const towardA=viaA+Math.max(0,forward)*changeDirection;
+    const towardB=viaB+Math.max(0,-forward)*changeDirection;
+    let i=towardA<towardB?e.a.id:e.b.id;
     for(;i>=0;i=next[i])path.push(nodes[i]);
    }
-   // Once off the street on the final approach, point at the pin instead
-   // of sending the player back to the curb.
-   if(Math.hypot(pos.x-dest.x,pos.z-dest.z)<=Math.hypot(goal.x-dest.x,goal.z-dest.z)+3)return null;
+   // Keep the final road segment for GPS arrival cues.
+   if(!guided&&Math.hypot(pos.x-dest.x,pos.z-dest.z)<=Math.hypot(goal.x-dest.x,goal.z-dest.z)+3)return null;
    path.push(goal);return path;
   };
  }
@@ -151,35 +157,47 @@ function navigationNetwork(city){
 }
 
 function navigatorFor(city,p){
- let network,plan,lastDest,lastMode,lastX,lastZ,lastY,route;
+ let network,plan,lastDest,lastMode,lastX,lastZ,lastY,lastYaw,route;
  return dest=>{
-  if(lastDest===dest&&lastMode===p.mode&&Math.hypot(p.x-lastX,p.z-lastZ,p.y-lastY)<.6)return route;
+  const yaw=p.mode===1?p.yaw:null;
+  const sameHeading=yaw===lastYaw||Math.cos(yaw-lastYaw)>.995;
+  if(lastDest===dest&&lastMode===p.mode&&sameHeading&&Math.hypot(p.x-lastX,p.z-lastZ,p.y-lastY)<.6)return route;
   if(lastDest!==dest||lastMode!==p.mode){
    lastDest=dest;lastMode=p.mode;
    plan=p.mode===2?null:(network??=navigationNetwork(city))(dest,p.mode===0);
   }
-  lastX=p.x;lastZ=p.z;lastY=p.y;
-  const here={x:p.x,z:p.z},path=plan?.(p);
+  lastX=p.x;lastZ=p.z;lastY=p.y;lastYaw=yaw;
+  const heading=Number.isFinite(yaw)?{x:Math.sin(yaw),z:-Math.cos(yaw)}:null;
+  const here={x:p.x,z:p.z},path=plan?.(p,heading,true);
   const points=[here,...(path||[]),dest];
-  let remaining=0,turn='',turnAt=0,heading,aim=dest,streetName='';
+  const arrival=path?.at(-1);
+  let remaining=0,roadDistance=0,turn='',turnAt=0,streetName='',currentStreet='',course,previousAngle,previousStreet;
   for(let i=1;i<points.length;i++){
    const a=points[i-1],b=points[i],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
-   if(len<.01)continue;
-   if(remaining<10)aim=b;
-   if(i>1&&i<points.length-1&&len>2){
-    const angle=Math.atan2(dx,-dz);
-    if(heading!=null&&!turn&&remaining>6){
-     const delta=Math.atan2(Math.sin(angle-heading),Math.cos(angle-heading));
-     if(Math.abs(delta)>.82){turn=delta>0?'Right':'Left';turnAt=remaining;
-       const link=a.links?.find(e=>e.a===b||e.b===b);
-       streetName=link?.name||b.e?.name||'';
-      }
-    }
-    heading=angle;
-   }
    remaining+=len;
+   if(i===1||i===points.length-1||len<.01)continue;
+   const link=a.links?.find(e=>e.a===b||e.b===b)||a.e||b.e;
+   const name=link?.name||'',angle=Math.atan2(dx,-dz);
+   if(course==null){course=angle;currentStreet=name}
+   else if(!turn){
+    const delta=Math.atan2(Math.sin(angle-previousAngle),Math.cos(angle-previousAngle));
+    const changingStreet=name&&previousStreet&&name!==previousStreet;
+    if(Math.abs(delta)>(changingStreet ? .48 : .82)){
+     turn=Math.abs(delta)>2.6?'U-turn':delta>0?'Right':'Left';
+     turnAt=roadDistance;streetName=name;
+    }
+   }
+   previousAngle=angle;previousStreet=name;
+   roadDistance+=len;
   }
-  route={points,remaining,turn,turnAt,streetName,aim,direct:!path,arrival:path?.at(-1)};
+  const finalApproach=!!arrival&&!turn&&roadDistance<(p.mode===0?4:10)&&
+   Math.hypot(here.x-arrival.x,here.z-arrival.z)<(p.mode===0?8:16);
+  const access=path?.[0];
+  const rejoin=!!access&&!finalApproach&&Math.hypot(here.x-access.x,here.z-access.z)>(p.mode===0?9:14);
+  let aim=dest;
+  if(rejoin)aim=access;
+  else if(course!=null&&!finalApproach)aim={x:p.x+Math.sin(course)*10,z:p.z-Math.cos(course)*10};
+  route={points,remaining,turn,turnAt,streetName,currentStreet,aim,direct:!path,arrival,finalApproach,rejoin};
   return route;
  };
 }

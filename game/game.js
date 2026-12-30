@@ -17,7 +17,37 @@ function boot(){
  const cuffLink=new T.Mesh(new T.CylinderGeometry(.009,.009,1,8),cuffMetal);
  cuffLink.visible=false;scene.add(cuffLink);
  const cuffFrom=new T.Vector3(),cuffTo=new T.Vector3(),cuffDirection=new T.Vector3(),cuffUp=new T.Vector3(0,1,0);
+ const escapeCard=$('escapeCard'),escapeButton=$('escapeButton'),escapeMeter=$('escapeMeter');
+ const escapeKey=$('escapeKey');
+ function escapeProgress(){
+  if(p.jackGrapple&&transfer?.driver?.jack)return [transfer.driver,6,transfer.driver.deadline,3.4];
+  const grip=pursuit.escapeGrip();
+  return grip?[grip,7,grip.until,grip.window]:null;
+ }
+ function updateEscapeCard(){
+  const progress=!p.paused&&p.health&&!p.crashed&&escapeProgress();
+  escapeCard.hidden=!progress;
+  if(!progress)return;
+  const [grip,total,deadline,duration]=progress;
+  const pressure=grip.taps>=total?total:escapePressure(grip,t);
+  const timeLeft=clamp((deadline-t)/duration,0,1);
+  escapeCard.style.setProperty('--fill',pressure/total+'turn');
+  escapeCard.style.setProperty('--time',timeLeft+'turn');
+  escapeCard.classList.toggle('urgent',timeLeft<.28);
+  const key=controls.name('KeyG');
+  if(escapeKey.textContent!==key)escapeKey.textContent=key;
+  escapeMeter.max=total;
+  escapeMeter.value=pressure;
+ }
+ function tryEscape(){
+  if(p.paused||!p.health||p.crashed)return;
+  if(transfer)p.breakDriverGrip();
+  else pursuit.resist();
+  updateEscapeCard();
+ }
+ escapeButton.addEventListener('click',tryEscape);
  function updateArrestVisuals(){
+  updateEscapeCard();
   const cuffed=!!p.cuffed&&p.mode===0&&p.health>0;
   $('arrestScreen').hidden=!cuffed||!p.arrested||p.paused;
   for(const [index,cuff] of wristCuffs.entries()){
@@ -231,7 +261,10 @@ function boot(){
  function impact(hit){
   const {x,y,z,vx,vy,vz,strength,localX,localZ,glassShock,other,impactSpeed,slide}=hit;
   life.collisionDamage(other,strength);
-  if(impactSpeed>=6)streetIncident(hit,'crash',Math.min(1,impactSpeed/34));
+  if(impactSpeed>=6){
+   const confirmed=pursuit.reportPatrolCollision(other);
+   streetIncident(hit,'crash',Math.min(1,impactSpeed/34),!confirmed);
+  }
   hurt(p.police?Math.min(5,Math.ceil(5*strength)):strength*65);models[1].userData.damageHit(localX,localZ,strength,glassShock);
   if(strength>.3&&p.mode===1&&riding())thrown=true;
   fx.spark(x,y,z,vx,vy,vz,strength);
@@ -402,11 +435,16 @@ function boot(){
  }
  p.breakDriverGrip=()=>{
   if(!p.jackGrapple||p.paused||!p.health||!transfer?.driver?.jack)return;
-  transfer.driver.taps++;
+  const driver=transfer.driver;
+  if(t>=driver.deadline||driver.taps>=6)return;
+  driver.taps=escapePressure(driver,t)+1;
+  driver.tapAt=t;
+  return true;
  };
  function wrestleDriver(driver,dt){
   const {car,side,x,z,fromX,fromZ}=transfer,avatar=models[0];
   driver.deadline??=t+3.4;
+  const age=3.4-(driver.deadline-t),tapAge=t-(driver.tapAt??-Infinity);
   if(driver.taps>=6){
    driver.jack.car.jacking=false;driver.jack.car.returnAt=Infinity;
    driver.jack=null;p.jackGrapple=0;
@@ -425,23 +463,26 @@ function boot(){
    if(retreat===1)cancelJack();
    return true;
   }
-  p.jackGrapple=1+driver.taps;
-  const c=Math.cos(car.yaw),s=Math.sin(car.yaw),pull=Math.sin(t*13)*.13;
-  const goalX=x+side*c*(.64+pull),goalZ=z+side*s*(.64+pull);
+  p.jackGrapple=1;
+  const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
+  const pull=.10*Math.sin(age*10)+.04*Math.sin(age*17);
+  const sway=.13*Math.sin(age*6);
+  const dx=x+side*c*pull+s*sway,dz=z+side*s*pull-c*sway;
+  const goalX=x+side*c*(.76-pull)+s*sway,goalZ=z+side*s*(.76-pull)-c*sway;
   const approach=T.MathUtils.smoothstep(t-transfer.start,0,.27);
   const ax=mix(fromX,goalX,approach),az=mix(fromZ,goalZ,approach);
   const ay=seatFooting(ax,az,car.y);
   avatar.position.set(ay===null?x:ax,ay??car.y,ay===null?z:az);
   avatar.visible=true;
-  avatar.rotation.set(0,-Math.atan2(x-avatar.position.x,avatar.position.z-z),0);
-  avatar.userData.grabbing=true;avatar.userData.update(t,dt,0);
-  avatar.userData.grabbing=false;
-  avatar.sockets.chest.rotation.z=pull;
-  driver.o.position.set(x,seatFooting(x,z,car.y)??car.y,z);
+  const driverY=seatFooting(dx,dz,car.y);
+  driver.o.position.set(driverY===null?x:dx,driverY??car.y,driverY===null?z:dz);
+  const v=driver.o.position;
+  avatar.rotation.set(0,-Math.atan2(v.x-avatar.position.x,avatar.position.z-v.z),0);
+  avatar.userData.update(t,dt,0);
+  avatar.userData.grapplePose(age,side,tapAge,false);
   driver.o.rotation.set(0,avatar.rotation.y+Math.PI,0);
-  driver.o.userData.grabbing=true;driver.o.userData.update(t,dt,0);
-  driver.o.userData.grabbing=false;
-  driver.o.sockets.chest.rotation.z=-pull;
+  driver.o.userData.update(t,dt,0);
+  driver.o.userData.grapplePose(age,side,tapAge,true);
   models[1].userData.door(side,1.09);
   return true;
  }
@@ -683,7 +724,7 @@ function boot(){
   if(p.sway){camera.rotateZ(.075*p.sway*Math.sin(t*2.6));camera.rotateX(.028*p.sway*Math.sin(t*3.1))}
   chute.visible=!!p.chute;
   if(p.chute){chute.position.set(p.x,p.y,p.z);chute.rotation.y=-p.yaw}
-  status.textContent=p.jackGrapple?'Tap '+controls.name('KeyG')+' to break free · '+(p.jackGrapple-1)+'/6':t<noticeEnd?notice:p.flatTires&&p.mode===1?(p.lifeMode?'Flat tires · Find a repair shop':'Flat tires · Tap condition to repair'):drinks?(p.sway?'Drunk':'Drinks')+' • '+drinks+'/5':p.chute?'Gliding • Steer to land':'';
+  status.textContent=t<noticeEnd?notice:p.flatTires&&p.mode===1?(p.lifeMode?'Flat tires · Find a repair shop':'Flat tires · Tap condition to repair'):drinks?(p.sway?'Drunk':'Drinks')+' • '+drinks+'/5':p.chute?'Gliding • Steer to land':'';
   if(document.body.classList.contains('towing')!==!!world.tow){
    document.body.classList.toggle('towing',!!world.tow);
    $('footAction').textContent=world.tow?'4×':'Brake';
@@ -925,14 +966,14 @@ function boot(){
    if(!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyP','KeyM'].includes(code))return;
   }
   if(code==='Look'){if(world.room)return;if(!p.paused){p.orbit=p.pitch=0;p.view=p.yaw}return}
-  if(transfer&&code==='KeyG'&&!e.repeat&&!e.altKey&&!e.metaKey){p.breakDriverGrip();return}
+  if(transfer&&code==='KeyG'&&!e.repeat&&!e.altKey&&!e.metaKey){tryEscape();return}
   if((transfer||bodyLoot)&&!['Escape','KeyP','KeyM'].includes(code))return;
   if(e.metaKey||e.altKey)return;
   if(e.ctrlKey&&e.code!=='ControlLeft'){
    if(!keys.has('ControlLeft')||!code||p.paused)return;
    e.preventDefault();
   }
-  if(p.restrained&&code==='KeyG'&&!p.paused&&!e.repeat){pursuit.resist();return}
+  if(p.restrained&&code==='KeyG'&&!p.paused&&!e.repeat){tryEscape();return}
   if((p.restrained||p.knockdown)&&p.mode===0&&!['Escape','KeyP','KeyM'].includes(code))return;
   if(p.paused&&($('shade').classList.contains('timeOpen')||$('shade').classList.contains('helicopterShopOpen')||e.target?.classList?.contains('placeCategory')||e.target?.classList?.contains('metroSearch'))){
    if(code==='Escape')ui.show('');
@@ -1000,6 +1041,7 @@ function boot(){
  canvas.addEventListener('mousedown',e=>{
   if(p.paused||p.crashed||e.sourceCapabilities?.firesTouchEvents)return;
   const action=controls.resolve('Mouse'+e.button);
+  if(action==='KeyG'&&escapeProgress()){e.preventDefault();tryEscape();return}
   if(!mouse.active)return;
   mouse.capture();
   e.preventDefault();canvas.focus();press(e,action);
@@ -1382,7 +1424,8 @@ function boot(){
   p.wheelie=p.mode===1&&!!input.boost&&input.dir>0&&!input.brake;
   if(p.mode===0&&(p.crouch>.05||p.restrained)){
    const scale=p.restrained?0:1-.53*p.crouch;
-   input.dir*=scale;input.strafe=(input.strafe||0)*scale;input.boost=input.jump=false;
+   input.dir*=scale;input.strafe=(input.strafe||0)*scale;input.jump=false;
+   if(p.restrained)input.boost=false;
   }
   if(desktopWalk&&input.dir&&!p.knockdown){
    const view=p.yaw+p.orbit;
@@ -1414,13 +1457,13 @@ function boot(){
   if(deathAt!==null&&!p.crashed)return frameDeathCamera();
   if(p.cuffing&&!transfer)return frameCamera({...p,view:p.yaw+.78,pitch:0,zoom:.76,close:false});
   if(!transfer){
-   const showAction=p.knockdown||bodyLoot||p.fareBoarding||p.boarding&&['Taxi','Executive driver'].includes(world.job?.name);
+   const showAction=p.knockdown||bodyLoot||p.fareBoarding||pursuit.escapeGrip()||p.boarding&&['Taxi','Executive driver'].includes(world.job?.name);
    return frameCamera(showAction&&p.close?{...p,close:false}:p);
   }
   const {enter,car,eye,orientation,fov,start}=transfer;
   if(transfer.driver?.jack&&t>=start){
    const avatar=models[0],view=-avatar.rotation.y;
-   frameCamera({...p,x:avatar.position.x,z:avatar.position.z,view,yaw:view,orbit:0,pitch:0,close:false});
+   frameCamera({...p,x:avatar.position.x,z:avatar.position.z,view:view+transfer.side*.65,yaw:view,orbit:0,pitch:0,close:false});
    const blend=1-T.MathUtils.smoothstep(t-start,0,.35);
    camera.position.lerp(eye,blend);camera.quaternion.slerp(orientation,blend);
    return;
@@ -1754,7 +1797,7 @@ function boot(){
    const a=shake*(matchMedia('(prefers-reduced-motion: reduce)').matches?.15:1);
    camera.position.y+=a*Math.sin(71*t);camera.rotateZ(.057*a*Math.cos(62*t));camera.rotateX(.061*a*Math.sin(91*t));shake*=Math.exp(-dt*5.3)
   }
-  pickpocket.tick(t,dt);
+  pickpocket.tick(t,dt,active);
   sight.update(dt,p.mode,camera);updateActivities();missiles.update(t,dt,down('KeyG'));world.update(dt,t);
   // Animate cloud drift and waves every frame, even at lower reflection rates.
   atmosphere.uniforms.clockT.value=t;
@@ -1771,9 +1814,10 @@ function boot(){
     prevT=t;reflectionDeferred=false;
    }
   }
+  pursuit.poseGrip(models[0],t);
   updateArrestVisuals();
   if(updateMirror&&(!drewReflection||forceReflection))rearView(mirrorActive);
-  if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&p.health>0&&!p.knockdown&&!p.cuffing);
+  if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&p.health>0&&!p.knockdown&&!p.cuffing&&!pursuit.escapeGrip());
   const before=renderer.info.render.frame;renderer.render(scene,camera);
   world.drawVenue?.();
   if(renderer.info.render.frame!==before)optics(dt);

@@ -11,6 +11,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     skid,gravel,overrun,echoSend,on=false,audible=false;
   let lastTime=-1,oldSpeed=0,oldMode=-1,load=0,decel=0,gear=0,lastShift=-1;
   let lastHit=-1,lastCrash=-1,lastBlast=-5,stepPhase=0,idleTimer=0;
+  let nextStreetCue=0,streetCues=[];
   let roomEcho,stepEcho,quietEcho,activeEcho=null;
   const roomEchoes={};
   const surfaces={
@@ -87,6 +88,8 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     // The four driver takes start on 3.75-second boundaries.
     if(role==='ticket')return playVoice(role,i===0?0:4.8,i===0?4:4,distance,undefined,origin,listener);
     if(role==='driver')return playVoice(role,3.75*(i+4*Math.floor(Math.random()*3)),3.5,distance,undefined,origin,listener);
+    // The extra witness shouts sit after the three original civilian banks.
+    if(role==='civilian'&&i>=8)return playVoice(role,72+3*(i-8),2.95,distance,undefined,origin,listener);
     // Every cue has three takes: the original, then two more laid out in the same order.
     const again=Math.floor(Math.random()*3),start=again?0:starts[role][i];
     i+=8*again;
@@ -231,10 +234,10 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
     for(const name of [...Object.keys(starts),'driver','player','horn','ticket']){
-      fetch(name+'.wav'+(name==='player'?'?v=2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
+      fetch(name+'.wav'+(name==='civilian'?'?v=dialogue2':name==='player'?'?v=2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
     }
     if(typeof carRadio==='function')radio=carRadio(ctx,bus);
-    if(typeof castVoice==='function')cast=castVoice(ctx,bus,()=>!!voice);
+    if(typeof castVoice==='function')cast=castVoice(ctx,bus,()=>!!voice||!!activitySource);
     exterior=filter('lowpass',18000,.65);exterior.connect(bus);
     pan=ctx.createStereoPanner();pan.connect(exterior);
     siren=ambient('siren.wav',pan);streets=ambient('city.wav',exterior);
@@ -283,7 +286,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     const t=ctx.currentTime;
     master.gain.cancelScheduledValues(t);
     master.gain.setTargetAtTime(audible?(p.mapOpen?.14:.573):0,t,audible?.044:.019);
-    if(!audible){activityCue++;activitySource?.stop();activitySource=null;selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
+    if(!audible){stopActivityVoice();cast?.stop();selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
   }
   function toggle(p) {
     if(!ctx)try{if(!start())return false}catch(_){ctx=null;return false}
@@ -519,6 +522,35 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
       for(let i=0;i<5;i++)accent('bandpass',rnd(831,2485),223,rnd(.068,.142),rnd(.09,.238),rnd(.104,.853),.003,1.33);
     }
   }
+  // Short sounds sit over the street loop and share its cabin and interior filter.
+  const streetDetails=[
+    // Bus air brakes, a storefront gate rattling shut, and a low train pass.
+    [[.18,1.15,1850,680,.18],[.05,.14,390,210,.045]],
+    [[0,.18,1690,610,.088],[.15,.15,1480,580,.068],[.28,.23,1310,420,.085],[.48,.25,540,235,.12]],
+    [[0,2.6,215,100,.18],[.45,1.8,900,280,.044],[.9,.63,2080,810,.034]]
+  ];
+  function streetDetail(time,level){
+    nextStreetCue=time+rnd(12,23);
+    if(!streetCues.length)streetCues=[0,1,2];
+    const index=streetCues.splice(Math.floor(Math.random()*streetCues.length),1)[0];
+    const stereo=ctx.createStereoPanner();
+    stereo.pan.value=(Math.random()<.5?-1:1)*rnd(.36,.82);
+    stereo.connect(exterior);
+    let remaining=streetDetails[index].length;
+    for(const [delay,length,high,low,amount] of streetDetails[index]){
+      const at=time+delay;
+      const source=ctx.createBufferSource(),cut=filter('bandpass',high,.8),envelope=gain(0,stereo);
+      source.buffer=noise;source.loop=true;source.connect(cut);cut.connect(envelope);
+      cut.frequency.setValueAtTime(high,at);
+      cut.frequency.exponentialRampToValueAtTime(low,at+length);
+      envelope.gain.setValueAtTime(0,at);
+      envelope.gain.linearRampToValueAtTime(level*amount,at+Math.min(.45,length*.2));
+      envelope.gain.linearRampToValueAtTime(0,at+length);
+      source.onended=()=>{source.disconnect();cut.disconnect();envelope.disconnect();if(!--remaining)stereo.disconnect()};
+      source.start(at,rnd(0,noise.duration));
+      source.stop(at+length+.01);
+    }
+  }
   function update(p,roomSpeed) {
     if(!ctx||!on||!audible){radio?.hide();return}
     radio?.tick(p);cast?.tick(p);
@@ -546,6 +578,10 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     const wet=p.weather==='Rain';
     target(rain.level.gain,wet?(indoor?.65:p.mode===2?.8:p.mode===1?3.7:5):0,.3);
     target(streets.level.gain,indoor?.04:p.mode===2?.025:p.mode===1?.13:.24,.36);
+    if(!nextStreetCue)nextStreetCue=time+6;
+    if(time>=nextStreetCue&&!indoor&&!flying&&!emergency&&!voice&&!activitySource&&!cast?.speaking){
+      streetDetail(time,p.mode===1?.54:.86);
+    }
     const level=(part,v,t)=>target(part.level.gain,v,t);
     if(swapped){
       oldSpeed=spd;decel=load=stepPhase=0;
@@ -620,11 +656,15 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   }
   const activityBuffers=new Map();
   let activitySource=null,activityCue=0;
-  function activityVoice(folder,id){
-    const path=folder+'/'+id+'.wav';
-    if(!audible)return;
-    const cue=++activityCue;
+  function stopActivityVoice(){
+    activityCue++;
     activitySource?.stop();activitySource=null;
+  }
+  function activityVoice(folder,id){
+    if(!audible)return;
+    const path=folder+'/'+id+'.wav?v=dialogue2';
+    stopActivityVoice();cast?.stop();
+    const cue=activityCue;
     if(!activityBuffers.has(path)){
       activityBuffers.set(path,fetch(path).then(response=>{
         if(!response.ok)throw Error('Activity dialogue unavailable');
@@ -633,6 +673,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     }
     activityBuffers.get(path).then(buffer=>{
       if(!buffer||!audible||cue!==activityCue)return;
+      cast?.stop();
       const source=ctx.createBufferSource(),level=ctx.createGain();
       source.buffer=buffer;level.gain.value=.86;source.connect(level);level.connect(bus);
       activitySource=source;
@@ -643,6 +684,16 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   const fareVoice=id=>activityVoice('fare-voice',id);
   const pickpocketVoice=id=>activityVoice('pickpocket-voice',id);
   const tune=()=>audible&&radio?radio.tune():null;
-  const say=(who,text)=>audible&&cast?cast.say(who,text):0,react=kind=>!!(audible&&cast&&cast.react(kind));
-  return {say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  function say(who,text){
+    if(!audible||!cast)return 0;
+    const duration=cast.say(who,text);
+    if(duration)stopActivityVoice();
+    return duration;
+  }
+  const react=kind=>!!(audible&&cast&&cast.react(kind));
+  function lockClick(){
+    if(on&&ctx&&bus)accent('triangle',1420,730,.075,.075,0,.004);
+  }
+  function smashGlass(){if(on&&ctx&&bus)glassTick(.83)}
+  return {lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

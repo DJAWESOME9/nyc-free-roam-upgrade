@@ -711,16 +711,44 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 
 #pickpocket {
  position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);
- display:grid;justify-items:center;gap:5px;padding:12px 18px;
- background:#0b121bea;border:1px solid #53637b;border-radius:12px;color:#fff;
+ display:grid;justify-items:center;gap:4px;color:#fff;
  font:650 15px DM,Arial,sans-serif;pointer-events:none;
+ text-shadow:0 1px 3px #000,0 1px 6px #000;
 }
 #pickpocket[hidden] {display:none}
-#pickpocket svg {display:block;width:144px;height:144px;fill:none}
-.pocketBand {stroke:#eab665;opacity:.58}
-.pocketRing {stroke:#f7f9ff;stroke-width:3}
+#pickpocket svg {display:block;width:144px;height:144px;fill:none;filter:drop-shadow(0 1px 2px #000)}
+.pocketBand {stroke:#eab665;stroke-opacity:.65}
+.pocketRing {stroke:#f7f9ff;stroke-width:3;transition:stroke 80ms,stroke-width 80ms}
 #pickpocket.inBand .pocketRing {stroke:#8affbc;stroke-width:5}
 #pickpocket button {
- pointer-events:auto;background:#27364c;color:inherit;border:1px solid #8b9eb8;
- border-radius:7px;min-height:36px;padding:4px 12px;font:inherit;
+ pointer-events:auto;background:transparent;color:inherit;border:1px solid #ffffff80;
+ border-radius:7px;min-height:44px;padding:4px 12px;font:inherit;text-shadow:inherit;
 }
+
+#escapeCard{--fill:0turn;--time:1turn;--ring:#fff1d3;--clock:#ffac7f;position:fixed;z-index:18;left:50%;bottom:clamp(66px,14vh,125px);transform:translateX(-50%);display:grid;justify-items:center;gap:7px;color:#fff4df;font:800 13px DM,sans-serif;pointer-events:none}
+#escapeButton{position:relative;isolation:isolate;display:grid;place-items:center;width:clamp(76px,12vh,102px);aspect-ratio:1;padding:12px;border-radius:50%;background:conic-gradient(var(--clock) var(--time),#141419bb 0);box-shadow:0 3px 18px #0008}
+#escapeButton::before,#escapeButton::after{content:"";position:absolute;border-radius:50%;z-index:-1}
+#escapeButton::before{inset:3px;background:conic-gradient(var(--ring) var(--fill),#66616ae6 0);border:3px solid #1c1b20}
+#escapeButton::after{inset:12px;background:#17171deF}
+#escapeButton:active{transform:scale(.96)}
+#escapeKey{font:800 clamp(11px,1.9vh,15px) DM,sans-serif;text-align:center}
+.escapeLabel{padding:3px 9px;border-radius:5px;background:#16161adb;letter-spacing:.04em}
+#escapeMeter{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+#escapeCard.urgent{--clock:#ff745c}
+body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
+
+#storeLock{position:fixed;z-index:9;left:50%;top:48%;transform:translate(-50%,-50%);width:min(350px,91vw);padding:16px;border:1px solid #a8c9cc80;border-radius:14px;background:#14252af5;box-shadow:0 10px 32px #0008;color:#f4f9f9;font:600 15px DM,Arial,sans-serif}
+#storeLock p{margin:8px 0 13px;min-height:1.4em;color:#c5dadb}
+#storeLock .lockTrack{position:relative;height:22px;margin:0 8px 15px;border-radius:5px;background:#f0f9fa24}
+#storeLock .lockTrack i{position:absolute;left:var(--position);top:-3px;width:6px;height:28px;transform:translateX(-50%);border-radius:2px;background:#ecf7f7}
+#storeLock .lockTrack.ready i{width:11px;background:#ffcc76;box-shadow:0 0 10px #ffcc76}
+#storeLock .lockTrack span{display:none}
+#storeLock.advanced .lockTrack{height:36px;touch-action:none;cursor:ew-resize}
+#storeLock.advanced .lockTrack span{display:block;position:absolute;left:var(--zone);width:var(--zone-width);height:100%;transform:translateX(-50%);background:#40948f;border-inline:2px solid #bee9e3;border-radius:4px}
+#storeLock.advanced .lockTrack i{height:42px}
+#storeLock progress{width:100%;height:9px;margin-bottom:10px;accent-color:#ffcc76}
+#storeLock .lockButtons{display:flex;flex-wrap:wrap;gap:6px}
+#storeLock button{min-height:42px;border:1px solid #88a9ad77;border-radius:7px;background:#203c44;color:inherit;padding:5px 9px;cursor:pointer;touch-action:none}
+#storeLock button:focus-visible{outline:2px solid #ffcc76}
+#heist .cctvStatus{display:block;margin-top:7px;color:#fbca84;font:650 11px DM,Arial,sans-serif;letter-spacing:.07em}
+#heist .cctvStatus[hidden]{display:none}

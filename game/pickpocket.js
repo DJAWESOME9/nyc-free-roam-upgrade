@@ -1,12 +1,12 @@
 'use strict';
 const pickpocketLines={
- intro:'Good, you made it. Try it on me. Press once to start, then again when the moving ring reaches the marked band.',
+ intro:'Try it on me. Press once to start, then again when the moving ring reaches the marked band.',
  retry:'Again. Watch the band.',
  next:'Clean. One more, a little quicker.',
  pass:'You got it. Try it on the street with your weapon holstered.',
- hit:'Get your hands off me!',
- flee:'Hey! Stay away from me!',
- call:"I'm calling the cops! Someone just tried to pick my pocket!"
+ hit:'Hey! Get off me!',
+ flee:'Back off! Get away from me!',
+ call:'Hello? Police? Somebody just went for my wallet.'
 };
 
 function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,notify,available}){
@@ -129,12 +129,12 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
   ring.setAttribute('r',63);
   graphic.firstElementChild.setAttribute('stroke-width',2*attempt.window);
   title.textContent=practice?'Practice on Vince · '+(world.data.lightFingers+1)+'/2':'Pickpocket';
-  button.textContent='Match the band · '+controls.name('KeyR');
+  button.textContent='Press when the ring hits the band · '+controls.name('KeyR');
   panel.hidden=false;
   return true;
  }
  function radius(a){return Math.max(13,63-50*(time-a.start)/a.duration)}
- function tick(t,dt){
+ function tick(t,dt,avatar){
   time=t;
   const show=meet&&(pending()||completedProfile===world.data&&time<leaveAt)&&Math.hypot(p.x-meet.x,p.z-meet.z)<110;
   if(show&&!vince){
@@ -150,11 +150,16 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
    }
   }
   if(!attempt)return;
-  if(!ready()||attempt.data!==world.data||(attempt.practice?!nearVince(2.45):!target())){close();return}
+  const subject=attempt.practice?(nearVince(2.45)?meet:null):target();
+  if(!ready()||attempt.data!==world.data||!subject){close();return}
   const r=radius(attempt);
   ring.setAttribute('r',r);
   panel.classList.toggle('inBand',Math.abs(r-37)<=attempt.window);
-  if(time-attempt.start>=attempt.duration)key();
+  const progress=(time-attempt.start)/attempt.duration;
+  if(progress>=1){key();return}
+  const heading=Math.atan2(subject.x-p.x,p.z-subject.z);
+  const offset=heading+avatar.rotation.y;
+  avatar.userData.pickpocketPose(Math.sin(Math.PI*progress)**2,Math.atan2(Math.sin(offset),Math.cos(offset)));
  }
  function hint(){
   if(!ready()||attempt)return null;

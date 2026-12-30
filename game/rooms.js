@@ -121,6 +121,7 @@ const buildingFloorPlans={
 function buildingRooms(k,place,floor,style,serviceCar){
  let bay=null;
  const {scene,box,wall,orb,drum,sign,beam,plant,guest,table,chair,shelf,stop,random,white,wood,brass,ink,motion}=k;
+ if(!floor&&smallShops[place.kind])return smallShopFloor(k,place);
  const kind=place.kind,suite=kind==='Hotel'&&floor>0,home=kind==='Home'||suite;
  const lounges={'Café':['Reading nook','Window seating','Coffee bar','Reading nook'],Restaurant:['Private dining','Cocktail bar','Booths','Dining room'],Home:['Bedroom','Study','Living room','Bath']};
  const plan=(suite?['Living room','Bedroom','Dining room','Bath']:(floor&&(upperIndoorPlans[kind]||lounges[kind]))||indoorPlans[kind]||indoorPlans.Office).slice();

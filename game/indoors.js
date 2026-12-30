@@ -34,7 +34,7 @@ function cityDoors(scene,city){
    a.views[2]=[a.b.x+30,a.b.z-153,-Math.PI+.2,.43,height];
    if(pin)Object.assign(pin,{category:'malls',views:a.views,x:a.x,z:a.z,area:'Shopping center · '+(a.x<0?'Bergen County':a.z< -6000?'Westchester':'Queens')});
   }
-  if(!realNY)destinations.push(a);
+  if(!realNY||smallShops[kind])destinations.push(a);
  }
  if(realNY){
   add('Empire State Building','Observation deck',734,4868);
@@ -108,8 +108,107 @@ function cityDoors(scene,city){
   ['Staten Island Motors',-1250,5350],['Astoria Auto',2630,-2800],
   ['Jamaica Auto',6610,1170],['Coney Island Motors',2060,4770]
  ])add(name,'Garage',x,z,0,true);
+ // Append the shops so established destinations retain their buildings.
+ for(const entry of realNY?[
+  ['Hudson Corner Deli','Deli',-725,5070],['Orchard Deli','Deli',1100,7600],
+  ['Needle Drop Records','Records',-240,5920],['Canal Record Exchange','Records',370,7670],
+  ['Mercer Atelier','Boutique',540,7000],['Yorkville Threads','Boutique',1750,2210],
+  ['Midtown Circuit','Electronics',420,4780],['Canal Tech Exchange','Electronics',680,7900]
+ ]:[
+  ['Hudson Corner Deli','Deli',-300,-1240],['Bedford Corner Deli','Deli',2300,1720],
+  ['Needle Drop Records','Records',-140,640],['Astoria Record Exchange','Records',2700,-2310],
+  ['Mercer Atelier','Boutique',85,-2010],['Park Slope Threads','Boutique',2010,2630],
+  ['Midtown Circuit','Electronics',-280,-940],['Queens Tech Exchange','Electronics',4020,-910]
+ ])add(...entry);
+ for(const entry of realNY?[
+  ['East Harlem Deli','Deli',1810,-1340],['Uptown Needle Exchange','Records',-335,-3650],
+  ['West End Threads','Boutique',-870,1540],['East River Electronics','Electronics',1680,5950],
+  ['Riverside Books','Bookshop',-1100,2900],['Bowery Paperback','Bookshop',880,6980],
+  ['Lexington Pharmacy','Pharmacy',1170,3030],['Tribeca Pharmacy','Pharmacy',-130,8210]
+ ]:[
+  ['Hunts Point Deli','Deli',1290,-5020],['Newark Record Exchange','Records',-4260,690],
+  ['Flushing Threads','Boutique',5070,-2680],['Bergen Electronics','Electronics',-3180,-4940],
+  ['Riverside Books','Bookshop',-340,-2830],['Bedford Paperback','Bookshop',2400,2310],
+  ['Jackson Heights Pharmacy','Pharmacy',4390,-2030],['St. George Pharmacy','Pharmacy',-1720,5590]
+ ])add(...entry);
+ for(const entry of realNY?[
+  ['Switchyard Electronics','Electronics',640,4870],['Marigold Atelier','Boutique',-390,6200],
+  ['Folio & Finch','Bookshop',1080,3820]
+ ]:[
+  ['Switchyard Electronics','Electronics',-4200,960],['Marigold Atelier','Boutique',155,-1620],
+  ['Folio & Finch','Bookshop',2180,1890]
+ ])add(...entry);
+ const layouts=new Set();
+ for(const place of places.filter(a=>smallShops[a.kind])){
+  place.shopFacing=layouts.has(place.kind)?-1:1;
+  layouts.add(place.kind);
+ }
+ const firstNewShop=places.length;
+ for(const entry of realNY?[
+  ['Inwood Corner Deli','Deli',-580,-9390],['Chelsea Lunch Counter','Deli',-780,5320],['Two Bridges Deli','Deli',1350,8490],
+  ['Fort Tryon Records','Records',-770,-7510],['Village Turntable','Records',-510,6620],['South Street Records','Records',990,9180],
+  ['Washington Heights Clothiers','Boutique',-870,-5900],['Upper West Outfitters','Boutique',-950,1110],['Nolita Studio','Boutique',790,7510],
+  ['Broadway Bench Electronics','Electronics',-680,-4600],['East Harlem Repair Exchange','Electronics',1740,-2170],['Financial District Electronics','Electronics',450,9090],
+  ['Hudson Heights Books','Bookshop',-1070,-6800],['Morningside Book Exchange','Bookshop',-450,-2050],['Kips Bay Books','Bookshop',1650,5740],
+  ['West Harlem Pharmacy','Pharmacy',-510,-3060],['Yorkville Pharmacy','Pharmacy',1660,2140],['Battery Park Pharmacy','Pharmacy',-410,9440]
+ ]:[
+  ['Inwood Corner Deli','Deli',-240,-6030],['Bay Ridge Lunch Counter','Deli',1610,4390],['Hoboken Deli','Deli',-2250,410],
+  ['Jamaica Record Exchange','Records',6450,1190],['Coney Island Records','Records',2460,5070],['White Plains Turntable','Records',610,-9490],
+  ['Fordham Clothiers','Boutique',790,-4880],['Ridgewood Outfitters','Boutique',4210,1070],['Yonkers Studio','Boutique',-330,-7470],
+  ['Newark Bench Electronics','Electronics',-4300,400],['Flushing Repair Exchange','Electronics',5170,-2760],['Forest Hills Electronics','Electronics',5050,310],
+  ['Riverdale Book Exchange','Bookshop',-130,-6470],['Montclair Paperbacks','Bookshop',-5040,-1880],['Prospect Books','Bookshop',2690,2960],
+  ['Bergenfield Pharmacy','Pharmacy',-2810,-4510],['Queens Village Pharmacy','Pharmacy',7650,660],['Port Richmond Pharmacy','Pharmacy',-2010,5160]
+ ])add(...entry);
+ for(const [i,place] of places.slice(firstNewShop).entries())place.shopFacing=i%2?-1:1;
+ for(const place of places)if(storeAlleyExits[place.name])place.alley=fitStoreAlley(scene,city,place,storeAlleyExits[place.name]);
+ const practice=places.find(a=>a.name==='Needle Drop Records')||places.find(a=>smallShops[a.kind]);
+ if(practice)practice.lockpickPractice=true;
  city.venues=places;city.stores=places.filter(a=>a.stock);
  return places;
+}
+// Fit a rear door only where its landing connects to a walkable route around the lot.
+function fitStoreAlley(scene,city,place,spec){
+ const {b,u,v}=place,clearance=1.65;
+ const walkable=(x,z)=>city.onLand(x,z)&&city.obstacle(x,z,.42)<=0&&city.ground(x,z,upland(x,z))>=0;
+ function clear(a,b){
+  const steps=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.85);
+  let prior=city.ground(a.x,a.z,upland(a.x,a.z));
+  for(let i=1;i<=steps;i++){
+   const x=a.x+(b.x-a.x)*i/steps,z=a.z+(b.z-a.z)*i/steps;
+   if(!walkable(x,z))return false;
+   const height=city.ground(x,z,upland(x,z));
+   if(Math.abs(height-prior)>.63)return false;
+   prior=height;
+  }
+  return true;
+ }
+ for(const [nx,nz] of [[-u,-v],[v,-u],[-v,u]]){
+  const tx=nz,tz=-nx,span=nx?b.d:b.w;
+  const edge=nx?b.w:b.d;
+  for(const offset of [0,.36,-.36,.67,-.67]){
+   // Side-wall candidates are restricted to the rear end of the building.
+   if(nx*u+nz*v===0&&offset*(tx*u+tz*v)>-.34)continue;
+   const faceX=b.x+nx*edge+tx*span*offset,faceZ=b.z+nz*edge+tz*span*offset;
+   const x=faceX+nx*clearance,z=faceZ+nz*clearance;
+   if(!walkable(x,z))continue;
+   const y=city.ground(x,z,upland(x,z)),outside={x,y,z,yaw:Math.atan2(nx,-nz)};
+   const road=city.nearest(x,z,outside.yaw);
+   const reachesStreet=road&&clear(outside,road);
+   const around=[-1,1].some(side=>{
+    const corner={x:b.x+nx*(edge+clearance)+tx*side*(span+clearance),z:b.z+nz*(edge+clearance)+tz*side*(span+clearance)};
+    const flank={x:corner.x-nx*(edge*2+clearance*2),z:corner.z-nz*(edge*2+clearance*2)};
+    return clear(outside,corner)&&clear(corner,flank)&&clear(flank,place);
+   });
+   if(!reachesStreet&&!around)continue;
+   const frame=new T.Group();frame.position.set(faceX+nx*.09,y,faceZ+nz*.09);
+   frame.rotation.y=Math.atan2(nx,nz);scene.add(frame);
+   const door=new T.Mesh(new T.BoxGeometry(1.58,2.38,.15),new T.MeshLambertMaterial({color:0x354b4b}));
+   door.position.y=1.19;frame.add(door);
+   cityLabel(frame,'SERVICE EXIT',0,2.62,.11,'#245248',1.68);
+   return {...spec,outside};
+  }
+ }
+ return null;
 }
 // Build only the room being visited. Static furnishings share geometry by finish.
 function roomScene(place,floor,style,top=0,serviceCar=null){
@@ -231,7 +330,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
  }
 
  let x=0,z=0,y=0,yaw=0,pitch=0;
- let openTime=0,opening=0,exiting=false,forward=0,side=0,arm=1,walkSpeed=0;
+ let openTime=0,opening=0,exiting=false,forward=0,side=0,arm=1,walkSpeed=0,footTravel=0;
  const footHeight=mall?Object.assign((X,Z)=>layout.footHeight(X,Z,y),{stairs:true}):null;
  function walkHeight(X,Z,Y=y){
   const h=layout.height(X,Z,Y);
@@ -406,6 +505,19 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
     door(T.MathUtils.smoothstep(opening,0,1));
     if(exiting&&(opening>.82||api.compose)&&nearExit()&&Math.abs(x)<.94&&z>D-.84&&z>=oz&&(!api.compose||dir))return true;
    }
+   const guard=layout.store?.guard;
+   if(guard&&dt&&deathAge===null&&crouch<=.05&&(dir||strafe)){
+    const distance=Math.hypot(x-ox,z-oz);
+    if(distance>.002){
+     const sprinting=run&&distance/dt>4.4;
+     footTravel+=distance;
+     const stride=sprinting?.72:.65;
+     if(footTravel>=stride){
+      guard.footstep({x,z},sprinting);
+      footTravel%=stride;
+     }
+    }
+   }else footTravel=0;
    for(const update of motion)update(t,dt);
    let ride=null,riding=false;
    if(elevator){

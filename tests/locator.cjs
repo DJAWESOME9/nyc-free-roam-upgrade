@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const read=name=>fs.readFileSync(__dirname+'/../game/'+name+'.js','utf8');
 const src=read('living'),game=read('game');
 const ctx=vm.createContext({PI:Math.PI,mix:(a,b,t)=>a+(b-a)*t,clamp:(x,l,h)=>Math.min(h,Math.max(l,x)),upland:()=>0,manhattanData:{names:['Test Street']},
- distance:a=>Math.hypot(a.x-ctx.p.x,a.z-ctx.p.z),garageCars:[{name:'Comet GT'}],job:null,tow:null,trip:null,target:null,menu:'',say(){},
+ multiplayer:{},distance:a=>Math.hypot(a.x-ctx.p.x,a.z-ctx.p.z),garageCars:[{name:'Comet GT'}],job:null,tow:null,trip:null,target:null,menu:'',say(){},
  pole:{},pin:{position:{set(){}}},route:{classList:{toggle(){}}},p:{x:0,y:0,z:0,yaw:0,view:0,mode:0,health:100,grounded:true},
  city:{real:true,ground:()=>0,streets:[{x1:0,z1:0,x2:200,z2:0,len:200,dx:200,dz:0,width:9,kind:1,name:0,dir:1}]}});
 vm.runInContext(read('navigation'),ctx);
@@ -17,6 +17,8 @@ for(const lifeMode of [true,false]){
  assert(ctx.p.navigation&&ctx.p.destination.name==='Parked Comet GT');
  assert(ctx.p.navigation.remaining>90&&ctx.p.mode===0&&!ctx.route.hidden);
  ctx.mode(1);assert.equal(ctx.pole.visible,true);assert.equal(ctx.p.destination.name,'Previous');
+ assert(ctx.p.navigation&&!ctx.p.navigation.direct);
+ assert.match(ctx.route.textContent,/Continue on Test Street/);
  ctx.mode(1);ctx.p.x=8;ctx.navigate(.016,2);assert.equal(ctx.p.destination.name,'Parked Comet GT');
  ctx.p.parkedVehicle=null;ctx.navigate(.016,3);assert.equal(ctx.p.destination.name,'Previous');
 }

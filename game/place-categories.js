@@ -132,7 +132,7 @@ for(const name of bergenCore){
 const placeCategories=[
  ['queens','Queens neighborhoods','pin'],['brooklyn','Brooklyn neighborhoods','pin'],['bergen','Bergen County towns','pin'],['sights','Parks & landmarks','pin'],['express','Regional highways','car'],
  ['landmarks','Landmarks','pin'],['north','Northern region','pin'],['rail','Rail stations','pin'],['malls','Shopping malls','pin'],
- ['banks','Banks','pin'],['jewelers','Jewelry stores','pin'],['pawn','Pawn shops','pin'],['arms','Gun shops','pin'],['indoors','Interiors','pin'],['houses','Personal Houses','pin'],
+ ['banks','Banks','pin'],['jewelers','Jewelry stores','pin'],['pawn','Pawn shops','pin'],['stores','Walk-in stores','pin'],['arms','Gun shops','pin'],['indoors','Interiors','pin'],['houses','Personal Houses','pin'],
  ['cars','Car Stores','car'],['bars','Bars','pin'],['helicopters','Helicopter Shops','helicopter']
 ];
 let placeCategory='landmarks';
@@ -317,7 +317,7 @@ function showPlaces(content,atlas,p,actions,close,drawArrow,city){
    }
   }
   pins.length=0;
-  const filtered=query.value.trim()||railView||highways||['banks','jewelers','pawn'].includes(category.value);
+  const filtered=query.value.trim()||railView||highways||['banks','jewelers','pawn','stores'].includes(category.value);
   const radius=railView?5.6:zoom>=3||filtered?8:6;
   const overview=zoom<1.65&&!filtered&&category.value==='landmarks';
   if(overview){

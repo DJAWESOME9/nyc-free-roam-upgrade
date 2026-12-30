@@ -8,7 +8,7 @@ const server=http.createServer((req,res)=>{
  if(file==='pursuit.js'&&(process.env.PARTS_TEST||process.env.LOCK_TEST||process.env.SEARCH_TEST||process.env.ESCAPE_TEST||process.env.TACTICS_TEST||process.env.CHASE_TEST||process.env.ARREST_TEST||process.env.THREAT_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {roadblock,inspectionSite,blockTiers,get airWatching(){return airWatching},footPatrol,exitCruiser,restrain,interceptTarget,drive,scan,lastSeen,jets,shots,airPatrol,aircraft,addAircraft,units,dispatch,get searching(){return searching},get lost(){return lost},enable,trigger'));
  if(file==='ground.js'&&process.env.INCIDENT_TEST)return res.end(fs.readFileSync(file,'utf8').replace('    return update;','    update.stepReaction=reaction;return update;'));
  if(file==='pursuit.js'&&process.env.INCIDENT_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {get investigation(){return investigation},units,enable,trigger'));
- if(file==='living.js'&&(process.env.HEIST_TEST||process.env.ARMS_TEST||process.env.ACTIVITY_SAVE_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,clockIn,workplaces,drawVenue,wheel'));
+ if(file==='living.js'&&(process.env.HEIST_TEST||process.env.STORE_ROBBERY_TEST||process.env.ARMS_TEST||process.env.ACTIVITY_SAVE_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,clockIn,workplaces,drawVenue,wheel'));
  if(file==='living.js'&&process.env.BALLISTICS_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {parkedHit,worldRoundImpact,drawVenue,wheel'));
  if(file==='game.js')return res.end(fs.readFileSync(file,'utf8').replace('lastFrame=performance.now();requestAnimationFrame(frame);','lastFrame=performance.now();').replace(' render(0);$(\'startup\')',' if(FAST)renderer.render=()=>{};window.test={jack,seatFooting,get driver(){return runner?.o},atmosphere,missiles,shootDown,aircraft,restart,hurt,get axes(){return [stickX,stickY]},setTime,scene,camera,doors,fx,display,renderer,life,sight,p,world,city,models,pursuit,mode,render,ui,sound,keys,get parked(){return parkedCar},get transfer(){return transfer},get t(){return t}}; render(0);$(\'startup\')').replace('if(FAST)',process.env.SYSTEMS?'if(true)':'if(false)'));
  res.end(fs.readFileSync(file));
@@ -128,6 +128,7 @@ server.listen(0,'127.0.0.1',async()=>{
  });
  const key=k=>page.keyboard.press(k);
  if(process.env.PARTS_TEST){await require('./parts.cjs')(page,assert);assert.deepEqual(errors,[]);return}
+ if(process.env.STORE_ROBBERY_TEST){await require('./store-robbery.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.HEIST_TEST){await require('./heist.cjs')(page,assert);assert.deepEqual(errors,[]);return}
  if(process.env.INTERIORS_TEST){
   await page.evaluate(()=>{
@@ -512,6 +513,19 @@ server.listen(0,'127.0.0.1',async()=>{
     const searched=pursuit.searching&&pursuit.lastSeen.x===known.x&&pursuit.lastSeen.z===known.z;
     pursuit.reset();
     const released=!watcher.car.onPursuit&&!joined.model.visible&&!joined.localPatrol;
+    Object.assign(p,start,{y:0,yaw:0,mode:1});
+    city.obstacle=()=>0;
+    life.patrols.length=life.nearby.length=0;
+    const hit=addPatrol(0,-4,0);
+    const side=addPatrol(15,0,0);
+    const blocked=addPatrol(-15,0,0);
+    if(pursuit.reportPatrolCollision({car:{kind:0}})||p.wanted)throw Error('Civilian crash treated as police contact');
+    if(!pursuit.reportPatrolCollision(life.nearby[0])||p.wanted!==1||pursuit.searching||!hit.car.onPursuit)
+     throw Error('Police collision did not start a pursuit');
+    city.obstacle=x=>x<p.x-6?5:0;
+    for(let i=0;i<6;i++)pursuit.scan(false,.25);
+    if(!side.car.onPursuit||blocked.car.onPursuit)throw Error('Nearby patrol recognition failed');
+    pursuit.reset();
     return {delayed,handoff,ignored,unique,moving,backup,searched,released};
    }finally{Object.assign(city,{obstacle,ground});Object.assign(p,start)}
   });

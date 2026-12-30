@@ -1,3 +1,8 @@
+function escapePressure(grip,t){
+ const idle=Math.max(0,t-(grip.tapAt??t)-.10);
+ return Math.max(0,(grip.taps??0)-idle*1.8);
+}
+
 function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radio=()=>{},vehicle=()=>null,entrances=()=>[]){
  let now=0,nextVoice=0,nextCivil=0,lastOrder=-1,holdUntil=0,immuneUntil=0,wasSearching=false;
  function callout(id,d,origin,cooldown=3){
@@ -47,8 +52,10 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(escaped){immuneUntil=now+2.5;status.textContent='Broke free'}
  }
  function resist(){
-  if(!grab||p.cuffing||p.changingSeat)return false;
-  if(++grab.taps>=7){
+  if(!escapeGrip()||now>=grab.until)return false;
+  grab.taps=escapePressure(grab,now)+1;
+  grab.tapAt=now;
+  if(grab.taps>=7){
    grab.officer.stun=now+1.1;
    releaseGrab(true);
   }
@@ -304,7 +311,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
      const {offense,fine}=citation??citations.traffic;
      showCitation('Police citation',offense+' · $'+fine+' · '+controls.name('KeyE')+' to accept');
     }else if(ready&&p.policePullOut?.(side)){
-     grab={officer:o,taps:0,until:t+3.35};
+     grab={officer:o,taps:0,side:o.side,window:2.4,until:t+3.35};
      p.restrained='Grabbed';o.phase='run';o.doorAt=0;
     }
     continue;
@@ -320,11 +327,12 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    const dangerous=p.wanted>=4||p.weaponDrawn&&p.wanted>=2;
    const shoot=clear&&!p.restrained&&dangerous&&d>3&&d<33;
    const tase=clear&&!dangerous&&!p.restrained&&p.wanted>=1&&d>2.3&&d<9&&t>=immuneUntil;
-   const cuffing=grab?.officer===o&&p.cuffing;
+   const holding=grab?.officer===o;
+   const cuffing=holding&&p.cuffing;
    if(!searching)o.searchAnchorX=null;
    const goal=cuffing?{x:p.x-Math.sin(p.yaw)*.66,z:p.z+Math.cos(p.yaw)*.66}:
     back?o.home:searching?footSearchGoal(o,t):o.sees?p:lastSeen;
-   const stop=cuffing?.11:back?.15:searching?.5:shoot?7+car.index*1.4:tase?3.4:1.05;
+   const stop=cuffing?.11:back?.15:searching?.5:shoot?7+car.index*1.4:tase?3.4:holding?.82:1.05;
    const pace=cuffing?2.8:back?5.1:4.75+p.wanted*.43;
    const speed=t<o.stun||Math.hypot(goal.x-v.x,goal.z-v.z)<stop?0:pace;
    const moving=officerStep(o,cuffing&&!speed?p:goal,speed,dt,t);
@@ -332,7 +340,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    o.gun.visible=model.userData.armed=shoot||tase;
    o.taser.visible=tase;
    model.userData.aimPitch=shoot||tase?Math.atan2(v.y-p.y+.2,d):0;
-   model.userData.grabbing=grab?.officer===o;
+   model.userData.grabbing=cuffing;
    model.userData.cuffing=cuffing;
    model.userData.melee=t<o.punchUntil?Math.sin(Math.PI*clamp(1-(o.punchUntil-t)/.52,0,1)):0;
    model.userData.update(t,dt,moving);
@@ -340,7 +348,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
     if(tase&&t>o.fireAt-.8&&!o.warned){callout(5,d,v);o.warned=true;o.fireAt=Math.max(o.fireAt,t+.65)}
     if((shoot||tase)&&t>=o.fireAt){fireOfficer(o,t,d,tase);o.warned=false}
     if(fledStop&&d<1.75&&p.grounded&&!p.changingSeat&&t>=immuneUntil){
-     grab={officer:o,taps:0,until:t+2.55};p.restrained='Grabbed';
+     grab={officer:o,taps:0,side:o.side,window:2.55,until:t+2.55};p.restrained='Grabbed';
      p.vx=p.vz=p.speed=0;callout(6,d,v);
     }else if(d<1.75&&p.grounded&&t>=o.nextStrike&&t>=immuneUntil){
      o.strikeAt=t+.27;o.punchUntil=t+.52;o.nextStrike=t+1.25;
@@ -351,13 +359,13 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
     if(clear&&d<1.85&&p.grounded&&!p.restrained){
      hurt(12,v);
      if(p.health&&p.health<=55){
-      grab={officer:o,taps:0,until:t+2.55};p.restrained='Grabbed';
+      grab={officer:o,taps:0,side:o.side,window:2.55,until:t+2.55};p.restrained='Grabbed';
       p.vx=p.vz=p.speed=0;callout(6,d,v);
      }
     }
    }
    if(!grab&&clear&&d<1.75&&p.restrained==='Stunned'&&holdUntil-t<1.5){
-    grab={officer:o,taps:0,until:t+2.55};p.restrained='Grabbed';callout(6,d,v);
+    grab={officer:o,taps:0,side:o.side,window:2.55,until:t+2.55};p.restrained='Grabbed';callout(6,d,v);
    }
   }
   if(grab){
@@ -367,6 +375,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
     if(!p.cuffing){
      p.cuffing=true;
      p.yaw=Math.atan2(p.x-v.x,v.z-p.z);
+     grab.cuffStart=t;
      grab.lockAt=t+.8;
     }
     if(!p.cuffed&&t>=grab.lockAt){
@@ -379,7 +388,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    }
   }
   if(grab)status.textContent+=' · '+(p.cuffing?'Handcuffing':p.changingSeat?'Pulled from car':
-   'Grabbed · Tap '+controls.name('KeyG')+' to break free '+grab.taps+'/7');
+   'Grabbed');
   else if(p.restrained)status.textContent+=' · '+p.restrained;
   else if(active)status.textContent+=' · '+active+' on foot';
  }
@@ -515,7 +524,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(observed.vehicle&&!observed.vehicle.plate&&sameVehicleLook(lastSeen.vehicle,observed.vehicle)&&!changedVehicle(vehicle())){
    observed.vehicle.plate=lastSeen.vehicle.plate;
   }
-  Object.assign(lastSeen,observed,{x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0});
+  Object.assign(lastSeen,observed,{storeSite:null,storeIdentity:null,x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0});
  }
  function announceBackup(source){
   if(now<backupUntil)return;
@@ -602,12 +611,15 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    const v=cruising?unit:unit.model.position,yaw=cruising?unit.yaw:-unit.model.rotation.y;
    const range=unit.onFoot?30+p.wanted*6:unit.airport?114:unit.jet?(p.wanted===5?780:640):air?(p.wanted===5?620:490):(easy()?.range??115),half=unit.onFoot?.99:unit.airport?.91:air?(p.wanted===5?1.61:1.4):(easy()?.half??.68);
    const dx=p.x-v.x,dz=p.z-v.z,d=Math.hypot(dx,dz);
-   const near=!air&&d<=12&&Math.abs(p.y-v.y)<4;
+   const local=cruising||unit.airport;
+   const nearbyPatrol=local&&p.wanted&&!incident;
+   const near=!air&&d<=(nearbyPatrol?18:12)&&Math.abs(p.y-v.y)<4;
    if(hidden)continue;
-   const reach=range*(1-changed*.64);
+   const vague=p.wanted&&lastSeen.storeIdentity==='witness'&&p.mode===0&&!incident;
+   const reach=range*(1-changed*.64)*(vague?.82:1);
    if(!hidden)cones.push({x:v.x,z:v.z,yaw,range:reach,half,air,foot:unit.onFoot});
    const facing=dx*Math.sin(yaw)-dz*Math.cos(yaw);
-   if(!helicopter&&(!near||strictFacing||cruising||unit.airport)&&(d>reach||Math.abs(p.y-v.y)>(air?370:42)||facing<d*Math.cos(half)))continue;
+   if(!helicopter&&(!near||strictFacing||local&&!nearbyPatrol)&&(d>reach||Math.abs(p.y-v.y)>(air?370:42)||facing<d*Math.cos(half)))continue;
    let clear=!helicopter||helicopterSight(v,covered);
    const stride=incident||unit.onFoot||near?.5:2;
    for(let n=.35;!helicopter&&n<d-.25;n+=stride){
@@ -627,7 +639,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
     unit.watch=(unit.scanId===scanId-1?unit.watch:0)+dt;
     unit.scanId=scanId;
     recognition=Math.max(recognition,unit.watch/delay);
-    if(unit.watch<delay)continue;
+    if(unit.watch<delay*(vague?1.55:1))continue;
    }
    if(!incident){
     unit.confirmedScan=scanId;
@@ -1130,6 +1142,25 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   queueReport(points,delay,spot,alarm,offense);
   return true;
  }
+ function reportPatrolCollision(other){
+  if(!other||!p.police||!p.health||p.crashed||p.ride)return false;
+  const street=other.car&&life.patrols.find(unit=>unit.car===other.car);
+  const local=street||security.find(unit=>unit===other&&unit.model.visible);
+  const responder=units.find(unit=>unit===other&&unit.model.visible);
+  if(!local&&!responder)return false;
+  investigation=null;
+  if(!p.wanted){
+   const spot={x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0,...description(true)};
+   dispatch({points:limits[0],spot,offense:citations.collision});
+  }
+  plateRead=p.mode===1;
+  remember();
+  contact=pursuitGrace();
+  lost=0;searching=false;
+  if(local)joinPatrol(local,!!street);
+  if(responder){responder.departure=null;responder.sees=true}
+  return true;
+ }
  function streetIncident(source,kind,strength,responsible=true){
   if(!p.police||!p.health)return;
   const gunfire=kind==='gunfire',crash=kind==='crash';
@@ -1172,7 +1203,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
  // Witnesses work through different shouts before any of them comes round again.
  let cries=[],lastCry=-1;
  function nextCry(reply){
-  if(!cries.some(i=>i!==reply&&i!==lastCry))cries=[0,2,3,4,6,7];
+  if(!cries.some(i=>i!==reply&&i!==lastCry))cries=[0,2,3,4,6,7,8,9,10];
   const choices=cries.filter(i=>i!==reply&&i!==lastCry);
   return lastCry=choices[Math.floor(Math.random()*choices.length)];
  }
@@ -1222,7 +1253,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(!previous){elapsed=0;trail.length=0;nextAssignment=0}
   if(!previous||searching){
    checkedSites.clear();
-   Object.assign(lastSeen,{look:null,mode:null,vehicle:null},spot);report=contact=lost=0;searching=true;
+   Object.assign(lastSeen,{look:null,mode:null,vehicle:null,storeSite:null,storeIdentity:null},spot);report=contact=lost=0;searching=true;
    for(const car of units){car.inspected=false;car.searchTarget=null;car.searchRoute=null;car.inspection=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
   }
   if(!previous){
@@ -1786,6 +1817,18 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   reportCrime(Math.max(0,limits[stars-1]-(p.crimeScore||0)),true,clerk,confirmed);
 
  }
+ function reportStoreRobbery(stars,site,footage,urgent=false){
+  if(!p.police||!p.health||p.crashed)return;
+  const identity=footage?'camera':'witness';
+  const spot={x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:0,vz:0,mode:0,
+   look:footage?description().look:null,storeSite:site,storeIdentity:identity};
+  queueReport(Math.max(0,limits[stars-1]-(p.crimeScore||0)),urgent?.85:4.5,spot,true);
+ }
+ function addStoreFootage(site,recorded){
+  if(!recorded)return;
+  const report=pending?.spot?.storeSite===site?pending.spot:lastSeen.storeSite===site?lastSeen:null;
+  if(report)Object.assign(report,{storeIdentity:'camera',look:description().look});
+ }
  function activityState(){
   return {police:p.police,score:p.crimeScore,spot:lastSeen,searching,lost,quiet,pending};
  }
@@ -1817,5 +1860,26 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   showCitation('Citation paid',offense+' · '+paid);
   return true;
  }
- return {enable,trigger,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,update,reset,missileHit,lockPolice,cones,aimDistance};
+ function escapeGrip(){
+  return grab&&!p.changingSeat&&!p.cuffing&&p.mode===0&&!p.crashed&&p.health?grab:null;
+ }
+ function poseGrip(avatar,t){
+  const grip=grab;
+  if(!grip||p.changingSeat||p.mode!==0||p.crashed||!p.health)return;
+  const officer=grip.officer.model,v=officer.position;
+  if(p.cuffing){
+   const phase=p.cuffed?1:clamp((t-grip.cuffStart)/(grip.lockAt-grip.cuffStart),0,1);
+   avatar.userData.cuffPose(phase,grip.side,false);
+   officer.userData.cuffPose(phase,grip.side,true);
+   return;
+  }
+  grip.visualStart??=t;
+  const age=t-grip.visualStart,tapAge=t-(grip.tapAt??-Infinity);
+  const yaw=-Math.atan2(v.x-p.x,p.z-v.z);
+  const turn=yaw-avatar.rotation.y;
+  avatar.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*T.MathUtils.smoothstep(age,0,.24);
+  avatar.userData.grapplePose(age,grip.side,tapAge,false);
+  officer.userData.grapplePose(age,grip.side,tapAge,true);
+ }
+ return {enable,trigger,escapeGrip,poseGrip,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,reportPatrolCollision,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,reportStoreRobbery,addStoreFootage,update,reset,missileHit,lockPolice,cones,aimDistance};
 }

@@ -70,7 +70,7 @@ function turfSystem(api){
   if(!p.health){cancel();api.result(false,'CORNER LOST','The Harbor Kings still hold it',[],'$0');return null}
   const far=Math.hypot(war.at.x-p.x,war.at.z-p.z);
   if(war.hot&&far>320){cancel();api.say('Turf war abandoned');return null}
-  if(!war.hot&&far<34){war.hot=true;api.radio('KINGS','That is him. Light him up!')}
+  if(!war.hot&&far<34){war.hot=true;api.radio('KINGS','That’s the one. Move!')}
   for(let i=life.footTargets.length-1;i>=0;i--)if(life.footTargets[i].ped.gang)life.footTargets.splice(i,1);
   let left=0;
   for(const m of members){
@@ -106,8 +106,8 @@ function turfSystem(api){
   }
   if(!left){
    // Backup runs in from down the street, then the boss shows himself.
-   if(war.wave===1){war.wave=2;spawn(5,false,20);api.radio('KINGS','Backup! Get down here!');return tick(0)}
-   if(war.wave===2){war.wave=3;spawn(4,true);api.radio('KINGS','You want the corner? Come take it from me.');return tick(0)}
+   if(war.wave===1){war.wave=2;spawn(5,false,20);api.radio('KINGS','We need help down here. Now!');return tick(0)}
+   if(war.wave===2){war.wave=3;spawn(4,true);api.radio('KINGS','You still here? This is our corner!');return tick(0)}
    const pay=7500;api.clearSave();war=null;p.blips=null;api.clearGPS();beam.visible=false;api.win(pay,members.length);return null;
   }
   p.blips=members.filter(m=>!m.impact).map(m=>({x:m.model.position.x,z:m.model.position.z,boss:m.boss}));

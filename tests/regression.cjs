@@ -19,6 +19,24 @@ assert.equal(leg.angle,Math.PI/2,'gate faces the legal approach, even when the p
 const offsetFinish={x:20,z:1};
 assert.equal(context.raceLeg(raceStart,offsetFinish,plan(offsetFinish,false)(raceStart)).angle,Math.PI/2,
  'a snapped finish pin offset does not rotate the gate across the wrong street');
+// The curb offset should not affect the turn or the direction to drive.
+const driver={x:97,z:-3,y:0,yaw:Math.PI/2,mode:1};
+const directions=context.navigatorFor({real:true,streets},driver);
+const aroundCorner={x:100,z:70};
+const upcoming=directions(aroundCorner);
+assert.equal(upcoming.turn,'Right');
+assert.equal(upcoming.turnAt,3,'The cue stays active until the intersection');
+assert(Math.abs(upcoming.aim.z-driver.z)<.01,'Follow the street heading instead of the curb connector');
+Object.assign(driver,{x:100,z:4,yaw:Math.PI});
+assert.equal(directions(aroundCorner).turn,'','The turn clears after entering the next block');
+Object.assign(driver,{x:100,z:63});
+assert(directions(aroundCorner).finalApproach);
+Object.assign(driver,{x:23,z:4,yaw:Math.PI/2});
+assert(directions(goal).remaining>350,'GPS retains the legal one-way approach near the pin');
+Object.assign(driver,{x:80,z:-30});
+assert(directions(aroundCorner).rejoin);
+driver.mode=2;
+assert(directions(aroundCorner).direct,'Aircraft retain direct guidance');
 let seed=356,count=0;
 const step=manhattanTraffic(streets,()=>((seed=(1664525*seed+1013904223)>>>0)/2**32),()=>({id:++count}));
 const last=new Map(),edges=new Set();

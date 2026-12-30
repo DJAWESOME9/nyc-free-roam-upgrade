@@ -1155,6 +1155,13 @@
         joint.elbow.rotation.x+=.62*bend;
       }
     };
+    root.userData.pickpocketPose=(reach,angle)=>{
+      const {arm,elbow}=pairs[1];
+      arm.rotation.x=mix(arm.rotation.x,.85,reach);
+      arm.rotation.y=mix(arm.rotation.y,clamp(angle,-1.1,1.1),reach);
+      arm.rotation.z=mix(arm.rotation.z,-.14,reach);
+      elbow.rotation.x=mix(elbow.rotation.x,.42,reach);
+    };
     let phase=0,amount=0,pace=0,lean=0,lateral=0,bracing=0;
     const targets=[{},{}];
     const ankleRotation=new T.Quaternion(),toe=new T.Quaternion(),toeAxis=new T.Vector3(1,0,0);
@@ -1195,7 +1202,8 @@
       chest.rotation.order='YXZ';
       chest.rotation.y=.42*punch-.145*stride-(root.userData.aimYaw||0)-pivot*(root.userData.armed?1:.46);
       head.rotation.y=.086*stride+.125*sin(t*.91)*(1-amount)-pivot*(root.userData.armed?0:.35);
-      const crouch=player?.crouch||0,stagger=player?.stagger||0;
+      const crouch=player?.crouch||0;
+      const stagger=player?.restrained==='Grabbed'?0:player?.stagger||0;
       hips.position.y-=.34*crouch+.48*stagger+.12*landing+.045*tuck;
       chest.rotation.x-=.53*crouch+.86*stagger+.19*landing+.11*tuck;
       head.rotation.x=.36*crouch;
@@ -1312,6 +1320,55 @@
             elbow.rotation.x=mix(elbow.rotation.x,1.02,reach);
           }
         }
+      }
+    };
+    // Both actors use the same beat, mirrored across the space between them.
+    root.userData.grapplePose=(age,side,tapAge,holding)=>{
+      const blend=T.MathUtils.smoothstep(age,0,.24);
+      const pulse=clamp(tapAge/.32,0,1);
+      const heave=sin(age*10)*.65+sin(age*17)*.35;
+      const shove=sin(PI*pulse)*Math.exp(-2*pulse);
+      const twist=side*(holding?-1:1);
+      hips.position.y-=blend*(.075+.035*heave+.045*shove);
+      chest.rotation.x+=blend*(-.20+.14*heave+.4*shove*(holding?1:-1));
+      chest.rotation.y+=blend*twist*(.17+.19*heave-.3*shove);
+      chest.rotation.z+=blend*twist*(.09+.19*heave);
+      head.rotation.y-=blend*twist*(.15+.13*heave);
+      for(const {arm,elbow,thigh,shin,foot,s} of pairs){
+        const lead=s===twist;
+        thigh.rotation.x+=blend*(lead?.25:.02);
+        thigh.rotation.z+=blend*s*.11;
+        shin.rotation.x-=blend*(lead?.28:.14);
+        foot.quaternion.copy(hips.quaternion).multiply(thigh.quaternion).multiply(shin.quaternion).invert();
+        arm.rotation.x=mix(arm.rotation.x,(lead?1.14:.76)+.18*heave+shove*(holding?-.38:.5),blend);
+        arm.rotation.y=mix(arm.rotation.y,-s*(lead?.36:.22),blend);
+        arm.rotation.z=mix(arm.rotation.z,s*(lead?.16:.34),blend);
+        elbow.rotation.x=mix(elbow.rotation.x,(lead?.37:.69)-.19*heave-.27*shove,blend);
+      }
+    };
+    root.userData.cuffPose=(phase,side,officer)=>{
+      const lock=T.MathUtils.smoothstep(phase,.52,1);
+      const resistance=sin(phase*TAU*1.6)*sin(PI*phase)*(1-lock);
+      const brace=(1-lock)*sin(PI*phase*.8);
+      hips.position.y-=brace*(officer?.035:.08);
+      chest.rotation.x-=officer?.14*brace:.15*lock+.20*brace;
+      chest.rotation.y+=side*resistance*(officer?-.17:.45);
+      chest.rotation.z+=side*resistance*(officer?-.10:.22);
+      head.rotation.y+=side*resistance*(officer?.12:.31);
+      head.rotation.x+=officer?.18*brace:.16*lock;
+      for(const {arm,elbow,thigh,shin,foot,s} of pairs){
+        const first=s===side;
+        const reach=T.MathUtils.smoothstep(phase,first?0:.22,first?.46:.84);
+        if(officer){
+          arm.rotation.set(.55+.22*reach,-s*(.13+.14*reach),-s*.19);
+          elbow.rotation.x=.32+.14*brace+resistance*s*.11;
+        }else{
+          arm.rotation.set(mix(-.30,-.90,reach)+s*resistance*.34,s*(.16+.19*reach),-s*(.18+.26*reach));
+          elbow.rotation.x=mix(.75,1.15,reach)-s*resistance*.19;
+        }
+        thigh.rotation.x+=brace*(first?.15:.06);
+        shin.rotation.x-=brace*.18;
+        foot.quaternion.copy(hips.quaternion).multiply(thigh.quaternion).multiply(shin.quaternion).invert();
       }
     };
     const bodyBounds=new T.Box3(),fallAxis=new T.Vector3(),fallRotation=new T.Quaternion();

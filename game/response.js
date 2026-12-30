@@ -150,7 +150,7 @@ function storeResponse(k,D){
   }
   return update(0,room,level,police,p,()=>{});
  }
- return {update,squad,door,resist,snapshot,restore};
+ return {update,squad,door,resist,snapshot,restore,routeChanged(){routes=null}};
 }
 
 // Test the center of the shoulder view against the cashier and store geometry.

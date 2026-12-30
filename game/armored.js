@@ -80,7 +80,7 @@ function armoredSystem(api){
  function damage(n){
   if(!job||job.phase!=='drive')return;
   if(!job.hot){
-   job.hot=true;api.radio('SENTINEL DRIVER','We are under attack! Step on it!');
+   job.hot=true;api.radio('SENTINEL DRIVER','They’re on us! Go, go!');
    if(!p.police){job.forced=true;api.chase()}
    api.alarm(3);
   }

@@ -24,9 +24,9 @@ module.exports=async(page,assert)=>{
   step(330,-20);if(!r.searching||!p.wanted)throw Error('Police stopped searching too soon');
   step(330,-20);if(p.wanted)throw Error('Player could not escape after staying out of sight');
   const look={outfit:0,hair:0,watch:false};
-  const recognition=(stars,change,d=25)=>{
+  const recognition=(stars,change,d=25,storeIdentity=null)=>{
    r.reset();Object.assign(p,{mode:0,appearance:{...look,...change}});
-   r.dispatch({points:stars===5?750:stars===4?375:10,spot:{x:p.x,z:p.z,y:p.y,yaw:0,vx:0,vz:0,mode:0,look}});
+   r.dispatch({points:stars===5?750:stars===4?375:10,spot:{x:p.x,z:p.z,y:p.y,yaw:0,vx:0,vz:0,mode:0,look:storeIdentity==='witness'?null:look,storeIdentity}});
    for(const c of r.units)c.model.visible=false;
    car.model.position.set(p.x,p.y,p.z+d);car.model.rotation.y=0;car.model.visible=true;
    let frames=0;
@@ -36,6 +36,8 @@ module.exports=async(page,assert)=>{
   const plain=recognition(1,{}),changed=recognition(1,{outfit:2}),minor=recognition(1,{hair:1});
   const high=recognition(4,{hair:1}),elite=recognition(5,{outfit:2}),near=recognition(1,{outfit:2},-6);
   if(!(near<plain&&plain<minor&&minor<changed&&high===plain&&elite<changed))throw Error('Recognition frames '+[plain,changed,minor,high,elite,near]);
+  const camera=recognition(1,{},25,'camera'),witness=recognition(1,{},25,'witness');
+  if(!(camera===plain&&witness>camera))throw Error('Camera and witness identification frames '+[camera,witness]);
   const ob=test.city.obstacle;test.city.obstacle=()=>100;
   if(recognition(1,{},-6)<100)throw Error('Saw through wall');
   test.city.obstacle=ob;
