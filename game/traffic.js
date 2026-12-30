@@ -150,6 +150,9 @@ function manhattanTraffic(streets,random,makeCar){
    c.yaw+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*7));
    const lateral=c.offset+(c.drift||0);
    c.x=a.x+a.dx*c.u-a.dz*lateral;c.z=a.z+a.dz*c.u+a.dx*lateral;
+   if(dt>0&&typeof trafficJammed==='function'&&trafficJammed(c,c.x,c.z,t,!inCamera||inCamera(c.x,.9,c.z,3))){
+    a.cars.delete(c);cars.splice(i,1);continue;
+   }
    if(d2>620**2&&!inCamera?.(c.x,.9,c.z,3))continue;
    draw(c,d2);
   }

@@ -56,6 +56,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Car doors (DJ: "both doors blocked" when they aren't): `switchSeat` in `game/game.js` tests each vehicle's outline (`carAt`), skips flattened wrecks, tries other spots around the car and ignores traffic as a last resort.
 
+- Traffic jams (DJ: gridlock, Dec 30): a car stuck in one spot is recycled (`jammed` in `game/ground.js`, used by both maps), and a tow that waits on traffic clears it, then drives through (`clearJam` in `game/towing.js`).
+
 ## Working on next
 
 More GTA-style content.
