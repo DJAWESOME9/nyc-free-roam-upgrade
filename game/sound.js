@@ -612,10 +612,11 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     const skidAmount=grounded?limit(Math.max(p.slip||0,p.braking?limit((spd-5)/17)*.936:0))*limit((spd-1.2)/5.5):0;
     const surface=indoor?surfaces.pavement:surfaceAt(p);
     const [roll,rollRate,rollLevel,rollQ]=surface.tire;
-    level(gravel,grounded?(rollLevel+.162*skidAmount)*limit(spd/15):0,.081);
+    // No steady road or wind noise at the wheel: paved roads stay quiet until the tyres slide.
+    level(gravel,grounded?((surface===surfaces.pavement?0:rollLevel)+.162*skidAmount)*limit(spd/15):0,.081);
     target(gravel.cut.frequency,roll+spd*rollRate,.116);
     target(gravel.cut.Q,rollQ,.116);
-    level(overrun,movingCar&&!electric?(.021+.251*decel)*limit(spd/8.2):0,.094);
+    level(overrun,movingCar&&!electric?.251*decel*limit(spd/8.2):0,.094);
     target(overrun.cut.frequency,167+rev*441,.106);
     level(skid,.369*Math.pow(skidAmount,1.24),skidAmount>.215?.029:.067);
     target(skid.cut.frequency,731+rev*472+61*Math.sin(time*9.7)+31*Math.sin(time*17.41),.031);
@@ -629,7 +630,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     target(wash.out.gain,flying?.837+hover*.344:0,flying?.084:.032);
     target(wash.cut.frequency,481+hover*351+spd*4.075,.117);
     target(wind.cut.frequency,330+spd*11.57+.44*Math.min(514,Math.max(0,p.y||0)),.163);
-    level(wind,roomSpeed!=null?0:walking?.064+spd*.007:flying?.084+spd*.00196:movingCar?.039+spd*.00267:0,.12);
+    level(wind,roomSpeed!=null?0:walking?.064+spd*.007:flying?.084+spd*.00196:0,.12);
     if((roomSpeed!=null||walking&&p.grounded!==false)&&spd>.436){
       stepPhase+=dt*Math.min(3.73,.864+spd*.541);
       if(stepPhase>=1){

@@ -48,6 +48,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Skateboard (`game/skate.js`, B on foot, Manhattan only): tricks, combos, three plazas. Skate run: grab the floating S-K-A-T-E letters at one plaza within 60 s for $1,000. Touch screens get Ollie and flip buttons while skating.
 
+- Driving sound (DJ, Dec 30: constant hiss): car wind, paved-road tyre noise and the steady overrun layer are off in `game/sound.js`. Braking and skid noise stay.
+
 ## Working on next
 
 More GTA-style content.
