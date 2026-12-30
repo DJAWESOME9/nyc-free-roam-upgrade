@@ -126,6 +126,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    const d=world.data,time=RUN-run.left,record=!d.skateRun||time<d.skateRun;
    if(p.lifeMode)d.cash+=PRIZE;else d.spent=(d.spent||0)-PRIZE;
    if(record)d.skateRun=time;
+   d.skateRuns=(d.skateRuns||0)+1;
    world.save();rest();
    say('S-K-A-T-E complete in '+time.toFixed(1)+' s · +$'+PRIZE.toLocaleString('en-US')+(record?' · Fastest yet!':''),5);
    break;
