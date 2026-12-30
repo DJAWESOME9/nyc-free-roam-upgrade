@@ -85,3 +85,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Dec 29, 2 PM: fixed menu crash from the 1:39 PM update. sound.js volume() still referenced the removed `fareSource`, so every menu opened blank (ReferenceError). Now stops `activitySource`. When renaming a variable, grep for the old name and open Pause with sound both off and on.
 - Ponds are water now (pondAt/pondSpray in game/parks.js): wading and cars slow and sit low, splashes and rings, water surface code -9. Water must sit ABOVE y=0 or grass hides it up close (DJ: fix the ponds, Dec 29).
 - Manhattan land base lowered to y=-.2 (manhattan.js): at -.08 the huge triangles lost depth accuracy and grey paving showed through park grass while driving (Dec 29).
+- Car mods (game/carmods.js): spoilers, underglow and nitro flames as auto shop parts; fitted by tune() in living.js, flames keyed on p.nitroOn from physics.js (DJ: work on all of those ideas, Dec 30).
