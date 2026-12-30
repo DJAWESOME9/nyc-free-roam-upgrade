@@ -89,3 +89,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Jet skis and speedboats (game/boats.js): board from a dock or any river edge (E / B), police water chases (T, or when wanted). Hooks: p.boat in game.js, pursuit.js officers ignore it, Garage > Docks tab in living.js (DJ: work on all of those ideas, Dec 30).
 - Golden Apple Casino (game/casino.js): entrance near Times Square, slots/blackjack/roulette with game cash only; phone Casino app sets GPS (DJ: work on all of those ideas, Dec 30).
 - boats.js and casino.js only start on the Manhattan map (realNY): the regional map's city object has no start/closest, and calling them there stopped boot.
+- Casino sound effects are synthesized in game/casino.js (sfx), muted by the game's sound button (DJ: add sound, Dec 30).
