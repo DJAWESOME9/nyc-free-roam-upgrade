@@ -4,7 +4,7 @@ function mouseLook(canvas,p,look,clear,pause){
  const fine=matchMedia('(pointer:fine)');
  let alt=false,pending=false,releasing=false,retryAt=0,active=false;
  const locked=()=>document.pointerLockElement===canvas;
- const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&$('phoneShell').hidden&&!p.callingTow&&!$('multiplayerDialog')?.open&&!alt;
+ const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&$('phoneShell').hidden&&!p.callingTow&&!$('multiplayerDialog')?.open&&($('casinoShade')?.hidden??true)&&!alt;
  function sync(){
   active=playing();
   document.body.classList.toggle('mousePlay',active);
@@ -48,5 +48,8 @@ function mouseLook(canvas,p,look,clear,pause){
  const multiplayerDialog=$('multiplayerDialog');
  if(multiplayerDialog)menus.observe(multiplayerDialog,{attributes:true,attributeFilter:['open']});
  sync();
- return {capture,get active(){return active},get desktop(){return fine.matches}};
+ return {capture,watchCasino(){
+  const shade=$('casinoShade');
+  if(shade)menus.observe(shade,{attributes:true,attributeFilter:['hidden']});
+ },get active(){return active},get desktop(){return fine.matches}};
 }

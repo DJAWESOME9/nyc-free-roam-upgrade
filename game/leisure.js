@@ -30,7 +30,8 @@ const garageCars=[
  {name:'Solstice',type:'Roadster',color:0x00b4ac,power:1.17,grip:1.34,price:32000},
  {name:'Ion EV',type:'Electric fastback',color:0xdee7ee,power:1.58,grip:1.1,price:56000},
  {name:'Apex R',type:'Hypercar',color:0x904be8,power:1.48,grip:1.27,price:89000},
- {name:'Viper 900',type:'Motorcycle',color:0xe01e3c,power:1.55,grip:1.3,price:7500,bike:true}
+ {name:'Viper 900',type:'Motorcycle',color:0xe01e3c,power:1.55,grip:1.3,price:7500,bike:true},
+ {name:'Crusher',type:'Monster truck',color:0x2fbf4a,power:1.35,grip:1.5,price:15000,monster:true}
 ];
 const showroomSpacing=78/garageCars.length;
 const showroomOffset=i=>(i-(garageCars.length-1)/2)*showroomSpacing;

@@ -46,6 +46,14 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - The old top-centre police bar is hidden (`#pursuitStatus`); its search timer is `p.chaseNote` under the star meter. Regional overpasses use city-shader codes -104 (deck) and -105 (concrete), and street traffic stops short of ramps too low to pass under (`clearOfTunnels` in `game/ground.js`).
 
+- Skateboard (`game/skate.js`, B on foot, Manhattan only): tricks, combos, three plazas. Skate run: grab the floating S-K-A-T-E letters at one plaza within 60 s for $1,000. Touch screens get Ollie and flip buttons while skating.
+
+- Driving sound (DJ, Dec 30: constant hiss): car wind, paved-road tyre noise and the steady overrun layer are off in `game/sound.js`. Braking and skid noise stay.
+
+- Story chapters 6 to 8 (`game/story.js`, Manhattan only): a bounty, crush 5 cars with the Crusher (`data.crushed`), a full skate run (`data.skateRuns`). Text radio lines, no cast audio yet.
+
+- Crusher redesign (DJ: improve the truck graphics, Dec 30): `createMonster` in `game/ground.js`. Static parts are baked per material; front wheels steer, stacks flame under acceleration.
+
 ## Working on next
 
 More GTA-style content.
@@ -85,3 +93,11 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Dec 29, 2 PM: fixed menu crash from the 1:39 PM update. sound.js volume() still referenced the removed `fareSource`, so every menu opened blank (ReferenceError). Now stops `activitySource`. When renaming a variable, grep for the old name and open Pause with sound both off and on.
 - Ponds are water now (pondAt/pondSpray in game/parks.js): wading and cars slow and sit low, splashes and rings, water surface code -9. Water must sit ABOVE y=0 or grass hides it up close (DJ: fix the ponds, Dec 29).
 - Manhattan land base lowered to y=-.2 (manhattan.js): at -.08 the huge triangles lost depth accuracy and grey paving showed through park grass while driving (Dec 29).
+- Car mods (game/carmods.js): spoilers, underglow and nitro flames as auto shop parts; fitted by tune() in living.js, flames keyed on p.nitroOn from physics.js (DJ: work on all of those ideas, Dec 30).
+- Jet skis and speedboats (game/boats.js): board from a dock or any river edge (E / B), police water chases (T, or when wanted). Hooks: p.boat in game.js, pursuit.js officers ignore it, Garage > Docks tab in living.js (DJ: work on all of those ideas, Dec 30).
+- Golden Apple Casino (game/casino.js): entrance near Times Square, slots/blackjack/roulette with game cash only; phone Casino app sets GPS (DJ: work on all of those ideas, Dec 30).
+- boats.js and casino.js only start on the Manhattan map (realNY): the regional map's city object has no start/closest, and calling them there stopped boot.
+- Casino sound effects are synthesized in game/casino.js (sfx), muted by the game's sound button (DJ: add sound, Dec 30).
+- Bounty hunter jobs (game/bounty.js): phone Bounties app; foot, car and boat targets; Manhattan only (DJ: add bounty hunter jobs, monster truck, skateboard, Dec 30).
+- Monster truck 'Crusher' (createMonster in game/ground.js, garageCars entry in leisure.js): skips traffic contact in physics.js; crush() in game.js wrecks what it rolls over (DJ, Dec 30).
+- Skateboard (game/skate.js): B on foot; ollie, flips, spins, grabs, rail grinds, three skate plazas near start; p.skate hooks in game.js; Manhattan only (DJ, Dec 30).

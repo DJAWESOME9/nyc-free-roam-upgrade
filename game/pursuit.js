@@ -226,7 +226,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   o.tracer.position.lerpVectors(o.origin,o.end,u);
   if(u<1)return;
   o.tracer.visible=false;
-  if(p.mode===0&&!p.ride&&!hidden&&o.sees&&Math.abs(o.end.y-p.y-1+(p.eyeDrop||0))<.91&&Math.hypot(p.x-o.end.x,p.z-o.end.z)<.53){
+  if(p.mode===0&&!p.ride&&!p.boat&&!hidden&&o.sees&&Math.abs(o.end.y-p.y-1+(p.eyeDrop||0))<.91&&Math.hypot(p.x-o.end.x,p.z-o.end.z)<.53){
    if(o.tasing)restrain(t,'Stunned',2.55);
    else if(!p.restrained)hurt([0,4,6,8,10,12][p.wanted],o.origin);
   }
@@ -317,7 +317,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
     continue;
    }
    o.doorAt=0;
-   if(car.departure||p.mode!==0||p.ride||p.crashed)o.phase='back';
+   if(car.departure||p.mode!==0||p.ride||p.boat||p.crashed)o.phase='back';
    else if(o.phase==='back')o.phase='run';
    const back=o.phase==='back';
    if(back&&!car.model.visible){stow(o);continue}

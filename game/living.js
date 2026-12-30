@@ -90,9 +90,14 @@ function freeLife(ctx){
   if(heists.active)return note('Finish the getaway to order a car.');
   if(job)return note('Clock out to use your personal garage.');
   const tabs=document.createElement('div');tabs.className='garageTabs';page.append(tabs);
-  for(const name of ['Cars','Auto shops']){
+  for(const name of ['Cars','Auto shops',...(city.real?['Docks']:[])]){
    const tab=btn(tabs,name,()=>{garageTab=name;open('Garage')});
    tab.setAttribute('aria-pressed',String(garageTab===name));
+  }
+  if(garageTab==='Docks'){
+   note('Walk to a dock or any open river edge, then press E for a jet ski or B for a speedboat. T starts a water chase.');
+   for(const a of [...(window.nycDocks||[])].sort((a,b)=>distance(a)-distance(b)))row(a.name,gpsDistance(distance(a)),'Set GPS',()=>{mark({x:a.x-a.dx*2,z:a.z-a.dz*2,name:a.name});close()});
+   return;
   }
   if(garageTab==='Auto shops'){
    note('Drive into an auto shop, stop, and press '+controls.name('KeyK')+' to buy engines, wheels, paint and parts.');
@@ -133,12 +138,15 @@ function freeLife(ctx){
  function tune(){
   const style=p.carStyle||0,mine=!p.workName&&!(p.stolen!=null&&p.stolen>=0),t=mine?data.tune?.[style]:null;
   const engine=shopEngines[t?.engine||0],wheels=t?.wheels||0,finish=t?.finish||'gloss';
-  const key=[models[1].uuid,engine.power,wheels,finish].join();
+  const spoiler=t?.spoiler||0,neon=t?.neon||0,nitro=t?.nitro||0;
+  p.nitro=!!nitro;
+  const key=[models[1].uuid,engine.power,wheels,finish,spoiler,neon,nitro].join();
   p.tunePower=engine.power;p.tuneTop=engine.top;p.tuneGrip=shopWheels[wheels].grip;
   if(key===tuned)return;
   tuned=key;
   if(models[1].wheelMounts)fitWheels(models[1].wheelMounts,wheels);
   models[1].userData.finish?.(shopFinishes.find(f=>f.id===finish));
+  fitMods(models[1],{spoiler,neon,nitro});
  }
  function autoShopMenu(){
   const here=atShop(),style=p.carStyle||0;
@@ -168,6 +176,14 @@ function freeLife(ctx){
   for(const [label,tint] of shopPaints)part('paint'+tint,label,'Body color',tint?320:0,worn===tint,()=>{data.colors[style]=tint;models[1].userData.paint(tint)},tint||car.color);
   note('FINISH');
   for(const f of shopFinishes)part('finish-'+f.id,f.name,'Paint finish',f.price,t.finish===f.id,()=>t.finish=f.id);
+  if(!car.bike&&!car.monster){
+   note('SPOILER');
+   shopSpoilers.forEach((s,i)=>part('spoiler'+i,s.name,s.note,s.price,(t.spoiler||0)===i,()=>t.spoiler=i));
+  }
+  note('UNDERGLOW');
+  shopNeons.forEach((n,i)=>part('neon'+i,n.name,n.note,n.price,(t.neon||0)===i,()=>t.neon=i,n.color));
+  note('NITRO');
+  shopNitros.forEach((n,i)=>part('nitro'+i,n.name,n.note,n.price,(t.nitro||0)===i,()=>t.nitro=i,n.color));
   note('PARTS · fit every car you own');
   for(const [label,cost,desc] of [
    ['Turbo',2500,'25% more acceleration power.'],
@@ -509,7 +525,7 @@ function freeLife(ctx){
   if(p.mode===2)return say('Land and exit the aircraft before travelling');
   close();ctx.arrive(a);target=null;
  }
- const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠'],['Bounties','◎']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
  const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
  let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
@@ -602,6 +618,15 @@ function freeLife(ctx){
    if(p.lifeMode)note('Stay out of sight for 4 seconds at one star, 6 at two stars and 8 at three stars.');
    else row('Police chase','Offenses raise your wanted level.',p.police?'On':'Off',()=>{toggleChase();refresh()});
    row('Save progress','Balance, equipment, businesses, upgrades and homes','Save',()=>{save();say('Saved on this device')});
+  }else if(name==='Bounties'){
+   const hunt=window.nycBounty;
+   note('Pick a target. Follow the red beam and the arrow, stop them, and press '+controls.name('KeyE')+' to cuff. Booked so far: '+(data.bounties||0)+'.');
+   if(hunt?.job)row(hunt.job.name,'Active contract · '+money(hunt.job.pay),'Drop',()=>{hunt.drop();open('Bounties')});
+   else hunt?.offers.forEach((o,i)=>row(o.name+' · '+money(o.pay),o.label+' · '+o.crime,'Take',()=>{if(hunt.accept(i))close()}));
+  }else if(name==='Casino'){
+   const c=window.nycCasino;
+   note('Slots, blackjack and roulette at the Golden Apple. Game money only. Walk up to the door and press '+controls.name('KeyE')+'.');
+   if(c)row(c.name,gpsDistance(distance(c)),'Set GPS',()=>{mark({x:c.x+c.nx*2,z:c.z+c.nz*2,name:c.name});close()});
   }else if(name==='Rail'||name==='GPS'){
    if(inside)return note('Exit the building to travel.');
    const list=name==='Rail'?(realNY?[]:stations):doors;
@@ -926,7 +951,7 @@ function freeLife(ctx){
    bar.hidden=true;$('groundActions').hidden=p.mode===2;$('rise').hidden=p.mode!==2;camera.up.set(0,1,0);
   }
  }
- const heists=heistSystem({p,doors,clearActivitySave:ctx.clearActivitySave,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
+ const heists=heistSystem({openApp:name=>open(name),p,doors,clearActivitySave:ctx.clearActivitySave,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,clickLock:sound.lockClick,smashGlass:sound.smashGlass,
   getaway(){const car=ctx.getaway();findCar(car);return car},findGetaway:findCar,
   city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3,2,false),playerLine:sound.playerLine,voice:sound.say,fareVoice:sound.fareVoice,pickpocketVoice:sound.pickpocketVoice,trainPickpocket:ctx.trainPickpocket,react:sound.react,
@@ -2329,15 +2354,17 @@ function freeLife(ctx){
  function key(k){
   if(tow&&!p.paused&& !['Escape','KeyP','KeyM','Space'].includes(k))return true;
   if(menu){
-   if(['Escape','KeyN','KeyQ'].includes(k)||menu==='Directory'&&k==='KeyL'){close();return true}
+   if(['Escape','KeyN','KeyQ'].includes(k)||menu==='Directory'&&k==='KeyL'||menu==='Missions'&&k==='Missions'){close();return true}
    if(onPhone(menu)){
     if(k==='KeyP'){close();return false}
+    if(k==='Missions'){open('Missions');return true}
     if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(k))ctx.keys.add(k);
    }
    return true}
   if(p.paused)return false;
   if(!p.health||jail||p.crashed)return true;
   if(k==='KeyH'){quickHeal();return true}
+  if(k==='Missions'){open('Missions');return true}
   if(trip?.cab){
    if(k==='KeyJ')trainDoors();
    if(k==='KeyC')trip.view=(trip.view+1)%3;

@@ -1083,7 +1083,7 @@ function heistSystem(api){
  const fares=faresSystem({p,models:api.models,city:api.city,scene:api.scene,doors,road:api.road,say:api.say,money,mark:a=>api.mark(a),clearGPS:()=>api.clearGPS(),radio:fareRadio,
   paid(total,label){const d=api.data;d.fares=(d.fares||0)+1;if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+total;save();earn(total,label)}});
  let tale=null;
- const story=storySystem({data:()=>api.data,save,money,radio,result:(...a)=>result(...a),
+ const story=storySystem({real:!!api.city.real,data:()=>api.data,save,money,radio,result:(...a)=>result(...a),
   pay(amount){if(!p.lifeMode)api.data.lootTotal=(api.data.lootTotal||0)+amount;earn(amount,'Story bonus')},
   // Each chapter starts the same job the phone would.
   start:{
@@ -1091,7 +1091,10 @@ function heistSystem(api){
    race(){if(api.job)return busy();startRace()},
    turf(){if(api.job)return busy();if(!api.arm())return false;endRace();boost=null;truck.cancel();turf.start()},
    truck(){if(api.job)return busy();if(!api.arm())return false;endRace();boost=null;turf.cancel();truck.start()},
-   score(){if(api.job)return busy();if(score())return api.mark(steps[score().step](score()).a);startScore()}
+   score(){if(api.job)return busy();if(score())return api.mark(steps[score().step](score()).a);startScore()},
+   bounty(){if(api.job)return busy();api.openApp('Bounties')},
+   crusher(){if(api.job)return busy();api.openApp('Garage')},
+   skate(){if(api.job)return busy();const plaza=window.nycSkate?.[0];if(plaza)api.mark(plaza);api.say('Press B to get on the board')}
   }});
  function busy(){api.say('End your work shift first');return false}
  goal.lastChild.onclick=()=>{const s=score();if(tale)story.begin();else if(turf.active)api.mark(turf.spot);else if(fares.active){if(fares.spot)api.mark(fares.spot)}else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
