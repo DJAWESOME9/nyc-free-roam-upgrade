@@ -26,7 +26,7 @@ function manhattanGroundMap(buildings){
 function realCity(scene,renderer,atmos){
  const {names,roads,land,parks,buildings}=manhattanData;
  const {mat,bake}=cityMaterial(atmos),casters=[],elevations=new WeakMap();
- const shops=streetShops(scene,mat);
+ const shops=streetShops(scene,mat,'manhattan');
  mat.uniforms.groundMap.value=manhattanGroundMap(buildings);
  mat.uniforms.hasGroundMap.value=2;
  mat.fragmentShader=mat.fragmentShader.replace('if(tunnelStrip','if(false&&tunnelStrip');

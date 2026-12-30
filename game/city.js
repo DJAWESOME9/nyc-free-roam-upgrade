@@ -41,7 +41,7 @@ function buildTunnel(M,t){
 function createCity(scene,renderer,atmos) {
  const r=seeded(21284),choose=(a)=>a[Math.floor(r()*a.length)],rr=(a,b)=>a+(b-a)*r();
  const cells=new Map(),streets=[],intersections=[],segments=new Map(),blocks=[],land=[],colliders=[],trees=[],landmarks=[],bridges=[],cast=[],chunks=[];
- const {mat,bake}=cityMaterial(atmos),shops=streetShops(scene,mat);
+ const {mat,bake}=cityMaterial(atmos),shops=streetShops(scene,mat,'regional');
  const regional=buildRegionalBlocks(),midtown=buildMidtownBlocks();
  let M=new MeshBatch(),skipCollider=false;
  const {add:breakable,props,update:updateDebris}=breakableMeshes(scene,mat,ground);

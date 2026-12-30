@@ -1,9 +1,21 @@
 'use strict';
 // One texel per building, one channel per wall. Only open the wall after
 // both its glass and its furnished room are in the scene.
-function streetShops(scene,material){
+function streetShops(scene,material,map){
  const mask=material.uniforms.shopMask.value,flags=mask.image.data;
  const tiles=new Map(),live=new Map(),registers=new Map(),tile=80;
+ const saveKey='nyc.streetRegisters.1.'+map,restoredExits=new Map();
+ try{
+  const saved=JSON.parse(localStorage.getItem(saveKey))||{};
+  for(const [id,balance] of Object.entries(saved)){
+   if(!Number.isFinite(balance?.cash)||!Number.isFinite(balance.limit))continue;
+   registers.set(id,balance);
+   if(balance.exit)restoredExits.set(id,balance);
+  }
+ }catch{}
+ function saveRegisters(){
+  try{localStorage.setItem(saveKey,JSON.stringify(Object.fromEntries(registers)))}catch{}
+ }
  const key=(x,z)=>x*65536+z;
  const nightT=material.uniforms.nightT;
  const signs=shopSigns();
@@ -107,13 +119,17 @@ function streetShops(scene,material){
   for(const room of live.values())if(room.userData.site.host===host&&room.visible&&fits(room,x,z,r))return true;
   return false;
  }
- function insideRoom(room,p){
-  const {depth,width}=room.userData.walk,[s,d]=local(room,p.x,p.z);
-  return d>.05&&d<depth+.1&&Math.abs(s)<=width/2-d+.2&&Math.abs(p.y-room.position.y)<3;
+ function insideFootprint({x,y,z,nx,nz,depth,width},p){
+  const dx=p.x-x,dz=p.z-z,s=dx*nz-dz*nx,d=-(dx*nx+dz*nz);
+  return d>.05&&d<depth+.1&&Math.abs(s)<=width/2-d+.2&&Math.abs(p.y-y)<3;
+ }
+ function beginRefill(balance,now){
+  delete balance.exit;
+  balance.nextDeposit=now+45000+Math.random()*45000;
  }
  function occupied(p){
   for(const room of live.values()){
-   if(room.visible&&room.userData.walk.doors.length&&insideRoom(room,p))return room;
+   if(room.visible&&room.userData.walk.doors.length&&insideFootprint(room.userData.walk.footprint,p))return room;
   }
   return null;
  }
@@ -127,10 +143,21 @@ function streetShops(scene,material){
  function walk(t,p){
   const dt=clamp(t-clock,0,.1);clock=t;
   walking=p.mode===0&&!p.ride&&!p.roofWalk&&p.y<3;
+  const now=Date.now();
+  let dirty=false;
+  for(const [id,balance] of restoredExits){
+   if(insideFootprint(balance.exit,p))continue;
+   restoredExits.delete(id);
+   beginRefill(balance,now);
+   const till=live.get(Number(id.split(':')[0]))?.userData.walk.doors.find(door=>door.till?.id===id)?.till;
+   till?.pose('idle');
+   dirty=true;
+  }
   for(const [room,robbery] of robberies){
-   if(insideRoom(room,p))continue;
+   if(insideFootprint(room.userData.walk.footprint,p))continue;
    robberies.delete(room);
-   for(const till of robbery.tills)till.balance.nextDeposit=t+45+Math.random()*45;
+   for(const till of robbery.tills)beginRefill(till.balance,now);
+   dirty=true;
    if(p.health&&!p.crashed&&p.police){
     for(const till of robbery.tills)till.pose('calling');
     calls.push({until:t+3,tills:robbery.tills});
@@ -143,12 +170,13 @@ function streetShops(scene,material){
    calls.splice(i,1);
   }
   for(const room of live.values())for(const door of room.userData.walk.doors){
-   if(door.till)refillRegister(door.till,t);
+   if(door.till&&refillRegister(door.till,now))dirty=true;
    const want=walking&&Math.hypot(p.x-door.x,p.z-door.z)<2.6?1:0;
    if(door.open===want)continue;
    door.open=clamp(door.open+(want?dt:-dt)*3.5,0,1);
    door.leaves.forEach((leaf,i)=>leaf.position.x=door.s+(i?1:-1)*door.half*(.5+door.open*.92));
   }
+  if(dirty)saveRegisters();
  }
  function nearbyRegister(p){
   if(p.mode!==0||p.roofWalk||p.ride)return null;
@@ -162,9 +190,11 @@ function streetShops(scene,material){
     const {balance}=till,amount=balance.cash;
     if(!amount)return 0;
     balance.cash=0;
-    balance.nextDeposit=Infinity;
+    balance.nextDeposit=null;
+    balance.exit=room.userData.walk.footprint;
     balance.limit=till.base+Math.floor(Math.random()*36);
     registers.set(till.id,balance);
+    saveRegisters();
     till.drawer.position.z=-till.depth+.32;
     till.pose('surrender');
     if(!robberies.has(room))robberies.set(room,{report,tills:[]});
@@ -178,11 +208,13 @@ function streetShops(scene,material){
 
 function refillRegister(till,t){
  const {balance}=till;
- while(t>=balance.nextDeposit){
+ if(balance.nextDeposit==null||t<balance.nextDeposit)return false;
+ do{
   balance.cash=Math.min(balance.limit,balance.cash+5+Math.floor(Math.random()*14));
-  balance.nextDeposit=balance.cash===balance.limit?Infinity:balance.nextDeposit+8+Math.random()*8;
-  till.drawer.position.z=-till.depth+.12;
- }
+  balance.nextDeposit=balance.cash===balance.limit?null:balance.nextDeposit+8000+Math.random()*8000;
+ }while(balance.nextDeposit!=null&&t>=balance.nextDeposit);
+ till.drawer.position.z=-till.depth+.12;
+ return true;
 }
 
 let shopMetal;
@@ -419,7 +451,7 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
   if(door.checkout){
    const {depth:checkoutDepth,style}=door.checkout;
    const tillId=id+':'+door.bay,base=45+style*7;
-   const balance=registers.get(tillId)??{cash:base,limit:base,nextDeposit:Infinity};
+   const balance=registers.get(tillId)??{cash:base,limit:base,nextDeposit:null};
    const drawer=new T.Mesh(cube,metal);
    drawer.scale.set(.46,.12,.35);
    drawer.position.set(door.s,1.058,-checkoutDepth+.12+(balance.cash?0:.2));
@@ -449,13 +481,13 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
     clerk.position.set(door.s,0,-checkoutDepth-.69);
     room.add(clerk);
    }
-   pose('idle');
+   pose(balance.exit?'surrender':'idle');
    door.till={id:tillId,depth:checkoutDepth,drawer,pose,base,balance};
   }
   door.x=room.position.x+nz*door.s;door.z=room.position.z-nx*door.s;
  }
  sheet((from+width/2-.02)/2,width/2-.02-from);
- room.userData.walk={doors,solids,depth,width,nx,nz};
+ room.userData.walk={doors,solids,depth,width,nx,nz,footprint:{...room.position,nx,nz,depth,width}};
  return room;
 }
 
