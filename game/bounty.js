@@ -30,7 +30,7 @@ function bountySystem({p,city,scene,world,notify,locked,boats}){
  const offers=['runner','driver','boat'].map(offer);
  let job=null,clock=0,taken=0;
 
- const beam=new T.Mesh(new T.CylinderGeometry(1.6,1.6,70,20,1,true),new T.MeshBasicMaterial({color:0xff3b4e,transparent:true,opacity:.28,side:T.DoubleSide,depthWrite:false,fog:false}));
+ const beam=new T.Mesh(new T.CylinderGeometry(.9,.9,60,16,1,true),new T.MeshBasicMaterial({color:0xff3b4e,transparent:true,opacity:.28,side:T.DoubleSide,depthWrite:false,fog:false}));
  beam.visible=false;scene.add(beam);
 
  const bar=document.createElement('div');bar.id='bountyBar';
@@ -55,9 +55,14 @@ function bountySystem({p,city,scene,world,notify,locked,boats}){
    x=d.x+d.dx*140;z=d.z+d.dz*140;
    if(city.onLand(x,z)){x=d.x+d.dx*60;z=d.z+d.dz*60}
    model=boats.model(0x20232b);model.rotation.order='YXZ';
+   // Black hull with the suspect at the helm, so it cannot be mistaken for yours.
+   const black=new T.MeshStandardMaterial({color:0x17181d,roughness:.45,metalness:.3});
+   model.traverse(o=>{if(o.material?.color?.getHex()===0xf4f2ea)o.material=black});
+   const rider=walker();rider.position.set(0,.56,1.1);rider.userData.update(0,0,0);model.add(rider);
   }else{
    node_=spot(130,320);x=node_.x;z=node_.z;
    model=o.type==='driver'?createCar(pick([0,1,2])):walker();
+   if(o.type==='driver')model.userData.paint?.(0x17181d);
   }
   scene.add(model);
   job={...o,index,model,x,z,y:0,yaw:0,speed:0,from:node_,to:null,s:0,phase:'waiting',health:o.type==='runner'?1:4,hit:0,far:0,tired:0,done:0};
@@ -196,7 +201,7 @@ function bountySystem({p,city,scene,world,notify,locked,boats}){
    job.model.rotation.set(down&&job.phase!=='cuffed'?PI/2:0,-job.yaw,0,'YXZ');
    job.model.userData.update(t,dt,job.phase==='fleeing'?job.speed:0);
   }
-  beam.position.set(job.x,job.y+38,job.z);
+  beam.position.set(job.x,job.y+36,job.z);
 
   const range=hypot(p.x-job.x,p.z-job.z),ready=cuffable();
   bar.style.display='flex';
