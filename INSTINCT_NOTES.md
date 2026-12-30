@@ -54,6 +54,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Crusher redesign (DJ: improve the truck graphics, Dec 30): `createMonster` in `game/ground.js`. Static parts are baked per material; front wheels steer, stacks flame under acceleration.
 
+- Car doors (DJ: "both doors blocked" when they aren't): `switchSeat` in `game/game.js` tests each vehicle's outline (`carAt`), skips flattened wrecks, tries other spots around the car and ignores traffic as a last resort.
+
 ## Working on next
 
 More GTA-style content.
