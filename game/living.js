@@ -526,7 +526,7 @@ function freeLife(ctx){
   if(p.mode===2)return say('Land and exit the aircraft before travelling');
   close();ctx.arrive(a);target=null;
  }
- const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],['Casino','♠'],['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
  const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
  let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
@@ -619,6 +619,10 @@ function freeLife(ctx){
    if(p.lifeMode)note('Stay out of sight for 4 seconds at one star, 6 at two stars and 8 at three stars.');
    else row('Police chase','Offenses raise your wanted level.',p.police?'On':'Off',()=>{toggleChase();refresh()});
    row('Save progress','Balance, equipment, businesses, upgrades and homes','Save',()=>{save();say('Saved on this device')});
+  }else if(name==='Casino'){
+   const c=window.nycCasino;
+   note('Slots, blackjack and roulette at the Golden Apple. Game money only. Walk up to the door and press '+controls.name('KeyE')+'.');
+   if(c)row(c.name,gpsDistance(distance(c)),'Set GPS',()=>{mark({x:c.x+c.nx*2,z:c.z+c.nz*2,name:c.name});close()});
   }else if(name==='Rail'||name==='GPS'){
    if(inside)return note('Exit the building to travel.');
    const list=name==='Rail'?(realNY?[]:stations):doors;
