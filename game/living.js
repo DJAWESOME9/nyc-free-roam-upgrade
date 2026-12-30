@@ -526,7 +526,7 @@ function freeLife(ctx){
   if(p.mode===2)return say('Land and exit the aircraft before travelling');
   close();ctx.arrive(a);target=null;
  }
- const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠'],['Bounties','◎']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
  const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
  let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
@@ -619,6 +619,11 @@ function freeLife(ctx){
    if(p.lifeMode)note('Stay out of sight for 4 seconds at one star, 6 at two stars and 8 at three stars.');
    else row('Police chase','Offenses raise your wanted level.',p.police?'On':'Off',()=>{toggleChase();refresh()});
    row('Save progress','Balance, equipment, businesses, upgrades and homes','Save',()=>{save();say('Saved on this device')});
+  }else if(name==='Bounties'){
+   const hunt=window.nycBounty;
+   note('Pick a target. Follow the red beam and the arrow, stop them, and press '+controls.name('KeyE')+' to cuff. Booked so far: '+(data.bounties||0)+'.');
+   if(hunt?.job)row(hunt.job.name,'Active contract · '+money(hunt.job.pay),'Drop',()=>{hunt.drop();open('Bounties')});
+   else hunt?.offers.forEach((o,i)=>row(o.name+' · '+money(o.pay),o.label+' · '+o.crime,'Take',()=>{if(hunt.accept(i))close()}));
   }else if(name==='Casino'){
    const c=window.nycCasino;
    note('Slots, blackjack and roulette at the Golden Apple. Game money only. Walk up to the door and press '+controls.name('KeyE')+'.');

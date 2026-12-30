@@ -346,5 +346,5 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
   camera.position.set(p.x-sin(a)*d,SEA+max(1.4,h),p.z+cos(a)*d);
   camera.lookAt(p.x+sin(a)*3,SEA+1.4,p.z-cos(a)*3);
  }
- return {update,drive,key,pose,frame,leave,docks,board,startChase,police,get chase(){return chase}};
+ return {update,drive,key,pose,frame,leave,docks,board,model:color=>speedBoat(color),startChase,police,get chase(){return chase}};
 }
