@@ -52,6 +52,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Story chapters 6 to 8 (`game/story.js`, Manhattan only): a bounty, crush 5 cars with the Crusher (`data.crushed`), a full skate run (`data.skateRuns`). Text radio lines, no cast audio yet.
 
+- Crusher redesign (DJ: improve the truck graphics, Dec 30): `createMonster` in `game/ground.js`. Static parts are baked per material; front wheels steer, stacks flame under acceleration.
+
 ## Working on next
 
 More GTA-style content.

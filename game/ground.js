@@ -155,66 +155,205 @@
     };
     return car;
   }
-  // Monster truck: pickup body on a tall frame with four huge tyres.
+  // Monster truck: a lifted pickup shell over an open chassis on four giant tyres.
   function createMonster(style){
     const paintColor=garageCars[style].color;
-    const car=group(),body=group(),wheels=[];car.add(body);
-    const paint=new T.MeshPhysicalMaterial({color:paintColor,metalness:.3,roughness:.3,clearcoat:.85,envMapIntensity:.7});
-    const black=mat(0x12171b,56,0x777777),tire=mat(0x151719,5,0x111111),silver=mat(0xaab4b8,90,0xffffff),glass=mat(0x1b3a4d,95,0xbfe8ff);
-    const head=unlit(0x8a979e),tail=unlit(0xff2834),flame=unlit(0xffb21f);
-    box(body,paint,0,2.02,0,2.3,.7,4.7);
-    box(body,paint,0,2.45,-1.62,2.2,.34,1.4);
-    box(body,paint,0,2.72,-.25,2.16,.86,1.5);
-    box(body,glass,0,2.84,-1.02,1.96,.56,.06);
-    for(const s of [-1,1]){
-      box(body,glass,s*1.09,2.84,-.25,.04,.52,1.2);
-      box(body,paint,s*1.07,2.55,1.45,.16,.46,1.8);
-      box(body,flame,s*1.162,2.08,-1.35,.02,.2,1.5);
-      box(body,flame,s*1.164,1.93,-.55,.02,.12,.9);
-      box(body,black,s*1.25,1.62,-1.65,.34,.12,1.5);
-      box(body,black,s*1.25,1.62,1.65,.34,.12,1.5);
-      tube(body,silver,[s*.8,2.2,.62],[s*.8,3.55,.62],.11,.11,12);
-      box(body,head,s*.76,2.12,-2.36,.42,.2,.04);
-      box(body,tail,s*.86,2.14,2.36,.34,.22,.04);
-      tube(body,silver,[s*.55,1.05,-1.65],[s*.55,1.75,-.9],.07,.07,8);
-      tube(body,silver,[s*.55,1.05,1.65],[s*.55,1.75,.9],.07,.07,8);
+    const car=group(),body=group(),wheels=[],pivots=[];car.add(body);
+    const paint=new T.MeshPhysicalMaterial({color:paintColor,metalness:.45,roughness:.24,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:.95});
+    const black=mat(0x14181d,40,0x555555),tire=mat(0x1a1c1f,8,0x222222),sidewall=mat(0x4a4f55,20,0x333333),white=mat(0xf2f4f5,60,0x999999);
+    const chrome=new T.MeshStandardMaterial({color:0xd5dce0,metalness:.85,roughness:.22,envMapIntensity:1});
+    const glass=new T.MeshPhysicalMaterial({color:0x12283a,metalness:.3,roughness:.08,clearcoat:1,envMapIntensity:1.2});
+    const spring=mat(0xffb300,70,0xffe08a),red=mat(0xd92b2b,60,0xff9999);
+    const head=unlit(0x8a979e),tail=unlit(0xff2834),orange=unlit(0xff6a00),yellow=unlit(0xffd21f);
+    const still=group();body.add(still);
+    // A side profile drawn as [z,y] points, extruded across the truck.
+    function slab(parent,m,points,width,x=0,bevel=.05,holes){
+      const s=points instanceof T.Shape?points:new T.Shape(points.map(([z,y])=>new T.Vector2(z,y)));
+      const g=new T.ExtrudeGeometry(s,{depth:width-bevel*2,bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel,bevelOffset:-bevel,bevelSegments:2,curveSegments:16});
+      g.translate(0,0,-(width-bevel*2)/2);g.rotateY(-PI/2);
+      return add(parent,g,m,x,0,0);
     }
-    box(body,black,0,3.22,-.3,1.7,.14,.3);
-    for(const x of [-.6,-.2,.2,.6])box(body,head,x,3.32,-.45,.24,.18,.06);
-    box(body,black,0,1.6,0,1.5,.22,4.2);
-    box(body,silver,0,1.78,-2.45,2.36,.22,.16);
-    box(body,silver,0,1.78,2.45,2.36,.22,.16);
-    for(const z of [-1.65,1.65]){
-      tube(car,black,[-1.3,1.02,z],[1.3,1.02,z],.13,.13,10);
+    const rod=(p,m,a,b,r,n=10)=>tube(p,m,a,b,r,r,n);
+    const cone=(p,m,x,y,z,r,h,rx=0,n=8)=>{const o=add(p,new T.ConeGeometry(r,h,n),m,x,y,z);o.rotation.x=rx;return o};
+
+    // Lower shell with real wheel arches cut out of it.
+    const hull=new T.Shape(),a=Math.asin(.85/1.2);
+    hull.moveTo(-2.75,1.95);hull.lineTo(-2.6,1.95);
+    hull.absarc(-1.75,1.1,1.2,PI-a,a,true);
+    hull.lineTo(.9,1.95);
+    hull.absarc(1.75,1.1,1.2,PI-a,a,true);
+    hull.lineTo(2.75,1.95);hull.lineTo(2.75,2.68);hull.lineTo(.6,2.72);hull.lineTo(-1.2,2.78);hull.lineTo(-2.55,2.6);hull.lineTo(-2.75,2.38);
+    slab(still,paint,hull,2.3,0,.09);
+    // Cab, windows and roof.
+    slab(still,paint,[[-1.3,2.7],[-.78,3.56],[-.6,3.66],[.36,3.66],[.52,3.56],[.62,2.68]],2.06,0,.1);
+    slab(still,glass,[[-1.245,2.84],[-.82,3.53],[-.74,3.53],[-1.165,2.84]],1.76,0,0);
+    slab(still,glass,[[-1.02,2.86],[-.69,3.42],[-.2,3.46],[-.2,2.86]],2.085,0,0);
+    slab(still,glass,[[-.07,2.86],[-.07,3.46],[.36,3.46],[.46,2.86]],2.085,0,0);
+    slab(still,glass,[[.55,2.9],[.47,3.48],[.55,3.49],[.635,2.9]],1.7,0,0);
+    // Bed: liner, rails and tailgate lip.
+    box(still,black,0,2.725,1.66,1.94,.05,1.9);
+    for(const s of [-1,1]){
+      box(still,paint,s*1.06,2.82,1.66,.17,.22,2.04);
+      rod(still,chrome,[s*1.06,3,.75],[s*1.06,3,2.55],.05);
+      for(const z of [.75,1.65,2.55])rod(still,chrome,[s*1.06,2.9,z],[s*1.06,3,z],.04);
+    }
+    box(still,paint,0,2.82,2.64,2.2,.22,.14);
+    // Fender flares, side steps and mirrors.
+    for(const s of [-1,1]){
+      for(const z of [-1.75,1.75]){
+        const g=new T.TorusGeometry(1.24,.11,8,28,PI-2*.76);g.rotateZ(.76);g.rotateY(PI/2);
+        add(still,g,black,s*1.19,1.1,z);
+        for(let i=0;i<7;i++){const t=.86+i*(PI-1.72)/6;oval(still,chrome,s*1.3,1.1+1.24*Math.sin(t),z+1.24*cos(t),.035,.035,.035,true);}
+      }
+      rod(still,chrome,[s*1.27,1.78,-.8],[s*1.27,1.78,.8],.085);
+      for(const z of [-.55,.55])rod(still,black,[s*.9,1.95,z],[s*1.27,1.78,z],.05);
+      rod(still,black,[s*1.05,2.98,-1.05],[s*1.42,3.06,-1.1],.045);
+      box(still,paint,s*1.46,3.13,-1.1,.12,.34,.24);box(still,chrome,s*1.46,3.13,-.975,.09,.28,.02);
+      box(still,chrome,s*1.165,2.55,-.02,.03,.06,.24);
+    }
+    // Flames streaming back from the nose: orange, with a yellow heart.
+    const flames=(scale,m,x)=>{
+      const f=new T.Shape(),q=(z,y)=>[-2.7+(z+2.7)*scale,2.36+(y-2.36)*(.45+scale*.55)];
+      const to=(c,p)=>f.quadraticCurveTo(...q(...c),...q(...p));
+      f.moveTo(...q(-2.7,2.55));
+      to([-1.6,2.74],[-.5,2.66]);to([.1,2.62],[.75,2.66]);to([-.2,2.52],[-1,2.5]);
+      to([0,2.46],[1.35,2.34]);to([.1,2.32],[-1.05,2.3]);
+      to([-.5,2.18],[.35,2.04]);to([-.7,2.08],[-1.2,2.24]);
+      to([-1.6,2.42],[-2.2,2.3]);to([-2.55,2.24],[-2.7,2.2]);
+      slab(still,m,f,.012,x,0);
+    };
+    for(const s of [-1,1]){flames(1,orange,s*1.157);flames(.7,yellow,s*1.168);}
+    // Grille, teeth, lamps and bumpers.
+    box(still,black,0,2.22,-2.755,1.34,.46,.04);
+    for(let i=-4;i<=4;i++)box(still,chrome,i*.145,2.22,-2.79,.05,.44,.04);
+    for(let i=-4;i<=4;i++){
+      cone(still,white,i*.145+0,2.385,-2.82,.065,.2,PI,4);
+      if(i<4)cone(still,white,i*.145+.072,2.06,-2.82,.065,.2,0,4);
+    }
+    for(const s of [-1,1]){
+      for(const x of [.8,1.0]){
+        rod(still,chrome,[s*x,2.3,-2.7],[s*x,2.3,-2.79],.105,14);
+        rod(still,head,[s*x,2.3,-2.79],[s*x,2.3,-2.81],.075,14);
+      }
+      box(still,tail,s*.97,2.36,2.76,.16,.52,.04);
+      box(still,black,s*.9,1.45,2.62,.5,.55,.05);
+    }
+    for(const [z,dir] of [[-2.86,-1],[2.86,1]]){
+      rod(still,chrome,[-1.18,1.9,z],[1.18,1.9,z],.11,14);
       for(const s of [-1,1]){
-        const rim=group();car.add(rim);rim.position.set(s*1.55,1.02,z);
-        tube(rim,tire,[-.42,0,0],[.42,0,0],.96,.96,28);
-        for(let j=0;j<18;j++){
-          const a=j*TAU/18;
-          box(rim,tire,0,cos(a)*.99,sin(a)*.99,.86,.12,.17,a);
-        }
-        tube(rim,silver,[s*.43,0,0],[s*.46,0,0],.52,.52,20);
-        tube(rim,black,[s*.46,0,0],[s*.49,0,0],.36,.36,20);
-        for(let j=0;j<6;j++){const a=j*TAU/6;tube(rim,silver,[s*.5,0,0],[s*.5,.44*cos(a),.44*sin(a)],.05,.035,6);}
-        tube(rim,paint,[s*.46,0,0],[s*.6,0,0],.14,.09,12);
-        wheels.push(rim);
+        rod(still,chrome,[s*.7,1.9,z],[s*.7,2.3,z-dir*.02],.06);
+        rod(still,black,[s*.7,1.9,z],[s*.7,1.8,z-dir*.5],.07);
+        const hook=add(still,new T.TorusGeometry(.11,.035,8,14),red,s*.42,1.78,z+dir*.06);hook.rotation.y=PI/2;
+      }
+      rod(still,chrome,[-.7,2.3,z-dir*.02],[.7,2.3,z-dir*.02],.06);
+    }
+    // Blower through the hood.
+    box(still,black,0,2.8,-1.8,.82,.12,.82);
+    box(still,chrome,0,2.95,-1.8,.62,.24,.66);
+    for(let i=0;i<5;i++)box(still,black,0,2.95,-2.05+i*.125,.66,.16,.03);
+    for(const s of [-1,1])rod(still,chrome,[s*.17,3.05,-1.8],[s*.17,3.2,-1.8],.13,14);
+    box(still,red,0,3.3,-1.82,.72,.22,.56);
+    box(still,black,0,3.3,-2.11,.62,.14,.03);
+    rod(still,chrome,[-.36,2.88,-2.16],[.36,2.88,-2.16],.09,14);
+    // Roll bar, roof lights, exhaust stacks and a whip flag.
+    for(const s of [-1,1]){
+      rod(still,black,[s*.92,2.72,.95],[s*.86,3.72,.78],.075);
+      rod(still,black,[s*.86,3.72,.78],[s*.92,2.72,1.7],.065);
+      rod(still,chrome,[s*.62,2.6,.76],[s*.62,4.05,.76],.11,14);
+      rod(still,chrome,[s*.62,4.05,.76],[s*.62,4.32,.9],.13,14);
+      rod(still,black,[s*.62,4.3,.89],[s*.62,4.335,.908],.1,14);
+    }
+    rod(still,black,[-.86,3.72,.78],[.86,3.72,.78],.075);
+    box(still,black,0,3.76,-.42,1.8,.08,.16);
+    for(const x of [-.66,-.22,.22,.66]){
+      rod(still,black,[x,3.9,-.36],[x,3.9,-.52],.16,14);
+      rod(still,head,[x,3.9,-.52],[x,3.9,-.545],.125,14);
+    }
+    rod(still,black,[-1.02,2.9,2.55],[-1.02,4.55,2.62],.018,6);
+    slab(still,red,[[2.62,4.55],[3.3,4.39],[2.62,4.2]],.02,-1.02,0);
+    // Chassis: rails, skid plates and engine sump.
+    for(const s of [-1,1]){
+      rod(still,black,[s*.55,1.78,-2.45],[s*.55,1.78,2.45],.1);
+      for(const z of [-1.75,1.75]){
+        // Coil-over shocks and four-link bars down to each axle.
+        const pts=[],from=new T.Vector3(s*.82,1.16,z),to=new T.Vector3(s*.62,1.96,z*.93);
+        const dir=to.clone().sub(from),u=new T.Vector3(0,0,1),v=new T.Vector3().crossVectors(dir,u).normalize(),w=new T.Vector3().crossVectors(v,dir).normalize();
+        for(let i=0;i<=90;i++){const k=i/90,t=k*TAU*7;pts.push(from.clone().addScaledVector(dir,k).addScaledVector(v,cos(t)*.15).addScaledVector(w,sin(t)*.15));}
+        add(still,new T.TubeGeometry(new T.CatmullRomCurve3(pts),120,.035,6),spring);
+        rod(still,chrome,[from.x,from.y,from.z],[to.x,to.y,to.z],.065);
+        rod(still,chrome,[s*.5,1.02,z],[s*.4,1.68,z*.25],.06);
       }
     }
-    shadow(car,4.4,6.4);
+    for(const z of [-1.75,-.6,.6,1.75])rod(still,black,[-.55,1.78,z],[.55,1.78,z],.07);
+    box(still,black,0,1.78,-.2,.9,.34,1.2);
+    box(still,chrome,0,1.6,-2.2,1.05,.05,.7,.42);
+    box(still,chrome,0,1.6,2.2,1.05,.05,.7,-.42);
+    rod(still,chrome,[0,1.6,-.2],[0,1.12,-1.75],.07);rod(still,chrome,[0,1.6,-.2],[0,1.12,1.75],.07);
+    const shell=bake(still);body.remove(still);body.add(shell);
+    // Name on both bed sides and the tailgate, after baking so the lettering keeps its texture.
+    const name=[['CRUSHER','#06210d',118,134],['CRUSHER','#ffffff',118,128]];
+    for(const s of [-1,1])label(body,name,1.55,.62,s*1.172,2.5,1.72).rotation.y=s*PI/2;
+    label(body,name,1.6,.66,0,2.38,2.762);
+
+    // Axles stay with the wheels while the body bounces.
+    const axles=group();
+    for(const z of [-1.75,1.75]){
+      rod(axles,black,[-1.25,1.1,z],[1.25,1.1,z],.13,12);
+      oval(axles,black,0,1.1,z,.34,.3,.3);
+      rod(axles,chrome,[0,1.1,z+(z<0?-.27:.27)],[0,1.1,z+(z<0?-.33:.33)],.2,12);
+    }
+    car.add(bake(axles));
+    // One tyre and rim, built per side so the dished face points outward.
+    function wheel(s){
+      const w=group();
+      const profile=[[.6,-.4],[.74,-.47],[.92,-.48],[1.02,-.42],[1.06,-.26],[1.06,.26],[1.02,.42],[.92,.48],[.74,.47],[.6,.4]].map(([r,x])=>new T.Vector2(r,x));
+      add(w,new T.LatheGeometry(profile,32),tire).rotation.z=PI/2;
+      for(let j=0;j<16;j++)for(const side of [-1,1]){
+        const step=group();w.add(step);step.rotation.x=(j+(side>0?.5:0))*TAU/16;
+        box(step,tire,side*.22,1.09,0,.5,.13,.17).rotation.y=side*.55;
+        box(step,tire,side*.45,1.0,0,.09,.14,.2);
+      }
+      add(w,new T.TorusGeometry(.82,.022,6,36),sidewall,s*.485,0,0).rotation.y=PI/2;
+      for(let j=0;j<12;j++){const t=j*TAU/12;box(w,sidewall,s*.483,cos(t)*.73,sin(t)*.73,.02,.07,.2,t);}
+      rod(w,black,[-.42,0,0],[s*.4,0,0],.6,28);
+      add(w,new T.TorusGeometry(.575,.055,10,36),chrome,s*.46,0,0).rotation.y=PI/2;
+      for(let j=0;j<18;j++){const t=j*TAU/18;oval(w,black,s*.515,cos(t)*.575,sin(t)*.575,.022,.028,.028,true);}
+      for(let j=0;j<8;j++){
+        const t=j*TAU/8;
+        for(const d of [-.075,.075])rod(w,chrome,[s*.5,cos(t+d*1.2)*.13,sin(t+d*1.2)*.13],[s*.43,cos(t+d*.55)*.54,sin(t+d*.55)*.54],.036,6);
+      }
+      rod(w,paint,[s*.42,0,0],[s*.56,0,0],.19,16);
+      rod(w,chrome,[s*.56,0,0],[s*.68,0,0],.085,12);
+      for(let j=0;j<8;j++){const t=(j+.5)*TAU/8;rod(w,chrome,[s*.56,cos(t)*.14,sin(t)*.14],[s*.6,cos(t)*.14,sin(t)*.14],.022,6);}
+      return bake(w);
+    }
+    for(const z of [-1.75,1.75])for(const s of [-1,1]){
+      const pivot=group(),spin=group();car.add(pivot);pivot.add(spin);pivot.position.set(s*1.57,1.1,z);
+      spin.add(wheel(s));wheels.push(spin);if(z<0)pivots.push(pivot);
+    }
+    // Flames from the stacks under power.
+    const fire=[-1,1].map(s=>{
+      const f=group();body.add(f);f.position.set(s*.62,4.36,.92);f.rotation.x=.5;f.visible=false;
+      cone(f,orange,0,.22,0,.12,.46);cone(f,yellow,0,.14,0,.075,.3);return f;
+    });
+    shadow(car,4.6,7);
     car.wheelMounts=[];car.lift=0;
     car.userData.dentsLog=[];
     car.userData.paint=tint=>{paint.color.setHex(tint||paintColor);car.userData.paintColor=paint.color.getHex()};
     car.userData.door=()=>{};car.userData.damageHit=()=>{};car.userData.repair=()=>{};
-    let bounce=0;
+    let bounce=0,last=0;
     car.userData.update=(time,dt,speed=0,steer=0,p)=>{
       const sec=clamp(dt,0,.077);
-      for(const w of wheels)w.rotation.x-=sec*speed/.99;
+      for(const w of wheels)w.rotation.x-=sec*speed/1.12;
+      for(const v of pivots)v.rotation.y=-steer*.4;
       // The body rides up and rocks while something is under the tyres.
       bounce+=(car.lift-bounce)*(1-Math.exp(-sec*11));car.lift=Math.max(0,car.lift-sec*2.4);
-      body.position.y=bounce*.55+Math.sin(time*9)*Math.min(Math.abs(speed),20)*.0012;
+      body.position.y=bounce*.55+Math.sin(time*9)*Math.min(abs(speed),20)*.0012;
       body.rotation.x=bounce*.09*Math.sin(time*13);
-      body.rotation.z=bounce*.07*Math.sin(time*10)-steer*Math.min(Math.abs(speed),25)*.0016;
-      head.color.setHex(p?.headlights?0xfffcea:0x8a979e);
+      body.rotation.z=bounce*.07*Math.sin(time*10)-steer*Math.min(abs(speed),25)*.0016;
+      const gain=sec?(abs(speed)-last)/sec:0;last=abs(speed);
+      for(const f of fire){f.visible=gain>3&&abs(speed)>2;f.scale.y=.75+.5*abs(sin(time*31+f.position.x));}
+      head.color.setHex(p?.headlights?0xfffcea:0xaab6bd);
       tail.color.setHex(p?.braking?0xff9a66:0xff2834);
     };
     return car;
