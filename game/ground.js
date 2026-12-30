@@ -652,6 +652,7 @@
     shadow(car,3.15,6.35);shadow(car,2.65,5.42,.029);
     car.userData.paint=tint=>{orange.color.setHex(tint||paintColor);bentPaint.color.copy(orange.color);car.userData.paintColor=orange.color.getHex()};
     car.wheelMounts=wheels.map(w=>({wheel:w.wheel,side:Math.sign(w.x),radius:.265,face:.178}));
+    car.modBody=body;car.modPaint=orange;
     car.userData.finish=f=>Object.assign(orange,{metalness:f.metalness,roughness:f.roughness,clearcoat:f.clearcoat});
     // Swing an exterior door panel on the selected side of the cabin.
     const door=group();body.add(door);door.visible=false;

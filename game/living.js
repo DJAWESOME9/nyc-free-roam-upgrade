@@ -133,12 +133,15 @@ function freeLife(ctx){
  function tune(){
   const style=p.carStyle||0,mine=!p.workName&&!(p.stolen!=null&&p.stolen>=0),t=mine?data.tune?.[style]:null;
   const engine=shopEngines[t?.engine||0],wheels=t?.wheels||0,finish=t?.finish||'gloss';
-  const key=[models[1].uuid,engine.power,wheels,finish].join();
+  const spoiler=t?.spoiler||0,neon=t?.neon||0,nitro=t?.nitro||0;
+  p.nitro=!!nitro;
+  const key=[models[1].uuid,engine.power,wheels,finish,spoiler,neon,nitro].join();
   p.tunePower=engine.power;p.tuneTop=engine.top;p.tuneGrip=shopWheels[wheels].grip;
   if(key===tuned)return;
   tuned=key;
   if(models[1].wheelMounts)fitWheels(models[1].wheelMounts,wheels);
   models[1].userData.finish?.(shopFinishes.find(f=>f.id===finish));
+  fitMods(models[1],{spoiler,neon,nitro});
  }
  function autoShopMenu(){
   const here=atShop(),style=p.carStyle||0;
@@ -168,6 +171,14 @@ function freeLife(ctx){
   for(const [label,tint] of shopPaints)part('paint'+tint,label,'Body color',tint?320:0,worn===tint,()=>{data.colors[style]=tint;models[1].userData.paint(tint)},tint||car.color);
   note('FINISH');
   for(const f of shopFinishes)part('finish-'+f.id,f.name,'Paint finish',f.price,t.finish===f.id,()=>t.finish=f.id);
+  if(!car.bike){
+   note('SPOILER');
+   shopSpoilers.forEach((s,i)=>part('spoiler'+i,s.name,s.note,s.price,(t.spoiler||0)===i,()=>t.spoiler=i));
+  }
+  note('UNDERGLOW');
+  shopNeons.forEach((n,i)=>part('neon'+i,n.name,n.note,n.price,(t.neon||0)===i,()=>t.neon=i,n.color));
+  note('NITRO');
+  shopNitros.forEach((n,i)=>part('nitro'+i,n.name,n.note,n.price,(t.nitro||0)===i,()=>t.nitro=i,n.color));
   note('PARTS · fit every car you own');
   for(const [label,cost,desc] of [
    ['Turbo',2500,'25% more acceleration power.'],
