@@ -108,13 +108,15 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    o.position.set(x,y,z);letters.push({o,i,x,y,z,plaza:s});
   });
  }
- let run=null;
+ // After a finished or timed-out run the letters stay away for a few seconds, and its result stays on screen.
+ let run=null,restUntil=0;
  function endRun(){run=null}
+ function rest(){endRun();restUntil=clock+6}
  function collect(dt){
-  if(run){run.left-=dt;if(run.left<=0){say('Time up · '+run.got.size+' of 5 letters. Grab one to try again.',4);endRun()}}
+  if(run){run.left-=dt;if(run.left<=0){say('Time up · '+run.got.size+' of 5 letters. Grab one to try again.',4);rest()}}
   for(const l of letters){
    const here=!run||run.plaza===l.plaza;
-   l.o.visible=p.skate&&here&&!run?.got.has(l.i);
+   l.o.visible=p.skate&&clock>=restUntil&&here&&!run?.got.has(l.i);
    if(!l.o.visible)continue;
    l.o.position.y=l.y+sin(clock*3+l.i)*.08;
    if(hypot(p.x-l.x,p.z-l.z)>1.4||abs(p.y+.9-l.y)>1.2)continue;
@@ -124,7 +126,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    const d=world.data,time=RUN-run.left,record=!d.skateRun||time<d.skateRun;
    if(p.lifeMode)d.cash+=PRIZE;else d.spent=(d.spent||0)-PRIZE;
    if(record)d.skateRun=time;
-   world.save();endRun();
+   world.save();rest();
    say('S-K-A-T-E complete in '+time.toFixed(1)+' s · +$'+PRIZE.toLocaleString('en-US')+(record?' · Fastest yet!':''),5);
    break;
   }
@@ -285,7 +287,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    board.rotation.set(slope?atan2(slope.slope,1)*facing:air?max(-.3,min(.3,vy*.05)):0,-(p.yaw+(air?spin:0)),0);
    // Coming to rest after a clean landing banks the combo.
    if(!air&&!grind&&!trick&&combo.length){airTime+=dt;if(airTime>2.2||speed<.5)bank()}
-   if(air||grind)messageUntil=0;
+   if((air||grind)&&clock>=restUntil)messageUntil=0;
    if(rollGain)rollGain.gain.value=muted()||air?0:min(.22,speed*.014)+(grind?.1:0);
   }
   show(hud,p.skate||clock<messageUntil);
