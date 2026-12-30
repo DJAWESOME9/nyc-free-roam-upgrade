@@ -1,10 +1,10 @@
 'use strict';
 // Capture only during gameplay. Menus and holding Alt return the native pointer.
-function mouseLook(canvas,p,look,clear,pause,indoorExplore){
+function mouseLook(canvas,p,look,clear,pause){
  const fine=matchMedia('(pointer:fine)');
  let alt=false,pending=false,releasing=false,retryAt=0,active=false;
  const locked=()=>document.pointerLockElement===canvas;
- const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&$('phoneShell').hidden&&!p.callingTow&&!$('multiplayerDialog')?.open&&!alt&&!indoorExplore();
+ const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&$('phoneShell').hidden&&!p.callingTow&&!$('multiplayerDialog')?.open&&!alt;
  function sync(){
   active=playing();
   document.body.classList.toggle('mousePlay',active);
@@ -25,7 +25,7 @@ function mouseLook(canvas,p,look,clear,pause,indoorExplore){
  document.addEventListener('pointerlockchange',()=>{
   pending=false;
   if(locked()){retryAt=0;releasing=false;sync();return}
-  if(!releasing||!indoorExplore())clear();
+  clear();
   if(!releasing&&playing())pause();
   releasing=false;sync();
  });
@@ -47,11 +47,6 @@ function mouseLook(canvas,p,look,clear,pause,indoorExplore){
  for(const id of ['shade','phoneShell','roadside','roomBar'])menus.observe($(id),{attributes:true,attributeFilter:['hidden']});
  const multiplayerDialog=$('multiplayerDialog');
  if(multiplayerDialog)menus.observe(multiplayerDialog,{attributes:true,attributeFilter:['open']});
- let exploring=indoorExplore();
- new MutationObserver(()=>{
-  const next=indoorExplore();
-  if(next!==exploring){exploring=next;sync()}
- }).observe(document.body,{attributes:true,attributeFilter:['class']});
  sync();
  return {capture,get active(){return active},get desktop(){return fine.matches}};
 }

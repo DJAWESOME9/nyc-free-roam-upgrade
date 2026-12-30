@@ -24,15 +24,18 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
  const [title,graphic,button]=panel.children;
  const ring=graphic.lastElementChild;
  const spent=new WeakSet();
+ const reachRange=1.9, suspicionLimit=1;
  let attempt=null;
  let time=0;
+ let reach=0;
 
  const ready=()=>available()&&p.mode===0&&p.grounded&&p.health&&!p.paused&&!p.mapOpen&&
   !p.knockdown&&!p.restrained&&!p.ride&&!p.crashed&&!p.chute&&!world.busy&&!world.onHeist&&!world.job&&!world.data.gear;
  const pending=()=>Number.isInteger(world.data.lightFingers)&&world.data.lightFingers<2;
  const training=()=>pending()&&world.data.metVince;
  const nearVince=range=>meet&&within(meet,range);
- const eligible=a=>a.ped&&!a.ped.impact&&!a.ped.panic&&!a.ped.guard&&!a.ped.gang&&!a.ped.driver&&!spent.has(a.ped);
+ const eligible=a=>a.ped&&!a.ped.impact&&(!a.ped.panic||a.ped.panic.bump&&!a.ped.panic.strong)&&
+  !a.ped.guard&&!a.ped.gang&&!a.ped.driver&&!spent.has(a.ped);
  function within(a,range){
   if(Math.abs(a.y-p.y)>.8||Math.hypot(a.x-p.x,a.z-p.z)>range)return false;
   return city.obstacle((a.x+p.x)/2,(a.z+p.z)/2,.1)<Math.max(a.y,p.y)+.55;
@@ -72,19 +75,28 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
   return null;
  }
  function close(){
-  attempt=null;panel.hidden=true;
+  attempt=null;reach=0;panel.hidden=true;
  }
  function target(){
   if(!attempt?.ped)return null;
-  return life.footTargets.find(a=>a.ped===attempt.ped&&eligible(a)&&within(a,2.45));
+  return life.footTargets.find(a=>a.ped===attempt.ped);
+ }
+ function suspicious(a){
+  spent.add(a.ped);
+  const dx=a.x-p.x,dz=a.z-p.z,distance=Math.hypot(dx,dz)||1;
+  a.ped.panic={x:a.x,z:a.z,start:time,until:time+2.5,fromX:p.x,fromZ:p.z,
+   flinch:true,walkAway:true,fx:dx/distance,fz:dz/distance};
+  notify('They felt something and moved away');
+  close();
  }
  function key(){
   if(!ready()){close();return false}
   if(attempt){
    const current=attempt,a=target();
+   if(current.elapsed<.3||!current.practice&&a&&eligible(a)&&!within(a,reachRange))return true;
    const r=radius(current);
    close();
-   if(current.data!==world.data||(current.practice?!nearVince(2.45):!a))return true;
+   if(current.data!==world.data||(current.practice?!nearVince(2.45):!a||!eligible(a)))return true;
    if(current.practice){
     if(Math.abs(r-37)>current.window){say('retry');return true}
     world.data.lightFingers++;
@@ -123,9 +135,9 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
   if(!practice&&!a)return false;
   if(practice&&p.destination===meet)world.clearGPS();
   const first=practice&&world.data.lightFingers===0;
-  attempt={practice,ped:a?.ped,data:world.data,start:time,duration:first?2.5:practice?1.85:1.45+Math.random()*.45,
+  attempt={practice,ped:a?.ped,data:world.data,elapsed:0,suspicion:0,duration:first?2.5:practice?1.85:2.2,
    window:first?8:practice?6.5:5};
-  panel.classList.remove('inBand');
+  panel.classList.remove('inBand','outOfReach');
   ring.setAttribute('r',63);
   graphic.firstElementChild.setAttribute('stroke-width',2*attempt.window);
   title.textContent=practice?'Practice on Vince · '+(world.data.lightFingers+1)+'/2':'Pickpocket';
@@ -133,7 +145,7 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
   panel.hidden=false;
   return true;
  }
- function radius(a){return Math.max(13,63-50*(time-a.start)/a.duration)}
+ function radius(a){return Math.max(13,63-50*a.elapsed/a.duration)}
  function tick(t,dt,avatar){
   time=t;
   const show=meet&&(pending()||completedProfile===world.data&&time<leaveAt)&&Math.hypot(p.x-meet.x,p.z-meet.z)<110;
@@ -152,14 +164,33 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
   if(!attempt)return;
   const subject=attempt.practice?(nearVince(2.45)?meet:null):target();
   if(!ready()||attempt.data!==world.data||!subject){close();return}
+  if(!attempt.practice&&!eligible(subject)){
+   if(subject.ped.panic?.bump&&subject.ped.panic.strong)suspicious(subject);
+   else close();
+   return;
+  }
+  const outOfReach=!attempt.practice&&!within(subject,reachRange);
+  if(outOfReach){
+   reach=0;
+   attempt.suspicion+=dt*(Math.hypot(subject.x-p.x,subject.z-p.z)>3.2?2:1);
+   if(attempt.suspicion>=suspicionLimit){suspicious(subject);return}
+   panel.classList.toggle('outOfReach',true);
+   panel.classList.toggle('inBand',false);
+   title.textContent='Keep up · They’re getting suspicious';
+   return;
+  }
+  if(!attempt.practice)title.textContent='Pickpocket';
+  panel.classList.toggle('outOfReach',false);
+  attempt.elapsed+=dt;
   const r=radius(attempt);
   ring.setAttribute('r',r);
   panel.classList.toggle('inBand',Math.abs(r-37)<=attempt.window);
-  const progress=(time-attempt.start)/attempt.duration;
+  const progress=attempt.elapsed/attempt.duration;
   if(progress>=1){key();return}
   const heading=Math.atan2(subject.x-p.x,p.z-subject.z);
   const offset=heading+avatar.rotation.y;
-  avatar.userData.pickpocketPose(Math.sin(Math.PI*progress)**2,Math.atan2(Math.sin(offset),Math.cos(offset)));
+  reach=Math.sin(Math.PI*progress**.65)**2;
+  avatar.userData.pickpocketPose(reach,Math.atan2(Math.sin(offset),Math.cos(offset)));
  }
  function hint(){
   if(!ready()||attempt)return null;
@@ -169,5 +200,9 @@ function pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,noti
  button.onclick=key;
  addEventListener('blur',close);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)close()});
- return {key,tick,hint,interaction,accept,close,get active(){return !!attempt}};
+ return {key,tick,hint,interaction,accept,close,get active(){return !!attempt},get reach(){return reach},
+  get walkingTarget(){
+   const a=target();
+   return a&&ready()&&attempt.data===world.data&&eligible(a)?a:null;
+  }};
 }

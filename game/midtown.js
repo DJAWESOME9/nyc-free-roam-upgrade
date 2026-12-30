@@ -270,7 +270,7 @@ function buildBankTower({M,collider,scene,trees}){
  M.tube(x+6,288,z-18,1,16,.3,steel,8);
  collider(x+6,z-18,2,2,304);
 }
-function buildBryant({M,trees,collider},b){
+function buildBryant({M,trees,collider,breakable},b){
  b.park=true;
  const x=77,z=-1377;
  M.flat(x,.22,z,130,78,0xc8b89f);
@@ -278,7 +278,7 @@ function buildBryant({M,trees,collider},b){
  for(const side of [-1,1]){
   for(let i=-5;i<=5;i++){
    trees.push([x+10*i,z+side*32,10+Math.cos(i)*2]);
-   streetBench(M,x+10*i,z+side*24,side);
+   streetBench(breakable,x+10*i,z+side*24,side);
   }
   for(let i=-2;i<=2;i++)trees.push([x+side*58,z+12*i,10]);
  }

@@ -95,7 +95,8 @@ function realCity(scene,renderer,atmos){
  }
  for(const [x,z,w] of buildings)chunk(x,z).push({x,z,w});
  const walks=[];
- dressParks({parks,buildings,streets,closest,trees,add:(x,z,deco)=>chunk(x,z).push({deco})});
+ const {add:breakable,props,update:updateDebris}=breakableMeshes(scene,mat,(x,z)=>onLand(x,z)?0:-3);
+ dressParks({parks,buildings,streets,closest,trees,breakable,add:(x,z,deco)=>chunk(x,z).push({deco})});
  for(const batch of chunks.values()){
   for(const r of batch){
    if(r.deco){r.deco(M);continue}
@@ -294,8 +295,8 @@ function realCity(scene,renderer,atmos){
   }
   return 'pavement';
  }
- return {real:true,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
-  roads:walks,bridges:[],rampPaths:routes,updates:[shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
+ return {real:true,props,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
+  roads:walks,bridges:[],rampPaths:routes,updates:[updateDebris,shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
 }
 
 function drawManhattan(a,city){

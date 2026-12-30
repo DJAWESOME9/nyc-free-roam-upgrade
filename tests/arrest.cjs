@@ -34,7 +34,15 @@ module.exports=async(page,assert)=>{
   life.nearby.unshift({x,y,z,yaw:0,car:{speed:0,kind:0,col:0x773333,jackFights:false}});
   test.jack();
   check(test.driver&&test.transfer&&p.mode===0,'Driver must appear while the player stays on foot');
-  step(1.05);
+  const driverStart=test.driver.position.clone();
+  const playerStart=models[0].position.clone().set(p.x,p.y,p.z);
+  step(.55);
+  check(models[0].position.distanceTo(playerStart)>.2,'Player did not step toward the handle');
+  check(test.driver.position.distanceTo(driverStart)<.05,'Driver moved before the player opened the door');
+  const handle=models[1].userData.doorGrip(driverStart.clone());
+  const hand=models[0].sockets.hands[test.transfer.side<0?0:1].getWorldPosition(handle.clone());
+  check(hand.distanceTo(handle)<.25,'Player hand did not follow the opening door');
+  step(.5);
   check(p.mode===0&&!p.wanted,'Player seated before the driver was out');
   step(1.35);
   check(p.mode===1&&test.driver&&pursuit.dispatchPending&&!p.wanted,'Takeover or delayed report failed');

@@ -1,5 +1,63 @@
+// Loose sections share one animation and a bounded debris budget.
+function knockdownDebris(scene,ground){
+ const fallen=[];
+ let time=0;
+ function discard({object,dispose}){
+  scene.remove(object);
+  dispose?.();
+ }
+ function topple(object,nx,nz,speed,dispose){
+  const {x,y,z}=object.position;
+  const velocity=Math.min(9,1.2+speed*.13);
+  fallen.push({object,x,y,z,nx,nz,velocity,start:time,dispose});
+  if(fallen.length>48)discard(fallen.shift());
+ }
+ function update(t){
+  time=t;
+  for(let i=fallen.length-1;i>=0;i--){
+   const piece=fallen[i],{object,x,y,z,nx,nz,velocity,start}=piece;
+   const age=t-start;
+   if(age>24){discard(piece);fallen.splice(i,1);continue}
+   const travel=velocity*(1-Math.exp(-4*age))/4;
+   const X=x-nx*travel,Z=z-nz*travel;
+   const drop=ground(X,Z,y)<0?Math.max(0,age-.22)**2*4.9:0;
+   const bounce=Math.max(0,age*(1.8-4.9*age));
+   object.position.set(X,y+bounce-drop,Z);
+   const tilt=Math.min(1,age*4)*Math.PI*.48;
+   object.rotation.set(-nz*tilt,0,nx*tilt);
+  }
+ }
+ return {topple,update};
+}
+function breakableMeshes(scene,mat,ground){
+ // City batches store world coordinates. Loose pieces move in local space.
+ const material=new T.ShaderMaterial({
+  uniforms:mat.uniforms,side:mat.side,fragmentShader:mat.fragmentShader,
+  vertexShader:mat.vertexShader.replace('W=position;N=normal;',
+   'W=(modelMatrix*vec4(position,1.)).xyz;N=mat3(modelMatrix)*normal;')
+ });
+ const {topple,update}=knockdownDebris(scene,ground),props=[];
+ function add(x,base,z,w,d,h,breakSpeed,draw,u=1,v=0){
+  const M=new MeshBatch();
+  draw(M);
+  const mesh=M.finish(scene,material);
+  base+=upland(x,z);
+  mesh.position.set(x,base,z);
+  const ob={x,z,w:w/2,d:d/2,u,v,base,h:base+h,breakSpeed};
+  ob.breakApart=(nx,nz,speed)=>{
+   ob.broken=true;
+   ob.breakApart=null;
+   topple(mesh,nx,nz,speed,()=>mesh.geometry.dispose());
+  };
+  props.push(ob);
+  return ob;
+ }
+ return {add,props,update};
+}
+
 // New York street furniture. Each cluster is assembled once and reused at nearby crossings.
-function createStreet(scene, intersections, highway, curbClear, nightT, groundMap) {
+function createStreet(scene, city, nightT, garbageSound) {
+  const {intersections,highway,curbClear,groundMap}=city;
   const T=THREE, halfPi=Math.PI*.5;
   const group=new T.Group(); group.name='Street furniture';scene.add(group);
   const pole=0x697373,shine=0xa2a9a5,base=0x374246,amber=0xf5a524,night=0x1a2124;
@@ -64,9 +122,7 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
       box(4.33,y+.216,z+.343,.454,.045,.254,night);
       model.disc(4.33,y,z+.248,.184,[0x0e3634,0x4a3019,0x4d1918][i]);
     }
-    // Two-level green street blades, cast brackets and a pedestrian signal.
-    box(x-1.42,4.41,z,3.2,.6,.072,0x284b44);
-    box(x,3.77,z+1.42,.072,.6,3.2,0x284b44);
+    // Pedestrian signal and controls.
     box(x,3.07,z,.8,.77,.42,amber);
     box(x,3.07,z+.223,.72,.69,.06,night);
     box(x,3.445,z+.31,.83,.064,.32,base);
@@ -101,20 +157,30 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
     objects.tube([x-.328,.648,z],[x-.248,.648,z],.139,steel,.139,8,false);
     objects.tube([x,.648,z-.23],[x,.648,z+.23],.078,base,.078,7,false);
   }
+  const bins=batch(),lids=batch(),signPosts=batch();
   function litterBin(x,z) {
     const green=0x254e43;
-    objects.tube([x,pavement,z],[x,1.06,z],.296,0x1c2f2e,.379,12,false);
+    bins.tube([x,0,z],[x,1.06,z],.296,0x1c2f2e,.379,12);
     for(let j=0;j<10;j++) {
       const a=Math.PI*j*.2,c=Math.cos(a),s=Math.sin(a);
-      objects.tube([x+.297*c,.23,z+.297*s],[x+.388*c,1.086,z+.388*s],.032,green,.032,4);
+      bins.tube([x+.297*c,.23,z+.297*s],[x+.388*c,1.086,z+.388*s],.032,green,.032,4);
     }
-    objects.tube([x,1.02,z],[x,1.16,z],.415,green,.404,12,false);
-    objects.tube([x,1.16,z],[x,1.2,z],.316,night,.333,12,false);
-    objects.tube([x,.77,z],[x,.817,z],.391,0x5a9686,.391,12);
+    bins.tube([x,1.02,z],[x,1.16,z],.415,green,.404,12,false);
+    bins.tube([x,1.04,z],[x,1.16,z],.391,0x1c2f2e,.392,12);
+    bins.tube([x,.77,z],[x,.817,z],.391,0x5a9686,.391,12);
   }
-  hydrant(10.77,-17.1);litterBin(15.21,-10.8);
+  hydrant(10.77,-17.1);litterBin(0,0);
+  lids.tube([0,-.025,0],[0,.035,0],.41,0x253930,.385,16,false);
+  lids.tube([0,.035,0],[0,.065,0],.385,0x3f5849,.27,16,false);
+  for(const side of [-1,1])lids.box(side*.09,.08,0,.035,.06,.038,0x172b22);
+  lids.box(0,.112,0,.22,.032,.045,0x172b22);
+  signPosts.tube([0,0,0],[0,3.12,0],.085,pole,.067,8,false);
+  signPosts.box(0,2.94,0,.11,.27,.11,base);
   const poles=post.pool('Signal supports',112),red=stop.pool('Stop signals',56,false),
-    green=walk.pool('Walk signals',56,false),details=objects.pool('Hydrants and bins',36),lamps=mid.pool('Midblock lights',64);
+    green=walk.pool('Walk signals',56,false),details=objects.pool('Hydrants',36),cans=bins.pool('Garbage cans',112),
+    canLids=lids.pool('Garbage can lids',112),signs=signPosts.pool('Street signposts',112),lamps=mid.pool('Midblock lights',64);
+  const spill=garbageSpills(T,group,city,canLids,garbageSound);
+
   // A small billboard at each real lamp head fades in with the sky.
   const glowMat=new T.ShaderMaterial({
    uniforms:{nightT},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
@@ -307,6 +373,56 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
   for(let i=0;i<limit;i++){const k=i*4;indices.push(k,k+1,k+2,k,k+2,k+3);}
   sg.setAttribute('position',positions);sg.setAttribute('uv',uv);sg.setIndex(indices);
   const blades=new T.Mesh(sg,new T.MeshBasicMaterial({map:atlas}));blades.name='Street names';blades.frustumCulled=false;group.add(blades);
+  const {topple,update:updateDebris}=knockdownDebris(scene,city.ground);
+  const props=[];
+  function fixture(x,z,radius,height,breakSpeed,model,plates){
+    const base=upland(x,z)+(realNY?0:.2);
+    const ob={x,z,w:radius,d:radius,base,h:base+height,breakSpeed};
+    if(model===cans)ob.impactKind='garbage';
+    ob.breakApart=(nx,nz,speed)=>{
+      ob.broken=true;
+      ob.breakApart=null;
+      hereX=Infinity;
+      const piece=new T.Group(),geometry=[];
+      piece.position.set(x,base,z);
+      piece.add(new T.Mesh(model.geometry,model.material));
+      for(const plate of plates||[]){
+        const [q,y,tile]=plate,[lo,b,hi,t]=tile;
+        for(const side of [-1,1]){
+          const geom=new T.PlaneGeometry(1.55,.34),tex=geom.attributes.uv;
+          for(let i=0;i<tex.count;i++)tex.setXY(i,tex.getX(i)?hi:lo,tex.getY(i)?t:b);
+          geometry.push(geom);
+          const panel=new T.Mesh(geom,blades.material),angle=q*halfPi;
+          panel.rotation.y=angle+(side<0?Math.PI:0);
+          panel.position.set(side*Math.sin(angle)*.043,y,side*Math.cos(angle)*.043);
+          piece.add(panel);
+        }
+      }
+      scene.add(piece);
+      if(model===cans){
+        garbageSound?.('crunch',{x,y:base+.64,z},speed);
+        spill.scatter(ob,nx,nz,speed);
+      }
+      topple(piece,nx,nz,speed,()=>geometry.forEach(geom=>geom.dispose()));
+    };
+    props.push(ob);
+    return ob;
+  }
+  for(const p of crossings){
+    p.furniture=[];
+    for(const q of p.corners){
+      const c=[1,0,-1,0][q],s=[0,1,0,-1][q];
+      const x=p.x+(c-s)*p.offsets[q],z=p.z-(s+c)*p.offsets[q];
+      const canX=x+c*15.21-s*10.8,canZ=z-s*15.21-c*10.8;
+      const signX=x+c*13.8-s*14.1,signZ=z-s*13.8-c*14.1;
+      const plates=[[q,2.95,q%2?p.ns:p.ew],[(q+1)%4,2.55,q%2?p.ew:p.ns]];
+      p.furniture[q]={
+        can:clear(canX,canZ)?fixture(canX,canZ,.415,1.2,4,cans):null,
+        sign:clear(signX,signZ)?fixture(signX,signZ,.085,3.12,6,signs,plates):null,
+        plates
+      };
+    }
+  }
   let next=0;
   function blade(x,z,q,y,tile) {
     const c=[1,0,-1,0][q],s=[0,1,0,-1][q];
@@ -314,7 +430,7 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
     for(const side of [-1,1]) {
       const ctrX=x+side*s*.043,ctrZ=z+side*c*.043;
       for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
-        positions.setXYZ(next,ctrX+u*1.588*c*side,y+upland(x,z)+v*.291,ctrZ-u*1.588*s*side);
+        positions.setXYZ(next,ctrX+u*.775*c*side,y+v*.17,ctrZ-u*.775*s*side);
         uv.setXY(next,u<0?lo:hi,v<0?b:t);next++;
       }
     }
@@ -329,7 +445,7 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
     }`,
     fragmentShader:`varying vec2 delta;
     void main(){gl_FragColor=vec4(.01,.014,.018,.63*(1.-smoothstep(.17,1.,length(delta))));}`
-  }),112+64+2*36);
+  }),112+64+36+2*112);
   contacts.frustumCulled=false;contacts.count=0;group.add(contacts);
   const contactMatrix=new T.Matrix4();
   function contact(x,z,size){
@@ -372,13 +488,15 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
       for(const p of cells.get(i*65536+j)||[]){const d=(p.x-px)**2+(p.z-pz)**2;if(d<cutoff*cutoff){p.d=d;arr.push(p);}}
     return arr.sort((a,b)=>a.d-b.d);
   }
-  update.streetLabels=crossings;update.lampPosts=lampPosts;return update;
+  update.streetLabels=crossings;update.lampPosts=lampPosts;update.props=props;return update;
   function update(timeSeconds,px,pz,player) {
+    updateDebris(timeSeconds);
+    spill.update(timeSeconds);
     halos.visible=nightT.value>.01;
     const greenNS=timeSeconds%20<10;
     if((px-hereX)**2+(pz-hereZ)**2>18*18){
       fixtures.length=0;hereX=px;hereZ=pz;
-      contacts.count=halos.count=poles.count=lamps.count=details.count=next=0;approach[0].length=approach[1].length=0;
+      contacts.count=halos.count=poles.count=lamps.count=details.count=cans.count=canLids.count=signs.count=next=0;approach[0].length=approach[1].length=0;
       for(const p of nearest(junctions,px,pz,338).slice(0,28)) {
         for(const q of p.corners) {
           const c=[1,0,-1,0][q],s=[0,1,0,-1][q];
@@ -387,20 +505,115 @@ function createStreet(scene, intersections, highway, curbClear, nightT, groundMa
           if(p.d<148**2&&details.count<36){
             place(details,x,z,q);
             contact(x+c*10.77-s*17.1,z-s*10.77-c*17.1,1.28);
-            contact(x+c*15.21-s*10.8,z-s*15.21-c*10.8,1.65);
             fixtures.push({x:x+c*10.77-s*17.1,z:z-s*10.77-c*17.1,key:x+','+z+','+q});
           }
-          if(p.d>225**2)continue;
-          const cx=x+c*X+s*Z,cz=z-s*X+c*Z;
-          blade(cx-c*1.42,cz+s*1.42,q,4.41,q%2?p.ns:p.ew);
-          blade(cx+s*1.42,cz+c*1.42,(q+1)%4,3.77,q%2?p.ew:p.ns);
+          const {can,sign,plates}=p.furniture[q];
+          if(p.d<148**2&&can&&!can.broken){
+            cans.setMatrixAt(cans.count++,m.makeTranslation(can.x,can.base,can.z));
+            canLids.setMatrixAt(canLids.count++,m.makeTranslation(can.x,can.base+1.16,can.z));
+            contact(can.x,can.z,1.65);
+          }
+          if(p.d<=225**2&&sign&&!sign.broken){
+            signs.setMatrixAt(signs.count++,m.makeTranslation(sign.x,sign.base,sign.z));
+            contact(sign.x,sign.z,.72);
+            for(const [angle,y,tile] of plates)blade(sign.x,sign.z,angle,sign.base+y,tile);
+          }
         }
       }
       for(const p of nearest(lightsByBlock,px,pz,245).slice(0,64))place(lamps,p.x,p.z,p.angle);
       positions.needsUpdate=uv.needsUpdate=true;sg.setDrawRange(0,next*1.5);
-      for(const pool of [poles,lamps,details,halos,contacts])pool.instanceMatrix.needsUpdate=true;
+      for(const pool of [poles,lamps,details,cans,canLids,signs,halos,contacts])pool.instanceMatrix.needsUpdate=true;
       refreshLights(greenNS);
     } else if(phase!==greenNS)refreshLights(greenNS);
     updateHydrants(timeSeconds,player);
   };
+}
+
+// Only loose litter is simulated. Intact lids use the street furniture pool.
+function garbageSpills(T,group,city,lids,garbageSound){
+  const color=value=>new T.MeshLambertMaterial({color:value});
+  const foil=color(0xb1b7b8),soda=color(0xb64a3a),kraft=color(0xaf8356),
+    print=color(0x963f31),paper=color(0xe9e1ce),ink=color(0x788081),plastic=color(0x272b2a);
+  const bag=new T.IcosahedronGeometry(1,1),box=new T.BoxGeometry(),tin=new T.CylinderGeometry(1,1,1,10);
+  const falling=[];let time=0;
+  function part(spec,x,y,z,w,h,d,material){
+    const mesh=new T.Mesh(spec,material);
+    mesh.position.set(x,y,z);mesh.scale.set(w,h,d);
+    return mesh;
+  }
+  const patterns=[
+    {name:'Trash bag',radius:.17,drag:3.2,parts:[
+      [bag,0,.015,0,.17,.18,.135,plastic],[bag,.035,.17,0,.06,.06,.045,plastic]]},
+    {name:'Paper carton',radius:.065,drag:2.1,parts:[
+      [box,0,0,0,.21,.13,.151,kraft],[box,0,.066,0,.183,.009,.12,print]]},
+    {name:'Soda can',radius:.036,drag:1.15,parts:[
+      [tin,0,0,0,.037,.12,.037,soda],[tin,0,.06,0,.039,.012,.039,foil],
+      [tin,0,-.06,0,.037,.009,.037,foil]]},
+    {name:'Scrap paper',radius:.023,drag:3.8,parts:[
+      [box,-.064,.016,0,.128,.014,.19,paper],[box,.063,.006,0,.128,.014,.19,paper],
+      [box,-.06,.025,0,.065,.005,.12,ink]]}
+  ];
+  function scatter(can,nx,nz,speed){
+    const launch=Math.min(13,2.8+speed*.31);
+    function add(pattern,side){
+      const object=new T.Group();
+      object.name=pattern?.name||'Loose garbage can lid';
+      if(pattern)for(const args of pattern.parts)object.add(part(...args));
+      else object.add(new T.Mesh(lids.geometry,lids.material));
+      const forward=launch*(pattern ? .65+Math.random()*.42 : .95);
+      const spread=launch*side;
+      object.position.set(can.x-nx*.17+nz*side*.18,can.base+(pattern ? .91 : 1.16),can.z-nz*.17-nx*side*.18);
+      group.add(object);
+      falling.push({object,start:time,lid:!pattern,lastClang:-Infinity,radius:pattern?.radius??.08,drag:pattern?.drag??1.9,
+        vx:-nx*forward+nz*spread,vy:2.25+Math.random()*2.65,vz:-nz*forward-nx*spread,
+        spinX:(Math.random()-.5)*19,spinY:(Math.random()-.5)*14,spinZ:(Math.random()-.5)*19});
+    }
+    add(null,(Math.random()-.5)*.5);
+    for(let i=0;i<8;i++)add(patterns[[0,3,2,1,3,3,2,1][i]],(i-3.5)*.17+(Math.random()-.5)*.17);
+    while(falling.length>144)group.remove(falling.shift().object);
+  }
+  function update(t){
+    const dt=Math.min(.1,Math.max(0,t-time));
+    time=t;
+    for(let i=falling.length-1;i>=0;i--){
+      const p=falling[i],{object,radius}=p;
+      if(t-p.start>22){group.remove(object);falling.splice(i,1);continue}
+      if(p.resting)continue;
+      const pos=object.position;
+      for(let left=dt;left>0;){
+        const step=Math.min(left,1/60);
+        left-=step;
+        p.vy-=9.81*step;
+        const x=pos.x+p.vx*step,z=pos.z+p.vz*step;
+        if(city.obstacle(x,pos.z,radius)<pos.y)pos.x=x;else p.vx*=-.33;
+        if(city.obstacle(pos.x,z,radius)<pos.y)pos.z=z;else p.vz*=-.33;
+        pos.y+=p.vy*step;
+        const floor=city.ground(pos.x,pos.z,pos.y)+radius;
+        if(pos.y<=floor&&p.vy<=0){
+          pos.y=floor;
+          const landingSpeed=-p.vy;
+          const contactTime=t-left;
+          if(p.lid&&landingSpeed>.65&&contactTime-p.lastClang>=.065&&city.onLand(pos.x,pos.z)){
+            p.lastClang=contactTime;
+            garbageSound?.('lid',{x:pos.x,y:floor-radius,z:pos.z},landingSpeed);
+          }
+          p.vy=p.lid?(landingSpeed>.85?landingSpeed*.39:0):(landingSpeed>1.2?landingSpeed*.27:0);
+          p.vx*=Math.exp(-p.drag*step);
+          p.vz*=Math.exp(-p.drag*step);
+          p.spinX*=Math.exp(-6*step);
+          p.spinZ*=Math.exp(-6*step);
+          p.spinY*=Math.exp(-5*step);
+          if(!p.vy&&Math.hypot(p.vx,p.vz)<.22){
+            object.rotation.x=object.rotation.z=0;
+            p.resting=true;
+            break;
+          }
+        }
+        object.rotation.x+=p.spinX*step;
+        object.rotation.y+=p.spinY*step;
+        object.rotation.z+=p.spinZ*step;
+      }
+    }
+  }
+  return {scatter,update};
 }

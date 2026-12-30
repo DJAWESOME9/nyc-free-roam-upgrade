@@ -1,4 +1,5 @@
 'use strict';
+const ferryFare=5;
 // Both slips open onto the same clear stretch of Upper New York Bay.
 const ferryStops=[
  {name:'Whitehall',area:'Lower Manhattan',shore:2142,dir:1},
@@ -13,7 +14,7 @@ for(const [name,area,shore,z,dir] of [
 function ferryPier(x,z){
  return ferryStops.find(s=>s.hudson?Math.abs(z-s.z)<23&&(x-s.shore)*s.dir>=9&&(x-s.shore)*s.dir<=54:Math.abs(x-s.x)<35&&(z-s.shore)*s.dir>=9&&(z-s.shore)*s.dir<=54);
 }
-function buildFerryTerminals({M,scene,collider}){
+function buildFerryTerminals({M,scene,collider,barrier,breakable}){
  const steel=0x416076,white=0xe9e7d9,orange=0xff8629;
  for(const stop of ferryStops){
   if(stop.hudson){
@@ -26,8 +27,8 @@ function buildFerryTerminals({M,scene,collider}){
     for(let j=17;j<=43;j+=3)block(j,side*15,.2,.24,6.4,12.4,white);
     block(30,side*15,3.5,26.4,.3,12.5,white);
     block(30,side*8,6,27,.16,.5,0xffefbb,-6);
-    block(32,side*22,.2,43,1,.2,steel);
-    block(53,side*15,.2,.3,1,14,steel);
+    barrier(X(32),.2,z+side*22,43,1,.2,steel,8);
+    barrier(X(53),.2,z+side*15,.3,1,14,steel,8);
     for(let j=56;j<=90;j+=8){
      block(j,side*10,-4,1.3,6,1.3,steel);
      block(j,side*10,2,1.4,.35,1.4,white);
@@ -71,11 +72,11 @@ function buildFerryTerminals({M,scene,collider}){
     box(side*5,u,8.28,3,.1,.29,0xfff4c7,true);
    }
    for(let k=0;k<4;k++){
-    streetBench(M,x+side*5,Z(22+k*5),dir);
+    streetBench(breakable,x+side*5,Z(22+k*5),dir);
     box(side*34,15+k*10,.2,.2,1.2,.2,steel);
    }
-   box(side*34,32,1.34,.18,.18,43,steel);
-   box(side*22,53,1.35,24,.18,.22,steel);
+   barrier(x+side*34,1.34,Z(32),.18,.18,43,steel,8,.2);
+   barrier(x+side*22,1.35,Z(53),24,.18,.22,steel,8,.2);
    for(let u=56;u<92;u+=7){
     box(side*10,u,-4,1.5,7,1.5,0x614c39);
     box(side*10,u,3,1.6,.38,1.6,white);
@@ -103,12 +104,17 @@ function buildFerryTerminals({M,scene,collider}){
  }
 }
 function ferryService(){
- const clocks=[0,0,0];
- let trip=null;
+ const exchangePeriod=75,exchangeDuration=7;
+ const blockedUntil=ferryStops.map(()=>0),nextWarning=ferryStops.map(()=>0);
+ let trip=null,sneakingStop=null;
  function pose(index,time){
   const s=ferryStops[index],d=s.dir,angle=s.hudson?PI/2:0;
   const active=trip&&(trip.index>>1)===(index>>1);
   const elapsed=active?time-trip.time:0;
+  const scheduled=(active?trip.time:time)+index*13;
+  const cycle=Math.floor(scheduled/exchangePeriod);
+  const arrival=active&&elapsed>=7+trip.crossing;
+  const exchangeStart=arrival?trip.time+7+trip.crossing:cycle*exchangePeriod-index*13;
   const u=active?clamp((elapsed-7)/trip.crossing,0,1):0;
   const span=Math.abs(ferryStops[index^1].berth-s.berth);
   const f=u-Math.sin(TAU*u)/TAU;
@@ -116,13 +122,15 @@ function ferryService(){
   return {x:s.hudson?forward:s.x+side,z:s.hudson?s.z-side:forward,
    heading:angle+Math.atan(-60*PI*Math.sin(TAU*f)/span),
    speed:active?span*(1-Math.cos(TAU*u))/trip.crossing:0,
+   index,cycle,arrival,home:-d,
    dock:u===0?-d:u===1?d:0,
-   exchange:active?(u===0?elapsed+7:elapsed-7-trip.crossing):(time-clocks[index>>1])%18};
+   exchange:Math.min((arrival||!active||u===0?time:trip.time+7)-exchangeStart,exchangeDuration)};
  }
  function nearby(p,t){
   return ferryStops.find(s=>!(t<s.returnAt)&&Math.abs(s.x-p.x)<(s.hudson?14:8)&&Math.abs(s.z-p.z)<(s.hudson?8:14));
  }
  function start(s,t,p){
+  sneakingStop=null;
   const crossing=s.hudson?30:64;
   trip={ferry:true,time:t,index:s.i,to:ferryStops[s.i^1],crossing,left:crossing+14};
   Object.assign(p,{ride:trip,close:false,orbit:-.54,pitch:0,yaw:s.yaw,view:s.yaw,speed:0,vx:0,vy:0,vz:0});
@@ -132,7 +140,7 @@ function ferryService(){
   const riding=p.ride===trip;
   trip.left=Math.ceil(trip.crossing+14-(t-trip.time));
   if(!riding||trip.left<=0){
-   const to=trip.to;clocks[to.i>>1]=t-7;trip=null;
+   const to=trip.to;trip=null;
    if(riding){
     Object.assign(p,{x:to.x-(to.hudson?8*to.dir:0),z:to.z-(to.hudson?0:8*to.dir),y:.21,yaw:to.yaw+PI,view:to.yaw+PI,orbit:0,pitch:0,close:false,speed:0});
     return true;
@@ -146,48 +154,90 @@ function ferryService(){
   p.yaw=from.yaw-b.heading+(from.hudson?PI/2:0);
   p.view=p.yaw+p.orbit;
  }
- return {pose,nearby,start,update,skip(t){if(trip)trip.time=t-trip.crossing-14}};
-}
-
-// All six boats share a single batch of articulated commuters.
-function ferryPassengers(group){
- const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),ferryStops.length*2*8*9);
- mesh.frustumCulled=false;group.add(mesh);
- const part=new T.Object3D(),color=new T.Color(),world=new T.Matrix4();
- const coats=[0xc65834,0x31506f,0xf1b541,0x359783,0xa04765,0xdee2df,0x585990,0x29484b];
- const skins=[0xb67651,0x814b32,0xf2c8a1,0xd69b70];
- let n=0;
- function draw(pose,boat,t){
-  for(const end of [-1,1]){
-   const phase=pose.exchange,atDock=end===pose.dock;
-   for(let i=0;i<8;i++){
-    const lane=i%2,row=i>>1;
-    const out=phase<7,walk=atDock&&phase<14;
-    const progress=clamp(((phase%7)-(out?3-row:row)*.48-lane*.18)/5.3,0,1);
-    const f=walk?(out?progress:1-progress):0;
-    const side=(lane?1:-1)*(.85+.23*row),z=end*(28.1+row*1.38+f*13);
-    const stride=walk&&progress>0&&progress<1?Math.sin(t*10+i)*.54:0;
-    const facing=end*(walk&&!out?-1:1);
-    function piece(x,y,d,w,h,l,c,rot=0){
-     part.position.set(side+x,3.21+y,z+facing*d);
-     part.rotation.x=rot*facing;part.scale.set(w,h,l);part.updateMatrix();
-     world.multiplyMatrices(boat,part.matrix);
-     // Feet settle on the fixed pier as the hull rocks.
-     const blend=clamp((Math.abs(z)-32)/3,0,1);
-     world.elements[13]+=(.21+y-world.elements[13])*blend;
-     mesh.setMatrixAt(n,world);mesh.setColorAt(n++,color.setHex(c));
-    }
-    const coat=coats[(i+(end===1?3:0))%8],skin=skins[i%4];
-    piece(0,1.1,0,.45,.7,.32,coat);
-    piece(0,1.61,0,.31,.34,.31,skin);
-    piece(0,1.79,-.03,.34,.13,.34,0x362920);
-    piece(0,1.1,-.21,.35,.49,.16,0x263644);
-    for(const s of [-1,1]){
-     piece(.12*s,.41,s*stride*.39,.17,.82,.21,0x293548,-s*stride);
-     piece(.29*s,1.08,-s*stride*.31,.13,.64,.17,coat,s*stride);
-    }
+ function guardWatching(s,t){
+  return t<blockedUntil[s.i]||(t+s.i*2.7)%12<7.5;
+ }
+ function walkGangway(s,t,p){
+  if(!s||!p.grounded||p.y>.9){sneakingStop=null;return}
+  const forward=((s.hudson?p.x:p.z)-(s.hudson?s.x:s.z))*s.dir;
+  const across=s.hudson?p.z-s.z:p.x-s.x;
+  if(forward<.7||forward>12||Math.abs(across)>3.1){sneakingStop=null;return}
+  const crouched=p.crouchOn&&p.crouch>.6;
+  const blocked=t<blockedUntil[s.i];
+  const exposed=forward<5;
+  if(crouched&&!blocked&&(sneakingStop===s||forward<2)){
+   if(!exposed||!guardWatching(s,t)){
+    sneakingStop=s;
+    if(forward>=10.65)return {board:true};
+    return;
    }
+   blockedUntil[s.i]=t+12;
+   sneakingStop=null;
+   p[s.hudson?'x':'z']=(s.hudson?s.x:s.z)-1.8*s.dir;
+   p.speed=p.vx=p.vz=0;
+   return {caught:true,line:1+Math.floor(Math.random()*2)};
+  }
+  sneakingStop=null;
+  p[s.hudson?'x':'z']=(s.hudson?s.x:s.z)+.65*s.dir;
+  p.speed=p.vx=p.vz=0;
+  if(!blocked&&t>=nextWarning[s.i]){
+   nextWarning[s.i]=t+5;
+   return {line:0};
   }
  }
- return {begin(){n=0},draw,end(){mesh.count=n;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}};
+ return {pose,nearby,start,update,guardWatching,walkGangway,skip(t){if(trip)trip.time=t-trip.crossing-14}};
+}
+
+// Use the same instanced characters and gait as the street crowd.
+function ferryPassengers(group){
+ const batches=Array.from({length:12},(_,style)=>{
+  const source=pedestrianModel(style);
+  const mesh=new T.InstancedMesh(source.geometry,source.material,96);
+  mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.name='Ferry passengers';group.add(mesh);return mesh;
+ });
+ const part=new T.Object3D(),world=new T.Matrix4();
+ function person(pose,boat,t,end,slot,cohort,lane,progress,walking,inbound){
+  const hash=Math.imul(cohort+1,1103515245)^Math.imul(pose.index*16+(end===1?8:0)+slot+1,1597334677);
+  const style=(hash>>>0)%batches.length,mesh=batches[style],i=mesh.count++;
+  const row=slot>>1,z=end*(28.45+row*.92+progress*(16-row*.92));
+  const step=walking?t*10+slot*1.7:0;
+  part.position.set(lane*(.8+.13*row),3.21+.018*Math.sin(step)**2,z);
+  part.rotation.y=(inbound?end:-end)===1?0:PI;
+  part.scale.setScalar(.92+((hash>>>12)&15)*.011);
+  part.updateMatrix();world.multiplyMatrices(boat,part.matrix);
+  // Plant feet on the fixed pier once the passenger clears the deck.
+  const pier=clamp((Math.abs(z)-33)/1.5,0,1);
+  world.elements[13]=mix(world.elements[13],.21,pier);
+  mesh.setMatrixAt(i,world);
+  mesh.geometry.attributes.swing.array[i]=walking?.44*Math.sin(step):0;
+  mesh.geometry.attributes.strideRate.array[i]=walking?Math.cos(step):0;
+ }
+ function draw(pose,boat,t){
+  for(const end of [-1,1])for(let slot=0;slot<8;slot++){
+   const lane=slot%2?1:-1;
+   const atHome=end===pose.home;
+   const rotation=(slot+pose.cycle+pose.index)%3;
+   const cohort=atHome?pose.cycle-rotation:0;
+   const exchange=atHome?rotation===0:pose.arrival&&slot%3!==0;
+   if(!exchange){
+    person(pose,boat,t,end,slot,cohort,lane,0,false,false);
+    continue;
+   }
+   const phase=atHome&&pose.arrival?7:pose.exchange,delay=(slot>>1)*.27;
+   const off=clamp((phase-delay)/5.8,0,1);
+   const on=clamp((phase-.3-delay)/5.8,0,1);
+   if(off<1)person(pose,boat,t,end,slot,atHome?cohort-3:0,mix(lane,-1,clamp(off*4,0,1)),off,off>0,false);
+   if(on>0)person(pose,boat,t,end,slot,atHome?cohort:pose.cycle+1,mix(lane,1,clamp((1-on)*4,0,1)),1-on,on<1,on<1);
+  }
+ }
+ return {
+  begin(){for(const mesh of batches)mesh.count=0},
+  draw,
+  end(){for(const mesh of batches){
+   mesh.instanceMatrix.needsUpdate=true;
+   mesh.geometry.attributes.swing.needsUpdate=true;
+   mesh.geometry.attributes.strideRate.needsUpdate=true;
+  }}
+ };
 }

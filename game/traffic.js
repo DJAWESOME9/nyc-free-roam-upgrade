@@ -89,13 +89,18 @@ function manhattanTraffic(streets,random,makeCar){
     const across=lateral+c.offset+(c.drift||0);
     if(Math.abs(across-lane)<2.3){
      right=Math.min(right,along-clearance);
-     if(along>0&&along-clearance<17&&speed<c.top-1)pass=true;
+     if(along>0&&along-clearance<28&&speed<c.top-1)pass=true;
     }
     if(Math.abs(across+lane)<2.3)left=Math.min(left,along-clearance);
    }
    c.passing=false;
    if(Math.abs(py)<2.5&&player?.mode!==2)avoid(px,pz,5.8,0,player?.mode===0,player?.mode===1&&Math.abs(player.speed||0)<1);
    const truck=player?.towTruck,parked=player?.parkedVehicle;
+   const towAlong=truck?(truck.x-c.x)*e.dx+(truck.z-c.z)*e.dz:0;
+   const towAcross=truck?(truck.z-e.z)*e.dx-(truck.x-e.x)*e.dz:Infinity;
+   const towHeading=player?.towHeading;
+   const clearTowLane=multi&&truck&&Math.abs(truck.y??0)<2.5&&towAlong<3&&towAlong>-42&&
+    Math.abs(towAcross-lane)<2.2&&Number.isFinite(towHeading)&&Math.sin(towHeading)*e.dx-Math.cos(towHeading)*e.dz>.8;
    if(truck&&Math.abs(truck.y??0)<2.5)avoid(truck.x,truck.z,8);
    if(parked&&Math.abs(parked.y??0)<2.5)avoid(parked.x,parked.z,5.8,0,false,true);
    if(d2<250**2)for(const w of player?.wrecks||[])if(Math.abs(w.y)<2)avoid(w.x,w.z);
@@ -110,8 +115,8 @@ function manhattanTraffic(streets,random,makeCar){
    // Keep the passing lane until the rear bumper has cleared the hazard.
    if(!c.damageParts?.flat&&!c.disabled){
     if(!multi)c.lane=0;
-    else if(c.lane&&right>12&&(left<12||right===Infinity))c.lane=0;
-    else if(!c.lane&&remaining>18&&pass&&left>right+6&&left>12)c.lane=1;
+    else if(c.lane&&!clearTowLane&&right>12&&(left<12||right===Infinity))c.lane=0;
+    else if(!c.lane&&remaining>18&&left>12&&(clearTowLane||pass&&left>right+6))c.lane=1;
    }
    // The two lanes converge at the junction. Let the vehicle in front clear.
    if(multi&&remaining<22)for(const a of e.cars){

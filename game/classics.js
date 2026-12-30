@@ -1,5 +1,5 @@
 // Two historic buildings in the Manhattan grid. All local dimensions are in metres.
-function buildClassic({scene,M,collider,trees},b) {
+function buildClassic({scene,M,collider,trees,breakable},b) {
   const T=THREE, pi=Math.PI, tau=pi*2, sin=Math.sin, cos=Math.cos;
   const X=b.x+77,Z=b.z+51,stone=0xd9caba,cream=0xe9decc,buff=0xc1ac96,
     shadow=0x8d7e70,patina=0x517b73,metal=0x28433f,glass=0x344852,black=0x242c2f;
@@ -33,9 +33,11 @@ function buildClassic({scene,M,collider,trees},b) {
     return {plane,front,finish};
   }
   function bench(x,z) {
-    for(const d of [-1,1])box(x+d*.93,.19,z,.12,.51,.69,metal);
-    for(let i=0;i<4;i++)box(x,.65,z-.25+.165*i,2.68,.115,.129,0x8a5634);
-    box(x,.98,z+.3,2.68,.285,.13,0x996344);
+    breakable(X+x,.19,Z+z,2.68,.73,1.075,8,M=>{
+      for(const side of [-1,1])M.box(side*.93,0,0,.12,.51,.69,metal);
+      for(let i=0;i<4;i++)M.box(0,.46,-.25+.165*i,2.68,.115,.129,0x8a5634);
+      M.box(0,.79,.3,2.68,.285,.13,0x996344);
+    });
   }
   if(b.i===0) {
     // A circular prow tangent to two straight flank walls, with projecting belt courses.

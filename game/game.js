@@ -138,7 +138,8 @@ function boot(){
  const scenery=cityDetails(scene,city);
  const leaves=createLeaves(scene,[...city.trees,...(city.forest||[]),...city.extraTrees]);
  const ferry=ferryService();
- const life=createLife(scene,city.roads,city.bridges,city.rampPaths,city),street=createStreet(scene,city.intersections,city.highway,city.curbClear,atmosphere.uniforms.nightT,city.groundMap),harbor=realNY?()=>{}:createHarbor(scene,ferry);
+ const life=createLife(scene,city.roads,city.bridges,city.rampPaths,city),street=createStreet(scene,city,atmosphere.uniforms.nightT,
+  (kind,origin,speed)=>sound.garbageImpact(kind,origin,audioListener(),speed)),harbor=realNY?()=>{}:createHarbor(scene,ferry);
  let lastTrafficShout=-Infinity;
  life.onTrafficDodge=(origin,time)=>{
   if(time-lastTrafficShout<3)return;
@@ -147,7 +148,7 @@ function boot(){
  };
  const fx=createImpactFX(scene,city),spray=pondSpray(scene);
  const keys=new Set(),touchKeys=new Map(),sound=soundEngine(multiplayer,soundBlocked,soundSpace,soundSurface),v=new T.Vector3(),aim=new T.Vector3();
- const chatter=streetChatter($('streetChatter'));
+ const chatter=streetChatter($('streetChatter'),walkerChat);
  function openingHeading(){return -.792-clamp((1.33-innerWidth/innerHeight)*.38,0,.32)}
  const start={x:1230,z:2060,y:201,yaw:-.19,view:openingHeading(),orbit:openingHeading()+.19,pitch:0,mode:2,zoom:1,speed:0,vy:0,roll:0,tilt:0,steer:0,close:false};
  if(realNY){
@@ -160,7 +161,7 @@ function boot(){
  const p={...(lifeMode?streetStart:start),lifeMode,paused:false};
  const footHeight=city.soleHeight||((x,z)=>city.ground(x,z,p.y));
  models.forEach((m,i)=>m.visible=i===p.mode);let t=0,first=true,drag=null,stickX=0,stickY=0,interact=0,ui;
- city.lampPosts=street.lampPosts; p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
+ city.lampPosts=street.lampPosts;city.props.push(...street.props); p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
  let lastHealth=100;
  const hurtFlash=document.createElement('div');hurtFlash.id='hurtFlash';hurtFlash.setAttribute('aria-hidden','true');document.body.appendChild(hurtFlash);
  function flashDamage(){
@@ -190,6 +191,7 @@ function boot(){
  const pursuit=createPursuit(scene,city,p,life,hurt,shootDown,(strength,origin)=>worldGunshot(origin,strength,strength>=.3?2:undefined,false),worldLine,origin=>sound.policeRadio(origin,audioListener()),policeVehicle,()=>doors);
  life.onPedestrianHit=fatal=>fatal?p.reportMurder():p.reportCrime(22,false,null,false,0,pursuit.citations.collision);
  life.driverLine=worldLine;
+ life.onWalkerBump=walkerBump;
  life.driverNotice=notifyPlayer;
  life.driverFooting=seatFooting;
  life.driverReport=pursuit.driverReport;
@@ -269,7 +271,7 @@ function boot(){
   if(strength>.3&&p.mode===1&&riding())thrown=true;
   fx.spark(x,y,z,vx,vy,vz,strength);
   if(glassShock>.35&&!(riding()||p.workRig))fx.glass(x,y+.38,z,vx,vz,glassShock);
-  sound.crashImpact(impactSpeed,slide,riding()||p.workRig?0:glassShock);
+  if(hit.impactKind!=='garbage')sound.crashImpact(impactSpeed,slide,riding()||p.workRig?0:glassShock);
   shake=Math.max(shake,Math.min(.25,.038+strength*.48));
  }
  function crash(hit,damage=p.police&&p.mode===1?5:75){
@@ -294,7 +296,7 @@ function boot(){
  }
  function board(){
   if(world.onHeist)return notifyPlayer('Finish the getaway first');
-  if(p.paused)return;
+  if(p.paused||!p.health||p.crashed||p.restrained||p.knockdown||transfer||bodyLoot||p.towing||multiplayer.ride||world.busy)return;
   if(p.ride?.ferry){
    if(p.lifeMode)return;
    ferry.skip(t);if(ferry.update(t,p))restart();return;
@@ -305,8 +307,12 @@ function boot(){
    restart();return;
   }
   const r=nearbyRide();if(!r)return;
-  if(!r.berth&&!world.pay(12,'Ride ticket'))return;
-  clear();if(r.berth){ferry.start(r,t,p);return}r.start(t);
+  if(r.berth){
+   if(!world.shopPay(ferryFare,'Ferry fare'))return;
+   clear();ferry.start(r,t,p);return;
+  }
+  if(!world.pay(12,'Ride ticket'))return;
+  clear();r.start(t);
   Object.assign(p,{ride:r,close:true,orbit:0,pitch:0,yaw:PI,view:PI,speed:0,vx:0,vz:0,vy:0});
  }
  const chute=parachuteModel(scene),cars=[models[1]];
@@ -442,19 +448,27 @@ function boot(){
   return true;
  };
  function wrestleDriver(driver,dt){
-  const {car,side,x,z,fromX,fromZ}=transfer,avatar=models[0];
+  const {car,side,x,z,jackPose}=transfer,avatar=models[0];
   driver.deadline??=t+3.4;
   const age=3.4-(driver.deadline-t),tapAge=t-(driver.tapAt??-Infinity);
   if(driver.taps>=6){
    driver.jack.car.jacking=false;driver.jack.car.returnAt=Infinity;
    driver.jack=null;p.jackGrapple=0;
    p.stolen=pursuit.reportCarjacking(driver,t);
-   transfer.start=t;transfer.fromX=avatar.position.x;transfer.fromZ=avatar.position.z;
+   if(driver.playerPose){
+    avatar.position.copy(driver.playerPose);
+    avatar.rotation.y=driver.playerYaw;
+   }
+   beginJackEntry(avatar);
    return false;
   }
   if(t>=driver.deadline){
    p.jackGrapple=0;
    const retreat=T.MathUtils.smoothstep(t-driver.deadline,0,.55);
+   if(driver.playerPose){
+    avatar.position.copy(driver.playerPose).lerp(v.set(p.x,p.y,p.z),retreat);
+    avatar.rotation.y=driver.playerYaw;
+   }
    driver.o.position.set(mix(x,car.x,retreat*.65),car.y,mix(z,car.z,retreat*.65));
    driver.o.rotation.y=-car.yaw;
    driver.o.userData.update(t,dt,0);
@@ -470,14 +484,15 @@ function boot(){
   const dx=x+side*c*pull+s*sway,dz=z+side*s*pull-c*sway;
   const goalX=x+side*c*(.76-pull)+s*sway,goalZ=z+side*s*(.76-pull)-c*sway;
   const approach=T.MathUtils.smoothstep(t-transfer.start,0,.27);
-  const ax=mix(fromX,goalX,approach),az=mix(fromZ,goalZ,approach);
+  const ax=mix(jackPose.x,goalX,approach),az=mix(jackPose.z,goalZ,approach);
   const ay=seatFooting(ax,az,car.y);
   avatar.position.set(ay===null?x:ax,ay??car.y,ay===null?z:az);
   avatar.visible=true;
   const driverY=seatFooting(dx,dz,car.y);
   driver.o.position.set(driverY===null?x:dx,driverY??car.y,driverY===null?z:dz);
-  const v=driver.o.position;
-  avatar.rotation.set(0,-Math.atan2(v.x-avatar.position.x,avatar.position.z-v.z),0);
+  avatar.rotation.set(0,-Math.atan2(driver.o.position.x-ax,az-driver.o.position.z),0);
+  (driver.playerPose??=new T.Vector3()).copy(avatar.position);
+  driver.playerYaw=avatar.rotation.y;
   avatar.userData.update(t,dt,0);
   avatar.userData.grapplePose(age,side,tapAge,false);
   driver.o.rotation.set(0,avatar.rotation.y+Math.PI,0);
@@ -486,37 +501,82 @@ function boot(){
   models[1].userData.door(side,1.09);
   return true;
  }
+ const jackGrip=new T.Vector3();
+ function animateJackApproach(dt){
+  const {car,side,x,z,start,driver}=transfer,avatar=models[0];
+  const smooth=T.MathUtils.smoothstep,age=t-start+1.35;
+  const walk=smooth(age,0,.42),open=smooth(age,.36,.75);
+  const rise=smooth(age,.64,1.27),pull=smooth(age,.72,1.12);
+  const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
+  const lateral=-.34+.34*Math.max(open,pull),rear=.39-.37*open+.87*pull;
+  const goalX=x+side*c*lateral-s*rear;
+  const goalZ=z+side*s*lateral+c*rear;
+  const ax=mix(transfer.fromX,goalX,walk),az=mix(transfer.fromZ,goalZ,walk);
+  const ay=seatFooting(ax,az,car.y);
+  const previous=transfer.jackPose;
+  if(ay!==null)avatar.position.set(ax,ay,az);
+  else if(previous)avatar.position.set(previous.x,previous.y,previous.z);
+  models[1].userData.door(side,1.09*open);
+  models[1].userData.doorGrip(jackGrip);
+  const dx=mix(car.x,x,.35+.65*rise)+s*.24*rise;
+  const dz=mix(car.z,z,.35+.65*rise)-c*.24*rise;
+  driver.o.position.set(dx,seatFooting(dx,dz,car.y)??car.y,dz);
+  driver.o.rotation.y=-car.yaw-side*rise*1.42;
+  driver.o.userData.update(t,dt,1.1*Math.sin(Math.PI*rise));
+  driver.o.userData.seatPose(1-rise,side,0);
+  driver.o.sockets.chest.rotation.z=-side*.26*Math.sin(Math.PI*rise);
+
+  const target=jackGrip.lerp(driver.o.sockets.chest.getWorldPosition(aim),smooth(age,.68,.84));
+  const facing=-Math.atan2(target.x-avatar.position.x,avatar.position.z-target.z);
+  const turn=T.MathUtils.euclideanModulo(facing-transfer.fromYaw+Math.PI,Math.PI*2)-Math.PI;
+  avatar.rotation.y=transfer.fromYaw+turn*walk;
+  avatar.visible=true;
+  avatar.userData.update(t,dt,previous&&dt?Math.min(4,avatar.position.distanceTo(previous)/dt):0);
+  const handle=smooth(age,.18,.42)*(1-smooth(age,.70,.85));
+  const tug=smooth(age,.67,.86)*(1-smooth(age,1.13,1.35));
+  const chest=avatar.sockets.chest;
+  chest.rotation.x-=.40*handle+.22*tug;
+  chest.rotation.y+=side*.32*tug;
+  avatar.userData.reachFor(target,side,Math.max(handle,tug));
+  avatar.userData.reachFor(target,-side,.75*tug);
+  (transfer.jackPose??=new T.Vector3()).copy(avatar.position);
+  transfer.jackYaw=avatar.rotation.y;
+ }
+ function beginJackEntry(avatar){
+  transfer.start=t;
+  transfer.fromX=avatar.position.x;transfer.fromZ=avatar.position.z;
+  transfer.jackYaw=avatar.rotation.y;
+  transfer.eye.copy(camera.position);transfer.orientation.copy(camera.quaternion);transfer.fov=camera.fov;
+ }
  function animateSeat(dt){
-  const {enter,side,car,x,z,start,fromX,fromZ}=transfer;
+  const {enter,side,car,x,z,start}=transfer;
+  const avatar=models[0];
   if(transfer.driver&&t<start){
-   const progress=clamp(1-(start-t)/1.35,0,1);
-   const driver=transfer.driver,step=T.MathUtils.smoothstep(progress,.2,.9);
-   const dx=mix(car.x,x,.35+.65*step),dz=mix(car.z,z,.35+.65*step);
-   driver.o.position.set(dx,seatFooting(dx,dz,car.y)??car.y,dz);
-   driver.o.userData.update(t,0,0);
-   driver.o.userData.seatPose(1-step,side,Math.sin(Math.PI*progress));
-   driver.o.rotation.y=-car.yaw+side*step*1.18;
-   driver.o.sockets.chest.rotation.z=-side*.23*Math.sin(Math.PI*progress);
-   models[1].userData.door(side,1.09*T.MathUtils.smoothstep(progress,0,.4));
-   models[0].visible=true;
+   animateJackApproach(dt);
    return;
+  }
+  if(transfer.jackPose&&transfer.driver){
+   avatar.position.copy(transfer.jackPose);
+   avatar.rotation.y=transfer.jackYaw;
   }
   if(transfer.driver?.jack&&wrestleDriver(transfer.driver,dt))return;
   if(transfer.driver){
    transfer.driver.fleeing=true;transfer.driver=null;
-   // Apply the normal entry animation on the next frame after the grapple ends.
-   if(start!==transfer.start)return;
+   if(start===transfer.start)beginJackEntry(avatar);
+   return;
   }
+  const {fromX,fromZ,jackPose,jackYaw}=transfer;
   const u=clamp((t-start)/.95,0,1),f=enter?1-u:u;
   const step=T.MathUtils.smoothstep(f,.14,.86),approach=T.MathUtils.smoothstep(u,0,.32);
-  const avatar=models[0];
-  models[1].userData.door(side,1.09*Math.sin(Math.PI*f));
+  models[1].userData.door(side,1.09*(jackPose?1-T.MathUtils.smoothstep(u,.5,1):Math.sin(Math.PI*f)));
   avatar.visible=f>.24;
   const bend=1-T.MathUtils.smoothstep(f,.34,.84);
   avatar.userData.seatPose?.(bend,side,Math.sin(Math.PI*f));
   avatar.position.set(mix(car.x,enter?mix(fromX,x,approach):x,.28+.72*step),
     car.y-.03*bend,mix(car.z,enter?mix(fromZ,z,approach):z,.28+.72*step));
-  avatar.rotation.y=-car.yaw-side*Math.sin(Math.PI*f)*1.2;
+  const seatYaw=-car.yaw-side*Math.sin(Math.PI*f)*1.2;
+  const turn=jackPose?T.MathUtils.smoothstep(u,0,.46):1;
+  avatar.rotation.y=jackPose?jackYaw+(T.MathUtils.euclideanModulo(seatYaw-jackYaw+Math.PI,Math.PI*2)-Math.PI)*turn:seatYaw;
   avatar.rotation.x=-.17*bend;
   if(u<1)return;
   transfer=null;
@@ -588,7 +648,7 @@ function boot(){
   scene.add(o);
   const elevated=city.crossing(x,z)||city.highway(x,z,a.y);
   runner={o,dx:elevated?-s:side*c,dz:elevated?c:side*s,time:0,fleeing:false};
-  transfer.driver=runner;transfer.start=t+1.35;
+  transfer.driver=runner;transfer.start=t+1.35;transfer.fromYaw=-p.yaw;
   if(car.jackFights??=Math.random()<.4){
    car.jacking=true;
    runner.jack={car,parked:old,theft:oldTheft,style:was};runner.taps=0;
@@ -645,6 +705,14 @@ function boot(){
  function action(showPractice=false){
   if(p.paused||p.crashed||p.ride||p.knockdown||p.restrained||!p.health)return;
   if(p.towing||transfer||bodyLoot)return;
+  const till=!world.busy&&!world.onHeist&&!world.job&&city.nearbyRegister(p);
+  if(till?.cash)return ['Rob register · $'+till.cash,()=>{
+   const amount=till.take(()=>{
+    pursuit.reportStoreRobbery(1,'street:'+till.id,false);
+    notifyPlayer('The clerk called the police');
+   });
+   if(amount)world.lootCash(amount,'Register cash');
+  },controls.name('KeyE')];
   if(canLoot()){
    const body=life.lootTargets.reduce((nearest,body)=>{
     if(!closeToBody(body)||body.hit.looted||body.hit.collected)return nearest;
@@ -991,6 +1059,11 @@ function boot(){
    return;
   }
   if(!e.repeat&&pickpocket.active&&code==='Escape'){pickpocket.close();return}
+  if(code==='KeyR'&&pickpocket.active){
+   e.preventDefault();
+   if(!e.repeat)pickpocket.key();
+   return;
+  }
   if(e.repeat||world.key(code))return;
   if(code=='Escape'||code=='KeyP'){pickpocket.close();ui.show(p.paused||(p.mapOpen&&code=='Escape')?'':'pause');return}
   if(code==='Slash'){e.preventDefault();ui.toggle('controls');return}
@@ -1024,7 +1097,7 @@ function boot(){
    if(pickpocket.key())return;
    if(p.mode===1&&!p.crashed){
     world.repair();
-   }else recover();
+   }else if(p.mode!==0||p.crashed)recover();
    return;
   }
   if(p.crashed)return;
@@ -1049,7 +1122,7 @@ function boot(){
  addEventListener('mouseup',e=>release(controls.resolve('Mouse'+e.button)));
  addEventListener('blur',clear);document.addEventListener('visibilitychange',()=>{clear();sound.volume(p);lastFrame=performance.now()});
  canvas.addEventListener('pointerdown',e=>{if(p.paused||p.crashed||p.callingTow)return;
-  if(e.pointerType==='mouse'&&(!world.room||world.onHeist||world.inRepairShop||e.button!==0))return;
+  if(e.pointerType==='mouse')return;
   canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,id:e.pointerId}});
  canvas.addEventListener('pointermove',e=>{
   if(!drag||drag.id!=e.pointerId)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
@@ -1058,7 +1131,7 @@ function boot(){
  function lookBy(dx,dy){
   if(p.paused||p.crashed||transfer||!p.health||world.look(dx,dy))return;
   p.orbit=wrap(p.orbit+dx);
-  p.view=p.yaw+p.orbit;
+  p.view=wrap(p.yaw+p.orbit);
   p.pitch=clamp(p.pitch+dy,p.mode===2?-.54:-1.15,.92);interact=t;
  }
  for(const e of ['lostpointercapture','pointercancel','pointerup'])canvas.addEventListener(e,()=>{drag=null;interact=t});
@@ -1136,7 +1209,7 @@ function boot(){
  $('health').onclick=()=>{if(!p.paused&&!world.onHeist)world.open('Health')};
  $('condition').onclick=()=>{if(!p.paused)world.repair()};
  const world=freeLife({trainPickpocket:()=>pickpocket.accept(),hurt,p,city,scene,camera,renderer,life,fx,sound,models,pursuit,ui,doors,rail,clock:cityClock,notify:notifyPlayer,clear,rideButton,mode,takeoff,keys,down,nearby:physics.nearby,restart,recover,setTime,repairs,
-  currentAirport,applyMode,worldGunshot,worldBulletImpact,streetIncident,clearActivitySave,
+  currentAirport,applyMode,worldGunshot,worldBulletImpact,streetIncident,clearActivitySave,walkerBump,
   // The getaway driver leaves your car running at the nearest curb.
   getaway(){
    const r=city.nearest(p.x,p.z,p.yaw),old=parkedCar||{};
@@ -1172,6 +1245,26 @@ function boot(){
  }
  function worldLine(role,index,distance,origin){
   return sound.line(role,index,distance,origin,audioListener());
+ }
+ function walkerBump(strong,speaker,contact){
+  if(p.paused||p.health<=0)return;
+  const cue=chatter.contact(strong,t);
+  if(cue===false)return;
+  const listener=audioListener();
+  if(!listener)return;
+  return sound.walkerLine(cue,strong,speaker,walkerPosition(speaker,contact,listener.room),listener);
+ }
+ function walkerChat(contact,cue){
+  const listener=audioListener();
+  if(!listener)return 0;
+  const {ped}=contact;
+  return sound.walkerLine(cue,false,ped,walkerPosition(ped,contact,null),listener,true);
+ }
+ function walkerPosition(speaker,contact,room){
+  return ()=>{
+   const point=room?(speaker.visible?speaker.position:null):life.footTargets.find(a=>a.ped===speaker)??contact;
+   return point?{x:point.x,y:point.y+1.45,z:point.z,room}:null;
+  };
  }
  function voicePosition(){
   if(!world.inside)return {x:p.x,y:p.y,z:p.z,room:null};
@@ -1256,7 +1349,7 @@ function boot(){
   if(selector.active){selector.move(dx,dy);return}
   const sensitivity=p.scope?.00094:.0027;
   lookBy(dx*sensitivity,dy*sensitivity);
- },clear,()=>ui.show('pause'),()=>!!world.room&&!world.onHeist&&!world.inRepairShop);
+ },clear,()=>ui.show('pause'));
  // Free travel must never move the Life player, even via a mode switch.
  let lifeReturn=null;
  function applyMode(switching=false){
@@ -1425,7 +1518,7 @@ function boot(){
   if(p.mode===0&&(p.crouch>.05||p.restrained)){
    const scale=p.restrained?0:1-.53*p.crouch;
    input.dir*=scale;input.strafe=(input.strafe||0)*scale;input.jump=false;
-   if(p.restrained)input.boost=false;
+   if(p.restrained||!realNY&&ferry.nearby(p,t))input.boost=false;
   }
   if(desktopWalk&&input.dir&&!p.knockdown){
    const view=p.yaw+p.orbit;
@@ -1437,6 +1530,7 @@ function boot(){
    input.dir=speed*Math.cos(offset);
    input.strafe=speed*Math.sin(offset);
   }
+  input.walkingTarget=pickpocket.walkingTarget;
   const steps=Math.ceil(dt*120);
   for(let i=0;i<steps&&!p.crashed;i++){
    input.frameFraction=(i+1)/steps;
@@ -1449,7 +1543,8 @@ function boot(){
   }
   if(mouse.desktop&&p.mode!==0)p.orbit=wrap(p.orbit+yawBefore-p.yaw);
   if(!mouse.desktop&&!drag&&!(p.mode===0&&p.close)&&(Math.abs(dir)>.1||Math.abs(turn)>.1)&&t-interact>.7){p.orbit=damp(p.orbit,0,1.86,dt);p.pitch=damp(p.pitch,0,1.26,dt)}
-  p.view=p.yaw+p.orbit;
+  // Keep the camera heading independent of the avatar crossing the angle seam.
+  p.view=wrap(p.yaw+p.orbit);
  }
  let windowBlend=0,windowOffset=0;
  const windowRotation=new T.Quaternion(),windowAngles=new T.Euler();
@@ -1461,11 +1556,12 @@ function boot(){
    return frameCamera(showAction&&p.close?{...p,close:false}:p);
   }
   const {enter,car,eye,orientation,fov,start}=transfer;
-  if(transfer.driver?.jack&&t>=start){
+  if(transfer.driver){
    const avatar=models[0],view=-avatar.rotation.y;
    frameCamera({...p,x:avatar.position.x,z:avatar.position.z,view:view+transfer.side*.65,yaw:view,orbit:0,pitch:0,close:false});
-   const blend=1-T.MathUtils.smoothstep(t-start,0,.35);
+   const blend=1-T.MathUtils.smoothstep(t-start+1.35,0,.48);
    camera.position.lerp(eye,blend);camera.quaternion.slerp(orientation,blend);
+   camera.fov=mix(fov,camera.fov,1-blend);camera.updateProjectionMatrix();
    return;
   }
   frameCamera(enter?{...p,...car,mode:1,view:car.yaw,orbit:0,pitch:0,close:false,grounded:true}:p);
@@ -1608,18 +1704,21 @@ function boot(){
   v.y=Math.max(v.y,p.y+(air?1.65:.47));
   if(indoors)v.y=Math.min(v.y,p.y+2.75);
   const walled=f=>{const h=city.obstacle(mix(centerX,v.x,f),mix(centerZ,v.z,f),indoors?.16:.42);return h!==-4&&h>mix(base,v.y,f)-.5};
+  const distance=Math.hypot(v.x-centerX,v.y-base,v.z-centerZ);
+  const steps=Math.max(1,Math.ceil(distance/.25));
   let reach=1;
-  for(let f=.12;f<1;f+=.055){
+  for(let step=1;step<=steps;step++){
+   const f=step/steps;
    if(!walled(f))continue;
-   // Find the wall's edge, so the distance changes smoothly while turning.
-   let lo=f-.055,hi=f;
+   // Refine the first blocked interval and leave a small gap at the wall.
+   let lo=(step-1)/steps,hi=f;
    for(let i=0;i<6;i++){const mid=(lo+hi)/2;if(walled(mid))hi=mid;else lo=mid}
-   reach=Math.max(.12,lo-.04);break;
+   reach=Math.max(0,lo-.08/Math.max(distance,.08));break;
   }
-  // Close in quickly and ease back out, so passing corners and poles never pops.
+  // Pull in immediately at walls and ease back out when the path clears.
   const since=t-camStamp;camStamp=t;
-  camReach=since>=0&&since<.2?damp(camReach,reach,reach<camReach?18:3,since):reach;
-  if(camReach<.999)v.lerpVectors(aim.set(centerX,base,centerZ),v,camReach);
+  camReach=since>=0&&since<.2?Math.min(reach,damp(camReach,reach,3,since)):reach;
+  if(camReach<1)v.lerpVectors(aim.set(centerX,base,centerZ),v,camReach);
   if(aiming){
    camera.position.copy(v);camera.rotation.set(-p.pitch-.023,-p.view,0,'YXZ');return;
   }
@@ -1660,6 +1759,23 @@ function boot(){
  }
  pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,notify:notifyPlayer,
   available:()=>!ui.practicing&&!multiplayer.ride&&!transfer&&!bodyLoot&&!p.callingTow&&!p.towing});
+ const pocketView=new T.Group();
+ scene.add(pocketView);pocketView.visible=false;
+ let pocketAvatar,pocketArm;
+ function drawPocketArm(avatar){
+  if(!p.close||p.mode!==0||!pickpocket.reach)return;
+  if(pocketAvatar!==avatar){
+   pocketView.clear();pocketAvatar=avatar;pocketArm=avatar.userData.makePickpocketArm();
+   pocketView.add(pocketArm.sleeve);
+  }
+  const reach=pickpocket.reach,{sleeve,forearm}=pocketArm;
+  pocketView.position.copy(camera.position);
+  pocketView.quaternion.copy(camera.quaternion);
+  sleeve.position.set(.34,-.56+.23*reach,-.26);
+  sleeve.rotation.set(.66+.96*reach,-.28,.13);
+  forearm.rotation.x=.45-.28*reach;
+  pocketView.visible=true;
+ }
  let prevT=0;
  let previousRide;
  function render(dt){
@@ -1710,7 +1826,13 @@ function boot(){
   $('deathScreen').hidden=deathAt===null||p.paused||t-deathAt<.84;
   stepBodyLoot(dt);
   const specialFrame=renderer.info.render.frame;
-  if(world.special(dt,t,clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),deathAt===null?null:t-deathAt,deathHeading)){
+  const indoorForward=clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1);
+  const indoorStrafe=mouse.desktop?
+   clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1):
+   +(keys.has('KeyD')||keys.has('ArrowRight'))-+(keys.has('KeyA')||keys.has('ArrowLeft'));
+  const indoorTurn=mouse.desktop?0:
+   clamp(+(touchKeys.has('KeyD')||touchKeys.has('ArrowRight'))-+(touchKeys.has('KeyA')||touchKeys.has('ArrowLeft'))+stickX,-1,1);
+  if(world.special(dt,t,indoorForward,indoorStrafe,indoorTurn,deathAt===null?null:t-deathAt,deathHeading)){
    updateArrestVisuals();
    chatter(p,life.footTargets,t,cityClock.minutes,true);
    const listener=audioListener();
@@ -1731,13 +1853,23 @@ function boot(){
   p.eyeDrop=p.mode===0?.44*p.crouch+.67*(p.stagger||0)+.9*fall:0;
   if(p.mode===0&&!transfer)world.blockDoor(p);
   if(p.towing)world.towStep(dt);
+  if(!realNY&&!p.paused&&!p.ride&&!ride&&p.mode===0&&p.health&&!p.crashed&&!p.restrained&&!p.knockdown&&
+    !transfer&&!bodyLoot&&!p.towing&&!world.busy&&!world.onHeist){
+   const terminal=ferry.nearby(p,t),crossing=ferry.walkGangway(terminal,t,p);
+   if(crossing?.board){clear();ferry.start(terminal,t,p)}
+   if(crossing?.caught)notifyPlayer('The ferry guard caught you and denied boarding');
+   if(crossing?.line!=null){
+    const origin={x:terminal.x+(terminal.hudson?0:3),y:1.8,z:terminal.z+(terminal.hudson?3:0)};
+    sound.ferryGuard(crossing.line,origin,audioListener());
+   }
+  }
   if(!realNY&&ferry.update(t,p))restart();
   record.hidden=realNY||p.mode!==1||!jumpBest;
   if(t>=jumpUntil)jumpResult.hidden=true;
-  rideButton.hidden=p.paused||!!(p.lifeMode&&p.ride?.ferry)||!(p.ride||nearbyRide());
+  const stop=p.ride?null:nearbyRide();
+  rideButton.hidden=p.paused||!!(p.lifeMode&&p.ride?.ferry)||!(p.ride||stop);
   if(!rideButton.hidden){
-   const stop=nearbyRide();
-   rideButton.textContent=p.ride?.ferry?'Arrive now · '+p.ride.left+'s left':p.ride?'E · Exit ride':stop?.berth?'E · Board for '+ferryStops[stop.i^1].name:'E · Ride '+stop?.name;
+   rideButton.textContent=p.ride?.ferry?'Arrive now · '+p.ride.left+'s left':p.ride?'E · Exit ride':stop?.berth?'E · Pay $'+ferryFare+' · '+ferryStops[stop.i^1].name:'E · Ride '+stop?.name;
   }
   refreshPicker();
   $('ferryView').hidden=p.paused||!p.ride?.ferry;
@@ -1786,7 +1918,7 @@ function boot(){
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
-  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t,world.inside?.kind==='Garage'?(world.atShop()||world.inside):p.mode===1&&p.stolen?world.atShop():null);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t);weather(dt,p,display.quality);
+  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t,world.inside?.kind==='Garage'?(world.atShop()||world.inside):p.mode===1&&p.stolen?world.atShop():null);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t,camera.position);weather(dt,p,display.quality);
   // A fixed pedestrian near plane loses centimetre-scale road layers at altitude.
   // Keep the nearest part of the aircraft in view when zoomed or pushed by walls.
   const near=p.mode===2&&!p.crashed?clamp(Math.min(p.clearance*.02,camera.position.distanceTo(p)*.42),.19,8):.19;
@@ -1818,7 +1950,9 @@ function boot(){
   updateArrestVisuals();
   if(updateMirror&&(!drewReflection||forceReflection))rearView(mirrorActive);
   if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&p.health>0&&!p.knockdown&&!p.cuffing&&!pursuit.escapeGrip());
+  drawPocketArm(active);
   const before=renderer.info.render.frame;renderer.render(scene,camera);
+  pocketView.visible=false;
   world.drawVenue?.();
   if(renderer.info.render.frame!==before)optics(dt);
   if(practiceStart)ui.practiceMotion(practiceStart,

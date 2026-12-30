@@ -212,7 +212,7 @@ function fitStoreAlley(scene,city,place,spec){
 }
 // Build only the room being visited. Static furnishings share geometry by finish.
 function roomScene(place,floor,style,top=0,serviceCar=null){
- const scene=new T.Scene(),walls=[],directory=[],motion=[],batches=new Map(),signs=new Map();
+ const scene=new T.Scene(),walls=[],directory=[],motion=[],guests=[],batches=new Map(),signs=new Map();
  const color=new T.Color(),matrix=new T.Object3D(),random=seeded(371+Math.round(Math.abs(place.x*17+place.z*7)));
  const mall=place.kind==='Mall'&&shoppingCenters[place.name];
  const white=0xf8f5eb,ink=0x202936,brass=0xc39352,wood=0x91583a;
@@ -256,22 +256,29 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
  function stop(name,x,z,yaw=0,level=0,action='',pitch=0){
   directory.push({name,x,z,yaw,level,action,pitch});
  }
- function guest(x,y,z,walk=0,yaw=PI,duty=null){
+ function guest(homeX,homeY,homeZ,walk=0,heading=PI,duty=null){
   const n=motion.length,person=createWalker(n%5,n%3,false,duty);
   scene.add(person);const phase=random()*6.28;
-  person.position.set(x,y,z);person.rotation.y=yaw;
+  person.position.set(homeX,homeY,homeZ);person.rotation.y=heading;
+  const visitor={person,bumpAt:-Infinity,force:0,dx:0,dz:0};
+  guests.push(visitor);
   motion.push((t,dt)=>{
-   if(person.userData.held){person.userData.update(t,dt,0);return}
    if(person.userData.held){person.userData.update(t,dt,0);return}
    if(person.userData.flee){
     person.rotation.y=PI;person.position.z+=dt*4.8;
     person.visible=person.position.z<person.userData.flee;person.userData.update(t,dt,5);return;
    }
-   if(walk){
-    const d=(phase*walk+t*(1+n%5*.11))%(walk*4);
-    person.position.z=z+walk-Math.abs(d-walk*2);person.rotation.y=d<walk*2?PI:0;
+   const age=t-visitor.bumpAt,position=person.position;
+   const base=walk?(phase*walk+t*(1+n%5*.11))%(walk*4):0;
+   const step=T.MathUtils.smoothstep(age,0,.28)*(1-T.MathUtils.smoothstep(age,.45,1.12));
+   const X=homeX+visitor.dx*step,Z=(walk?homeZ+walk-Math.abs(base-walk*2):homeZ)+visitor.dz*step;
+   const player={x,z};
+   if(Math.abs(y-homeY)>.95||!walkerBlocks(position.x,position.z,X,Z,player,.63)){
+    if(!step||walkHeight(X,Z,homeY)!==null)position.set(X,homeY,Z);
    }
-   person.userData.update(t,dt,walk?1.25:0);
+   person.rotation.y=age<.55?Math.atan2(position.x-player.x,position.z-player.z):walk?(base<walk*2?PI:0):heading;
+   const stagger=visitor.force*Math.sin(PI*clamp(age/.4,0,1));
+   person.userData.update(t,dt,walk?1.25:step>.01?1.5:0,0,{stagger});
   });
   return person;
  }
@@ -472,7 +479,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    drawBayVehicle(truck,pose.truckOffset,0,0,()=>renderer.render(scene,camera));
   });
  }
- const api={compose:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+ const api={compose:null,onWalkerBump:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
   restorePose(pose){
    if(!pose)return;
    const {x:X,y:Y,z:Z,yaw:heading,pitch:look}=pose;
@@ -482,19 +489,34 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    x=X;y=h;z=Z;yaw=heading;pitch=clamp(look,-.98,.98);
    forward=side=0;
   },
-  render(camera,renderer,t,dt,dir,turn,drag,lift,run=false,weapon=null,avatar,crouch=0,deathAge=null,deathHeading=yaw){
+  render(camera,renderer,t,dt,dir,strafe,turn,drag,lift,run=false,weapon=null,avatar,crouch=0,deathAge=null,deathHeading=yaw){
    if(deathAge!==null)forward=side=0;
-   const strafe=matchMedia('(pointer:fine)').matches?turn:0;
-   yaw+=(turn-strafe)*dt*2.06+drag;pitch=clamp(pitch+lift,-.98,.98);
+   yaw+=turn*dt*2.06+drag;pitch=clamp(pitch+lift,-.98,.98);
    const speed=(crouch>.05?2.75*(1-.53*crouch):run?8.25:2.75)/Math.max(1,Math.hypot(dir,strafe));
    const blend=1-Math.exp(-dt*(dir||strafe?12:17));
    forward+=(dir*speed-forward)*blend;side+=(strafe*speed-side)*blend;
    const steps=Math.max(1,Math.ceil(Math.hypot(forward,side)*dt/.16));
    const s=Math.sin(yaw),c=Math.cos(yaw),ox=x,oz=z;
+   function hitsGuest(X,Z,Y){
+    for(const guest of guests){
+     const {person}=guest,position=person.position;
+     if(!person.visible||Math.abs(person.rotation.x)>1||Math.abs(position.y-Y)>.95||
+        !walkerBlocks(x,z,X,Z,position,.63))continue;
+     if(!person.userData.held&&!person.userData.flee&&t-guest.bumpAt>=1.15){
+      const distance=Math.hypot(position.x-x,position.z-z)||1;
+      const strong=Math.hypot(forward,side)>=4.4,step=strong?.82:.52;
+      guest.bumpAt=t;guest.force=strong?.55:.28;
+      api.onWalkerBump?.(strong,person);
+      guest.dx=step*(position.x-x)/distance;guest.dz=step*(position.z-z)/distance;
+     }
+     return true;
+    }
+    return false;
+   }
    for(let i=0;i<steps;i++){
     const X=x+(forward*s+side*c)*dt/steps,Z=z+(side*s-forward*c)*dt/steps;
-    const a=walkHeight(X,z);if(a!==null){x=X;y=a}
-    const b=walkHeight(x,Z);if(b!==null){z=Z;y=b}
+    const a=walkHeight(X,z);if(a!==null&&!hitsGuest(X,z,a)){x=X;y=a}
+    const b=walkHeight(x,Z);if(b!==null&&!hitsGuest(x,Z,b)){z=Z;y=b}
    }
    if(!weapon&&deathAge===null){
     // Walking at the door of a walk-in venue opens it.
@@ -523,7 +545,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    if(elevator){
     ride=elevator.update(x,z,dt);riding=elevator.inside(x,z);
     // Once aboard and standing still, turn to face the doors.
-    if(riding&&!dir&&!turn&&!weapon){const gap=Math.atan2(Math.sin(PI-yaw),Math.cos(PI-yaw));yaw+=gap*(1-Math.exp(-7*dt));pitch=0}
+    if(riding&&!dir&&!strafe&&!turn&&!weapon){const gap=Math.atan2(Math.sin(PI-yaw),Math.cos(PI-yaw));yaw+=gap*(1-Math.exp(-7*dt));pitch=0}
    }
    if(riding&&!weapon&&deathAge===null)elevator.view(camera,x,y,ride.shake||0);
    else follow(camera,dt,!!weapon,crouch,deathAge===null?0:T.MathUtils.smoothstep(deathAge,0,1.4));

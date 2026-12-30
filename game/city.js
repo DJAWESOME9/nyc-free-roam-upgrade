@@ -44,7 +44,8 @@ function createCity(scene,renderer,atmos) {
  const {mat,bake}=cityMaterial(atmos),shops=streetShops(scene,mat);
  const regional=buildRegionalBlocks(),midtown=buildMidtownBlocks();
  let M=new MeshBatch(),skipCollider=false;
- const updates=[],groundPaths=[],context={scene,M,collider,trees,updates,groundPaths};
+ const {add:breakable,props,update:updateDebris}=breakableMeshes(scene,mat,ground);
+ const updates=[],groundPaths=[];
  function flush(batch=M){
   for(let n=0;n<batch.v.length;n+=12)batch.v[n+1]+=upland(batch.v[n],batch.v[n+2]);
   const mesh=batch.finish(scene,mat);
@@ -146,14 +147,31 @@ function createCity(scene,renderer,atmos) {
  function collider(x,z,w,d,h){
   if(skipCollider)return;
   let ob={publicLot:true,x,z,w:w/2,d:d/2,h:h+upland(x,z)};colliders.push(ob);
+  indexCollider(ob);
+  return ob;
+ }
+ function indexCollider(ob){
+  const {x,z}=ob;
   for(let i=Math.floor((x-ob.w-9)/DX);i<=Math.floor((x+ob.w+9)/DX);i++)for(let j=Math.floor((z-ob.d-9)/DZ);j<=Math.floor((z+ob.d+9)/DZ);j++){
    let key=i*1000+j;if(!hitGrid.has(key))hitGrid.set(key,[]);hitGrid.get(key).push(ob);
   }
-  return ob;
  }
+ updates.push(updateDebris);
+ function barrier(x,y,z,w,h,d,color,breakSpeed,base=y){
+  const alongX=w>d,length=alongX?w:d,sections=Math.ceil(length/5),span=length/sections;
+  for(let i=0;i<sections;i++){
+   const offset=(i+.5)*span-length/2,X=x+(alongX?offset:0),Z=z+(alongX?0:offset);
+   const width=alongX?span:w,depth=alongX?d:span;
+   const ob=breakable(X,base,Z,width,depth,y+h-base,breakSpeed,
+    M=>M.box(0,y-base,0,width,h,depth,color));
+   // Preserve the waterfront obstacle queries used by navigation and flight.
+   indexCollider(ob);
+  }
+ }
+ const context={scene,M,collider,barrier,breakable,trees,updates,groundPaths};
  for(const a of airports)buildAirport(context,a);
  function obstacle(x,z,radius=0){
-  let h=-4;const list=hitGrid.get(idx(x,z));if(list)for(let o of list)if(Math.abs(x-o.x)<o.w+radius&&Math.abs(z-o.z)<o.d+radius&&!(o.storefront&&shops.free(o,x,z,radius)))h=Math.max(h,o.h);return h
+  let h=-4;const list=hitGrid.get(idx(x,z));if(list)for(let o of list)if(!o.broken&&Math.abs(x-o.x)<o.w+radius&&Math.abs(z-o.z)<o.d+radius&&!(o.storefront&&shops.free(o,x,z,radius)))h=Math.max(h,o.h);return h
  }
  function roof(x,z,w,d,h,big){
   const c=choose([0xaba8a0,0x959493,0x7d8689,0xb9b4a7,0x898476]);
@@ -497,7 +515,7 @@ function createCity(scene,renderer,atmos) {
   for(const s of [-1,1])if(!has(i+s,j)){
    const edge=x+(s==1?DX:0);
    M.box(edge+s*14.5,0,z+DZ/2,9,.24,DZ,0xaaa69b,-1,0xc8bcaa);
-   if(!ferryStops.some(stop=>stop.hudson&&stop.shore===edge&&stop.z===z+DZ/2))if(!(i===-13&&(j===-19||j===1)&&s===1))if(![408,-612,714,1224,-3060,-2040,4182].some(v=>v>=z&&v<=z+DZ))M.box(edge+s*18.6,.24,z+DZ/2,.62,.83,DZ,0x716c68);
+   if(!ferryStops.some(stop=>stop.hudson&&stop.shore===edge&&stop.z===z+DZ/2))if(!(i===-13&&(j===-19||j===1)&&s===1))if(![408,-612,714,1224,-3060,-2040,4182].some(v=>v>=z&&v<=z+DZ))barrier(edge+s*18.6,.24,z+DZ/2,.62,.83,DZ,0x716c68,14);
    if(j%3==0&&j!=12&&j!=6&&i<15&&i>-15){
     const len=rr(43,106);M.box(edge+s*(len/2+19),-3.2,z+DZ*.5,len,3.6,32,0x898985,-1,0xa19785);
     for(let f=-1;f<=1;f+=2)for(let u=5;u<len;u+=14)M.box(edge+s*(u+19),-3.5,z+DZ*.5+f*16,.88,4.79,.9,0x665344)
@@ -722,5 +740,5 @@ function createCity(scene,renderer,atmos) {
   }else if(Math.abs(bx-DX/2)<1.6||Math.abs(bz-DZ/2)<1.6)return 'gravel';
   return 'grass';
  }
- return {shore,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearest,obstacle,onLand,crossing,district,colliders};
+ return {shore,props,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,nearest,obstacle,onLand,crossing,district,colliders};
 }

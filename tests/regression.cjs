@@ -73,6 +73,19 @@ player.towTruck=null;
 for(let i=180;i<230;i++)towing(.05,20,0,90,i*.05,player,c=>{car=c});
 assert(car.x>70,'Resume once the truck leaves');
 console.log('Traffic yields to tow truck and resumes.');
+{
+ const laneRoads=[
+  {x1:0,z1:0,x2:400,z2:0,dx:400,dz:0,len:400,kind:1,width:10,dir:1,name:1},
+  {x1:400,z1:0,x2:800,z2:0,dx:400,dz:0,len:400,kind:1,width:10,dir:1,name:1}
+ ];
+ const follow=manhattanTraffic(laneRoads,()=>.3,()=>({}));
+ let driver;
+ follow(.05,420,0,0,1,{mode:2},c=>{driver=c});
+ assert(driver);
+ const tow={mode:2,towHeading:Math.PI/2,towTruck:{x:driver.x-30,y:0,z:1.65}};
+ follow(.05,420,0,0,1.05,tow,()=>{});
+ assert(driver.lane===1&&driver.speed>8,'Moving traffic changes lanes to clear the tow lane');
+}
 for(const emergency of ['ambulance','responder']){
  const fleet=manhattanTraffic(streets,()=>.20,()=>({}));
  const scene={mode:1,ambulance:{x:90,z:90},responder:{x:90,z:90},[emergency]:{x:70,z:0}};
@@ -193,3 +206,23 @@ assert(life.footTargets.some(a=>nearActors.includes(a.ped)&&a.ped.outfit!==undef
 assert(distantBatches.some(batch=>batch.count>0),'Extended-range walkers submit the lighter meshes');
 assert(closeBatches.every(batch=>batch.count===0),'No close-up walkers are submitted beyond 125 metres');
 console.log('Extended-range pedestrians retain their identities and use lighter animated meshes.');
+
+const clearLife=ground.window.createLife(new THREE.Scene(),[edge(0,0,100,0)],[],[],{venues:[],ground:()=>0,obstacle:()=>0});
+const observer={x:50,y:0,z:0,mode:0,yaw:0};
+clearLife(0,0,observer.x,observer.z,observer,camera);
+const approaching=clearLife.footTargets.find(a=>a.fx===1&&a.x<85);
+assert(approaching,'A walker is approaching from the left');
+const blocker={x:approaching.x+4,y:approaching.y,z:approaching.z,yaw:Math.PI/4};
+observer.responder=blocker;
+const walkerAt=()=>clearLife.footTargets.find(a=>a.ped===approaching.ped);
+for(let i=1;i<=180;i++){
+ clearLife(1/30,i/30,observer.x,observer.z,observer,camera);
+ const a=walkerAt(),dx=a.x-blocker.x,dz=a.z-blocker.z;
+ assert(Math.abs((dx+dz)*Math.SQRT1_2)>=1.39||Math.abs((dx-dz)*Math.SQRT1_2)>=2.74,
+  'Walker stays outside the rotated car footprint');
+}
+assert(walkerAt().x<blocker.x,'Walker waits for the car to clear');
+observer.responder=null;
+for(let i=181;i<=240;i++)clearLife(1/30,i/30,observer.x,observer.z,observer,camera);
+assert(walkerAt().x>blocker.x,'Walker resumes once the car clears');
+console.log('Pedestrians wait outside an occupied path and resume when the vehicle clears.');

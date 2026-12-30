@@ -3,11 +3,12 @@
 // both its glass and its furnished room are in the scene.
 function streetShops(scene,material){
  const mask=material.uniforms.shopMask.value,flags=mask.image.data;
- const tiles=new Map(),live=new Map(),tile=80;
+ const tiles=new Map(),live=new Map(),registers=new Map(),tile=80;
  const key=(x,z)=>x*65536+z;
  const nightT=material.uniforms.nightT;
  const signs=shopSigns();
  const cube=new T.BoxGeometry(),pane=new T.PlaneGeometry(1,1);
+ const clerks=[],robberies=new Map(),calls=[];
  const glass=new T.ShaderMaterial({
   transparent:true,depthWrite:false,uniforms:{nightT},
   vertexShader:`varying vec3 world,axis;
@@ -75,7 +76,7 @@ function streetShops(scene,material){
   }
   // Limit uploads when travelling quickly or teleporting to another district.
   for(let n=0;n<2&&queue.length;n++){
-   const spec=queue.pop(),room=shopFloor(spec,cube,pane,glass,nightT,signs);
+   const spec=queue.pop(),room=shopFloor(spec,cube,pane,glass,nightT,signs,clerks,registers);
    scene.add(room);live.set(spec.id,room);
    room.userData.site=spec.b;
   }
@@ -106,10 +107,13 @@ function streetShops(scene,material){
   for(const room of live.values())if(room.userData.site.host===host&&room.visible&&fits(room,x,z,r))return true;
   return false;
  }
+ function insideRoom(room,p){
+  const {depth,width}=room.userData.walk,[s,d]=local(room,p.x,p.z);
+  return d>.05&&d<depth+.1&&Math.abs(s)<=width/2-d+.2&&Math.abs(p.y-room.position.y)<3;
+ }
  function occupied(p){
   for(const room of live.values()){
-   const {doors,depth,width}=room.userData.walk,[s,d]=local(room,p.x,p.z);
-   if(doors.length&&d>.05&&d<depth+.1&&Math.abs(s)<=width/2-d+.2&&Math.abs(p.y-room.position.y)<3)return room;
+   if(room.visible&&room.userData.walk.doors.length&&insideRoom(room,p))return room;
   }
   return null;
  }
@@ -123,14 +127,62 @@ function streetShops(scene,material){
  function walk(t,p){
   const dt=clamp(t-clock,0,.1);clock=t;
   walking=p.mode===0&&!p.ride&&!p.roofWalk&&p.y<3;
+  for(const [room,robbery] of robberies){
+   if(insideRoom(room,p))continue;
+   robberies.delete(room);
+   for(const till of robbery.tills)till.balance.nextDeposit=t+45+Math.random()*45;
+   if(p.health&&!p.crashed&&p.police){
+    for(const till of robbery.tills)till.pose('calling');
+    calls.push({until:t+3,tills:robbery.tills});
+    robbery.report?.();
+   }else for(const till of robbery.tills)till.pose('idle');
+  }
+  for(let i=calls.length-1;i>=0;i--){
+   if(t<calls[i].until)continue;
+   for(const till of calls[i].tills)till.pose('idle');
+   calls.splice(i,1);
+  }
   for(const room of live.values())for(const door of room.userData.walk.doors){
+   if(door.till)refillRegister(door.till,t);
    const want=walking&&Math.hypot(p.x-door.x,p.z-door.z)<2.6?1:0;
    if(door.open===want)continue;
    door.open=clamp(door.open+(want?dt:-dt)*3.5,0,1);
    door.leaves.forEach((leaf,i)=>leaf.position.x=door.s+(i?1:-1)*door.half*(.5+door.open*.92));
   }
  }
- return {register,update(t,p){update(t,p);walk(t,p)},free,inside:p=>!!occupied(p),leave};
+ function nearbyRegister(p){
+  if(p.mode!==0||p.roofWalk||p.ride)return null;
+  const room=occupied(p);if(!room)return null;
+  const [s,d]=local(room,p.x,p.z);
+  const till=room.userData.walk.doors.find(a=>a.till&&Math.abs(s-a.s)<.95&&d<a.till.depth&&a.till.depth-d<1.4)?.till;
+  if(!till)return null;
+  return {
+   id:till.id,cash:till.balance.cash,
+   take(report){
+    const {balance}=till,amount=balance.cash;
+    if(!amount)return 0;
+    balance.cash=0;
+    balance.nextDeposit=Infinity;
+    balance.limit=till.base+Math.floor(Math.random()*36);
+    registers.set(till.id,balance);
+    till.drawer.position.z=-till.depth+.32;
+    till.pose('surrender');
+    if(!robberies.has(room))robberies.set(room,{report,tills:[]});
+    robberies.get(room).tills.push(till);
+    return amount;
+   }
+  };
+ }
+ return {register,update(t,p){update(t,p);walk(t,p)},free,inside:p=>!!occupied(p),leave,nearbyRegister};
+}
+
+function refillRegister(till,t){
+ const {balance}=till;
+ while(t>=balance.nextDeposit){
+  balance.cash=Math.min(balance.limit,balance.cash+5+Math.floor(Math.random()*14));
+  balance.nextDeposit=balance.cash===balance.limit?Infinity:balance.nextDeposit+8+Math.random()*8;
+  till.drawer.position.z=-till.depth+.12;
+ }
 }
 
 let shopMetal;
@@ -149,7 +201,7 @@ function shopSigns(){
  });
  const tex=new T.CanvasTexture(canvas);tex.flipY=false;tex.anisotropy=4;return tex;
 }
-function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
+function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,clerks,registers){
  const nx=side<2?0:sign,nz=side<2?sign:0;
  if(b.host?.venue){
   // The venue draws its own room; only its front wall opens.
@@ -164,7 +216,7 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
  const floor=document.createElement('canvas');floor.width=256;floor.height=64;
  const ctx=floor.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,256,64);
  ctx.scale(256/width,64/depth);ctx.translate(width*.5,0);
- const solids=[];
+ const solids=[],checkouts=[];
  function box(x,y,d,w,h,l,color,type=0,angle=0){
   if(y<.5&&h>.3&&type!==1&&!angle&&d>.12)solids.push([x,d,w/2,l/2]);
   offset.push(x,y+h/2,-d);span.push(w,h,l);
@@ -251,33 +303,41 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
     for(let j=0;j<sections;j++)stock(rear+(j-(sections-1)/2)*rw/sections,depth-.28,rw/sections,ceiling>3?5:4);
    }
   }
-  const [middle,mw]=bounds(depth*.61+.32);
-  const counter=middle+mw*.14,cw=Math.min(5,mw*.49);
+  // In walk-in retail bays, line up the checkout with the facade opening.
+  const retail=!lobby&&!portalOnly&&depth>=2.8;
+  const entry=start+bay*.577;
+  const checkoutDepth=retail?Math.min(depth*.55,depth-1.45):depth*.61;
+  const [middle,mw]=bounds(checkoutDepth+.38);
+  const counter=retail?entry:middle+mw*.14;
+  const cw=retail?Math.min(3.1,2*(mw/2-Math.abs(counter-middle))-.2):Math.min(5,mw*.49);
+  if(retail)checkouts[i]={depth:checkoutDepth,style};
   if(mw>1.4){
-   box(counter,0,depth*.61,cw,.92,.67,color,2);
-   box(counter,.91,depth*.61,cw+.1,.086,.77,oak,2);
-   box(counter,.81,depth*.61-.346,cw,.024,.024,brass);
-   box(counter,.996,depth*.61,.12,.23,.13,iron);
-   box(counter,1.16,depth*.61,.42,.26,.07,iron);
-   box(counter,1.18,depth*.61-.039,.38,.21,.01,0x94c0c1,3);
+   box(counter,0,checkoutDepth,cw,.92,.67,color,2);
+   box(counter,.91,checkoutDepth,cw+.1,.086,.77,oak,2);
+   box(counter,.81,checkoutDepth-.346,cw,.024,.024,brass);
+   box(counter,.996,checkoutDepth,.12,.23,.13,iron);
+   box(counter,1.16,checkoutDepth,.42,.26,.07,iron);
+   box(counter,1.18,checkoutDepth-.039,.38,.21,.01,0x94c0c1,3);
    if(cw>2.5){
     // Espresso machine or checkout display and a bank of small items.
     const side=counter-cw*.29;
-    box(side,1,depth*.61,.89,.075,.46,iron);
+    box(side,1,checkoutDepth,.89,.075,.46,iron);
     if(cafe){
-     box(side,1.075,depth*.61+.13,.88,.46,.19,0x889194);
-     box(side,1.39,depth*.61,.89,.18,.45,color);
-     for(const s of [-1,1])box(side+s*.22,1.075,depth*.61-.1,.14,.165,.14,ivory);
+     box(side,1.075,checkoutDepth+.13,.88,.46,.19,0x889194);
+     box(side,1.39,checkoutDepth,.89,.18,.45,color);
+     for(const s of [-1,1])box(side+s*.22,1.075,checkoutDepth-.1,.14,.165,.14,ivory);
     }else{
-     for(let j=-2;j<=2;j++)box(side+j*.15,1.075,depth*.61,.137,.22+random()*.14,.19,goods[j+2],4);
+     for(let j=-2;j<=2;j++)box(side+j*.15,1.075,checkoutDepth,.137,.22+random()*.14,.19,goods[j+2],4);
     }
    }
-   if(!cafe&&!boutique&&!lobby&&mw>3)stock(middle-mw*.32,depth*.61,mw*.3,3);
+   if(!retail&&!cafe&&!boutique&&!lobby&&mw>3)stock(middle-mw*.32,checkoutDepth,mw*.3,3);
   }
   const [front,fw]=bounds(1.49);
   if(fw<1.15||depth<2.8)continue;
   for(const s of [-1,1]){
    const x=front+s*Math.min(3.25,fw*.27);
+   const frontage=cafe&&fw>3.8?.9:Math.max(.45,Math.min(2.5,fw*.36)/2);
+   if(retail&&Math.abs(x-entry)<frontage+.95)continue;
    if(cafe||lobby){
     // Tables, upholstered chairs and little brass lamps.
     box(x,0,1.01,.45,.055,.45,iron);
@@ -316,16 +376,17 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
  if(!portalOnly&&depth>=2.8)for(let i=0;i<bays;i++){
   // Where the facade's sill already leaves a gap; lobbies use the middle arch.
   let s,half=0;
-  for(const at of b.kind>=32?[.5]:[.577,.423]){
+  for(const at of checkouts[i]?[.577]:b.kind>=32?[.5]:[.577,.423]){
    s=(i+at)*bay-width/2;half=Math.min(.85,bay*.064);
-   for(const [X,D,hx,hl] of solids)if(D-hl<1.7)half=Math.min(half,Math.abs(X-s)-hx);
+   const entryDepth=checkouts[i]?checkouts[i].depth-.4:1.7;
+   for(const [X,D,hx,hl] of solids)if(D-hl<entryDepth)half=Math.min(half,Math.abs(X-s)-hx);
    if(half>=.45)break;
   }
   if(half<.45)continue;
   for(const k of [-1,1])box(s+k*(half+.045),0,.042,.09,ceiling,.12,brass);
   box(s,2.62,.042,half*2,.09,.12,brass);
   box(s,.012,.4,half*1.9,.018,.7,0x5a2e2a);
-  doors.push({s,half,open:0,leaves:[]});
+  doors.push({s,half,open:0,leaves:[],checkout:checkouts[i],bay:i});
  }
  const geo=new T.InstancedBufferGeometry();
  geo.index=cube.index.clone();geo.setAttribute('position',cube.attributes.position.clone());
@@ -355,6 +416,42 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs){
    door.leaves.push(leaf);
   }
   from=door.s+door.half;
+  if(door.checkout){
+   const {depth:checkoutDepth,style}=door.checkout;
+   const tillId=id+':'+door.bay,base=45+style*7;
+   const balance=registers.get(tillId)??{cash:base,limit:base,nextDeposit:Infinity};
+   const drawer=new T.Mesh(cube,metal);
+   drawer.scale.set(.46,.12,.35);
+   drawer.position.set(door.s,1.058,-checkoutDepth+.12+(balance.cash?0:.2));
+   room.add(drawer);
+   const variant=style%3;
+   clerks[variant]??=createWalker(variant,variant,false,['','','STAFF',0x657382,0x1b2534,0xffdc85,'apron']);
+   const template=clerks[variant];
+   let clerk;
+   function pose(state){
+    template.userData.surrender=state==='surrender';
+    template.userData.update(0,0);
+    let phone;
+    if(state==='calling'){
+     phone=new T.Mesh(cube,metal);
+     phone.scale.set(.067,.125,.018);
+     phone.position.set(.015,.02,0);
+     const hand=template.sockets.hands[1];
+     hand.add(phone);
+     template.userData.reachFor(template.localToWorld(new T.Vector3(.103,1.57,-.085)),1,1);
+    }
+    clerk?.removeFromParent();
+    clerk=template.clone();
+    phone?.removeFromParent();
+    clerk.name='Store clerk';
+    clerk.userData.pose=state;
+    clerk.rotation.y=Math.PI;
+    clerk.position.set(door.s,0,-checkoutDepth-.69);
+    room.add(clerk);
+   }
+   pose('idle');
+   door.till={id:tillId,depth:checkoutDepth,drawer,pose,base,balance};
+  }
   door.x=room.position.x+nz*door.s;door.z=room.position.z-nx*door.s;
  }
  sheet((from+width/2-.02)/2,width/2-.02-from);

@@ -234,8 +234,7 @@ function freeLife(ctx){
  function message(who,body,app){
   data.messages.unshift({who,body,app,time:formatCityTime(clock.minutes)});data.messages.splice(10);save();
  }
- function lootCash(amount){
-  const label='Cash from body';
+ function lootCash(amount,label='Cash from body'){
   if(data.sandbox){
    data.lootTotal=(data.lootTotal||0)+amount;
    post(amount,label);say(label+' · +'+money(amount));
@@ -1003,6 +1002,7 @@ function freeLife(ctx){
   if(menu)close();
   if(room)room.dispose();
   inside=a;floor=n;room=arrival?.room??(a.embed&&!n&&!shopVisit?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a),shopVisit?models[1]:null));
+  room.onWalkerBump=ctx.walkerBump;
   // The street is only drawn behind the room for someone who walked in from it.
   room.compose=!shopVisit&&a.embed&&!n&&(arrival||Math.hypot(p.x-a.x,p.z-a.z)<8)?composeFor(a):null;
   if(arrival)room.arrive(arrival.side);
@@ -1509,7 +1509,7 @@ function freeLife(ctx){
    if(target)say('Follow the marker to Terminal 4 · E to enter');
   }
  }
- function special(dt,t,dir,turn,deathAge,deathHeading){
+ function special(dt,t,dir,strafe,turn,deathAge,deathHeading){
   if(trip){
    rail.ambient(t,p);
    if(trip.cab){driveTrain(dt,dir);if(!trip)return true}
@@ -1520,7 +1520,7 @@ function freeLife(ctx){
   }
   if(!inside)return false;
   if(deathAge!==null&&room){
-   room.render(camera,renderer,t,dt,0,0,0,0,false,null,models[0],p.crouch,deathAge,deathHeading);
+   room.render(camera,renderer,t,dt,0,0,0,0,0,false,null,models[0],p.crouch,deathAge,deathHeading);
    return true;
   }
   if(bayUnload){
@@ -1536,7 +1536,7 @@ function freeLife(ctx){
   heists.tick();heists.tickLock(dt);
   const picking=heists.picking;
   if(heists.indoors){
-   room.render(camera,renderer,t,dt,heists.grabbed||picking?0:dir,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),heists.weapon,models[0],p.crouch);
+   room.render(camera,renderer,t,dt,heists.grabbed||picking?0:dir,heists.grabbed||picking?0:strafe,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),heists.weapon,models[0],p.crouch);
    dragX=dragY=0;heists.updateRoom(dt);return true;
   }
   if(jail>0){jail=Math.max(0,jail-dt);bar.firstChild.textContent='In custody · '+Math.ceil(jail)+'s';if(!jail){leave();say('Released from custody')} }
@@ -1544,7 +1544,7 @@ function freeLife(ctx){
    bar.firstChild.textContent='Police searching outside';
   }
   const armed=indoorGunDrawn()&&!room.exiting;
-  const crossed=room?.render(camera,renderer,t,dt,picking?0:dir,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),armed?indoorAimPose:null,models[0],p.crouch);
+  const crossed=room?.render(camera,renderer,t,dt,picking?0:dir,picking?0:strafe,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),armed?indoorAimPose:null,models[0],p.crouch);
   if(crossed?.floor!==undefined){if(!jail)rideTo(crossed.floor);return true}
   if(crossed&&!jail){leave(true);return true}
   heists.aimAtCashier(dt,armed&&!menu&&!p.paused);
@@ -2411,5 +2411,5 @@ function freeLife(ctx){
   data.lootTotal=(data.lootTotal||0)+amount;
   post(amount,label);say(label+' · +'+money(amount));
  }
- return {drawVenue,wheel,lootCash,pickpocketCash,pickpocketDialogue:heists.pickpocketRadio,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,sidePosition:heists.sideSnapshot,restoreSide:heists.restoreSide,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ return {drawVenue,wheel,lootCash,pickpocketCash,pickpocketDialogue:heists.pickpocketRadio,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,sidePosition:heists.sideSnapshot,restoreSide:heists.restoreSide,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,shopPay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

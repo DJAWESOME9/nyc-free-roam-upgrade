@@ -140,6 +140,14 @@ function createHarbor(scene,ferry) {
   for(let i=0;i<colors.count;i++)if(Math.abs(colors.getX(i)-base.r)<.001&&Math.abs(colors.getY(i)-base.g)<.001)
     colors.setXYZ(i,paint.r,paint.g,paint.b);
   const commuters=ferryPassengers(group);
+  const uniform=['Ferry terminal','','SECURITY',0x355471,0x202e3d,0xe9c477,'officer'];
+  const guards=ferryStops.map(stop=>{
+    const guard=createWalker(0,0,false,uniform);
+    guard.name='Ferry security';
+    guard.position.set(stop.x+(stop.hudson?0:3),.21,stop.z+(stop.hudson?3:0));
+    group.add(guard);
+    return guard;
+  });
   // Small sloops. The sails curve out from the line of the mast and boom.
   hull(14.8,4.07,1.291,white,0,true);
   box(0,1.558,.671,3.083,.618,6.179,white);
@@ -260,8 +268,12 @@ function createHarbor(scene,ferry) {
   mat.forceSinglePass=true;
   const ripples=new T.Mesh(wake,mat);ripples.frustumCulled=false;ripples.renderOrder=7;group.add(ripples);
   const dummy=new T.Object3D(),p={},q={};
-  function update(time) {
+  function update(time,viewer) {
     commuters.begin();
+    for(const stop of ferryStops){
+      const towardLane=stop.hudson?0:PI/2;
+      guards[stop.i].rotation.y=towardLane+(ferry.guardWatching(stop,time)?0:PI);
+    }
     mat.uniforms.elapsed.value=time;
     for(const f of ships) {
       let i=0;
@@ -281,7 +293,7 @@ function createHarbor(scene,ferry) {
         dummy.position.set(x,sea+.079*Math.sin(time*1.319+b.phase),z);
         dummy.rotation.set(.006*Math.sin(.933*time+b.phase),heading,.013*Math.sin(1.121*time+b.phase),'YXZ');
         dummy.scale.setScalar(b.scale);dummy.updateMatrix();f.mesh.setMatrixAt(i++,dummy.matrix);
-        if(b.stop)commuters.draw(b.pose,dummy.matrix,time);
+        if(b.stop&&viewer&&Math.hypot(viewer.x-x,viewer.z-z)<450)commuters.draw(b.pose,dummy.matrix,time);
       }
       f.mesh.count=i;f.mesh.instanceMatrix.needsUpdate=true;
     }

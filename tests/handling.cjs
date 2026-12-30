@@ -122,3 +122,26 @@ const nose=damagedDrive(1,true),mirror=damagedDrive(-1,true),tail=damagedDrive(1
 assert(nose.crashDamage.engine>.25&&tail.crashDamage.engine===0&&nose.speed<tail.speed);
 assert(nose.crashDamage.fr>nose.crashDamage.fl&&nose.x>10&&mirror.x<10);
 console.log('Front impacts reduce power, and left and right corner damage pull the steering in opposite directions.');
+
+function propImpact(speed,width){
+ const p={x:0,y:0,z:4,mode:1,yaw:0};
+ let hits=0;
+ const physics=ctx.createPhysics({
+  real:true,ground:()=>0,obstacle:()=>-4,highway:()=>null,crossing:()=>null,
+  props:[{x:0,z:0,w:width,d:.4,h:1}],closest:()=>({d:0,r:{width:8}})
+ },p,{}, {impact:()=>hits++});
+ Object.assign(p,{vz:-speed,speed});
+ for(let i=0;i<50;i++)physics.step(1/120);
+ return {damage:p.damage,hits,speed:p.speed};
+}
+for(const [speed,width] of [[6,2],[13,.4]]){
+ const contact=propImpact(speed,width);
+ assert.equal(contact.damage,0);
+ assert.equal(contact.hits,0);
+ assert(contact.speed<speed,'Gentle contacts still slow the vehicle');
+}
+for(const [speed,width] of [[13,2],[25,.4]]){
+ const contact=propImpact(speed,width);
+ assert(contact.damage>0&&contact.hits===1);
+}
+console.log('Vehicle damage requires a harder impact against small props.');

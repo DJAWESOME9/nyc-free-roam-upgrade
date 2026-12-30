@@ -49,7 +49,7 @@ function pondSpray(scene){
   ring.visible=live;ring.instanceMatrix.needsUpdate=true;
  };
 }
-function dressParks({parks,buildings,streets,closest,trees,add}){
+function dressParks({parks,buildings,streets,closest,trees,breakable,add}){
  const rng=seeded(5151),rr=(a,b)=>a+rng()*(b-a),pick=list=>list[Math.floor(rng()*list.length)];
  // Smooth noise decides where the woods are and where the lawns stay open.
  const hash=(x,z)=>{const n=Math.sin(x*127.1+z*311.7)*43758.5453;return n-Math.floor(n)};
@@ -198,10 +198,11 @@ function dressParks({parks,buildings,streets,closest,trees,add}){
     const side=rng()<.5?-1:1,w=s.width/2,x=s.x1+dx*u,z=s.z1+dz*u,at=off=>[x-dz*side*off,z+dx*side*off];
     const what=rng(),[X,Z]=at(w+(what<.34?1.5:rr(2.2,3.6)));
     if(!inside(ring,X,Z)||!clear(X,Z,.8))continue;
-    if(what<.17)add(X,Z,M=>{ // bench, back away from the path
-     beam(M,X,Z,dx,dz,2.3,.55,.44,.08,0x875934);beam(M,X-dz*side*.27,Z+dx*side*.27,dx,dz,2.3,.08,.62,.4,0x875934);
-     for(const k of [-.9,.9])beam(M,X+dx*k,Z+dz*k,dx,dz,.1,.5,0,.44,0x343a32);
-    });
+    if(what<.17)breakable(X,0,Z,2.3,.65,1.02,8,M=>{ // bench, back away from the path
+     beam(M,0,0,dx,dz,2.3,.55,.44,.08,0x875934);
+     beam(M,-dz*side*.27,dx*side*.27,dx,dz,2.3,.08,.62,.4,0x875934);
+     for(const k of [-.9,.9])beam(M,dx*k,dz*k,dx,dz,.1,.5,0,.44,0x343a32);
+    },dx,dz);
     else if(what<.34)add(X,Z,M=>{ // lamp that lights at night
      M.box(X,0,Z,.14,3.9,.14,0x27322e);M.box(X,3.9,Z,.44,.5,.44,0xffebc1,-6);M.box(X,4.4,Z,.6,.14,.6,0x27322e);
     });

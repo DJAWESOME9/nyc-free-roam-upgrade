@@ -84,6 +84,37 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     source.start(0,offset,duration);
     return true;
   }
+  let walkerSpeech=null,nextWalkerVoice=0;
+  const walkerVoices=new WeakMap();
+  function stopWalkerLine(){
+    if(!walkerSpeech)return;
+    walkerSpeech.source.stop();
+    walkerSpeech=null;
+  }
+  function walkerLevel(origin,listener,strong,conversation){
+    return origin?(conversation?.63:strong?.94:.76)*distanceGain(origin,listener,conversation?14:13,9):0;
+  }
+  function walkerLine(cue,strong,speaker,position,listener,conversation=false){
+    if(!audible||document.hidden||!dialogue['walker-voices']||conversation&&walkerSpeech&&!walkerSpeech.conversation)return 0;
+    const origin=position(),volume=walkerLevel(origin,listener,strong,conversation);
+    if(volume<=0)return 0;
+    stopWalkerLine();
+    // The bump and conversation sections each store four voices in the same order.
+    let take=walkerVoices.get(speaker);
+    if(take===undefined){take=nextWalkerVoice++%4;walkerVoices.set(speaker,take)}
+    const output=spatialOutput(origin,listener,.12);
+    const level=gain(volume,output.stereo),source=ctx.createBufferSource();
+    source.buffer=dialogue['walker-voices'];source.connect(level);
+    walkerSpeech={source,level,output,position,strong,conversation};
+    source.onended=()=>{
+      source.disconnect();level.disconnect();disconnectSpatialOutput(output);
+      if(walkerSpeech?.source===source)walkerSpeech=null;
+    };
+    const duration=conversation?2.6:3;
+    const offset=conversation?120+(take*8+cue)*duration:(take*10+cue)*duration;
+    source.start(0,offset,duration);
+    return duration;
+  }
   function line(role,i,distance=0,origin,listener){
     // The four driver takes start on 3.75-second boundaries.
     if(role==='ticket')return playVoice(role,i===0?0:4.8,i===0?4:4,distance,undefined,origin,listener);
@@ -191,6 +222,11 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     if(!ctx)return;
     selectEcho(audible?(soundSpace?.(listener)??null):null);
     const time=ctx.currentTime;
+    if(walkerSpeech){
+      const {position,level,output,strong,conversation}=walkerSpeech,origin=position();
+      level.gain.setTargetAtTime(walkerLevel(origin,listener,strong,conversation),time,.065);
+      if(origin&&(origin.room??null)===listener?.room)updateSpatialOutput(output,origin,listener,time);
+    }
     for(const [output,{origin,until}] of spatialTails){
       if(time>=until){disconnectSpatialOutput(output);spatialTails.delete(output)}
       else updateSpatialOutput(output,origin,listener,time);
@@ -233,8 +269,8 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     limiter.attack.value=.003;limiter.release.value=.162;
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
-    for(const name of [...Object.keys(starts),'driver','player','horn','ticket']){
-      fetch(name+'.wav'+(name==='civilian'?'?v=dialogue2':name==='player'?'?v=2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
+    for(const name of [...Object.keys(starts),'driver','player','horn','ticket','walker-voices','ferry-guard']){
+      fetch(name+'.wav'+(name==='civilian'?'?v=dialogue2':name==='player'?'?v=2':name==='walker-voices'?'?v=chatter1':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
     }
     if(typeof carRadio==='function')radio=carRadio(ctx,bus);
     if(typeof castVoice==='function')cast=castVoice(ctx,bus,()=>!!voice||!!activitySource);
@@ -286,7 +322,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     const t=ctx.currentTime;
     master.gain.cancelScheduledValues(t);
     master.gain.setTargetAtTime(audible?(p.mapOpen?.14:.573):0,t,audible?.044:.019);
-    if(!audible){stopActivityVoice();cast?.stop();selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
+    if(!audible){stopWalkerLine();stopActivityVoice();cast?.stop();selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
   }
   function toggle(p) {
     if(!ctx)try{if(!start())return false}catch(_){ctx=null;return false}
@@ -395,6 +431,26 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     }
     accent('bandpass',rnd(1460,2210),570,.28*v,.088,0,.0016,.86,true,output);
     accent('lowpass',570,173,.24*v,.11,.002,.002,.62,true,output);
+  }
+  function garbageImpact(kind,origin,listener,speed){
+    if(!audible||document.hidden)return;
+    const volume=distanceGain(origin,listener,kind==='lid'?44:56,15);
+    if(volume<=.001)return;
+    const output=spatialTail(origin,listener,.34,.29,true);
+    if(kind==='lid'){
+      const v=volume*(.06+.94*limit(speed/7)**.85),ring=rnd(740,890);
+      accent('bandpass',rnd(3550,4800),1820,.24*v,.036,0,.001,2.4,false,output);
+      accent('sine',ring,ring*.98,.19*v,.24,0,.001,.52,false,output);
+      accent('sine',ring*1.73,ring*1.72,.12*v,.139,.001,.0015,.52,false,output);
+      accent('sine',ring*2.91,ring*2.89,.064*v,.085,.002,.0015,.52,false,output);
+      return;
+    }
+    const v=volume*(.34+.66*limit(speed/24));
+    accent('lowpass',980,190,.47*v,.121,0,.002,.72,false,output);
+    accent('bandpass',rnd(2150,2850),570,.46*v,.092,0,.001,1.21,false,output);
+    accent('bandpass',rnd(2850,3700),1070,.26*v,.102,.031,.002,1.8,false,output);
+    accent('triangle',rnd(326,391),183,.11*v,.123,.004,.002,.52,false,output);
+    accent('highpass',3700,1310,.115*v,.143,.059,.004,.7,false,output);
   }
   function crashImpact(speed,slide=0,glass=0,wet=false){
     if(!audible||ctx.currentTime-lastCrash<.075)return;
@@ -695,5 +751,8 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     if(on&&ctx&&bus)accent('triangle',1420,730,.075,.075,0,.004);
   }
   function smashGlass(){if(on&&ctx&&bus)glassTick(.83)}
-  return {lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  function ferryGuard(line,origin,listener){
+    return playVoice('ferry-guard',line*4,4,Math.hypot(listener.x-origin.x,listener.z-origin.z),undefined,origin,listener);
+  }
+  return {ferryGuard,walkerLine,lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

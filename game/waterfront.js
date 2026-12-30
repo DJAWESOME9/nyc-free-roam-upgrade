@@ -28,7 +28,7 @@ function buildTerminal({M,scene,collider},b){
   clock.rotation.y=a;clock.position.set(X+7.1*Math.sin(a),55,Z+7.1*Math.cos(a));scene.add(clock);
  }
 }
-function pierPark({M,trees}){
+function pierPark({M,trees,barrier,breakable}){
  M.box(-1716,-5,153,232,5.2,76,0x666458,-1,0x669354);
  M.flat(-1716,.24,153,232,5,0xd7c6a5);
  for(const side of [-1,1]){
@@ -37,10 +37,10 @@ function pierPark({M,trees}){
   for(let i=0;i<11;i++){
    const x=-1813+i*19;
    trees.push([x,153+side*26,8+i%3]);
-   M.box(x,.26,153+side*30,3,.47,.75,0x895940);
+   breakable(x,.26,153+side*30,3,.75,.47,8,M=>M.box(0,0,0,3,.47,.75,0x895940));
    M.box(x,-4,153+side*37,.19,5.25,.19,0x373f42);
   }
-  M.box(-1716,1.18,153+side*37,232,.12,.12,0x40484c);
+  barrier(-1716,1.18,153+side*37,232,.12,.12,0x40484c,8,.2);
  }
 }
 const attractions=[];

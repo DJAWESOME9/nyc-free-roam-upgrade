@@ -77,13 +77,13 @@ module.exports=async(page,assert)=>{
   assert.deepEqual(after,before);
  }
  if(process.env.REGIONAL){
-  await page.evaluate(()=>{for(let i=0;i<450;i++)test.world.towStep(.05)});
+  await page.evaluate(()=>{for(let i=0;i<450;i++)test.world.tow?.waiting?test.render(.05):test.world.towStep(.05)});
   await reloadTrip('Transport');
  }else if(process.env.RESUME){
   for(const phase of ['Dispatch','Hooking up','Transport','Unloading']){
    await page.evaluate(phase=>{
     const {world}=test;
-    for(let i=0;i<5000&&world.tow?.phase!==phase;i++)world.towStep(.1);
+    for(let i=0;i<5000&&world.tow&&world.tow.phase!==phase;i++)world.tow.waiting?test.render(.05):world.towStep(.1);
     for(let i=0;i<(phase==='Transport'?184:13);i++)world.towStep(.071);
    },phase);
    await reloadTrip(phase);
@@ -108,7 +108,7 @@ module.exports=async(page,assert)=>{
      draw.call(renderer,roomScene,camera);
     };
     try{render(.05)}finally{renderer.render=draw}
-   }else if(phaseChanged)render(.05);
+   }else if(phaseChanged||world.tow.waiting)render(.05);
    else world.towStep(.05);
    if(phase==='Unloading'&&world.tow){
     if(!world.inside||!document.querySelector('#phoneShell').hidden)throw Error('Tow must unload inside before opening the repair estimate');

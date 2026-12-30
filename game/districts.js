@@ -17,21 +17,24 @@ function roundFloor(M,x,z,y,r,c,n=48){
   M.quad([x,y,z],[x+r*Math.cos(b),y,z+r*Math.sin(b)],[x+r*Math.cos(a),y,z+r*Math.sin(a)],[x,y,z],c,-1,1,1,[0,1,0])
  }
 }
-function streetBench(M,x,z,side=1){
+function streetBench(breakable,x,z,side=1){
+ breakable(x,.2,z,2.53,.68,1.06,8,M=>benchModel(M,0,0,side,-.2));
+}
+function benchModel(M,x,z,side,offset){
  const iron=0x343a32,oak=0x875934;
  for(let j of [-.92,.92]){
-  for(let k of [-.24,.24])M.box(x+j,.2,z+k,.082,.51,.084,iron);
-  M.box(x+j,.65,z+.265*side,.07,.61,.075,iron);
+  for(let k of [-.24,.24])M.box(x+j,.2+offset,z+k,.082,.51,.084,iron);
+  M.box(x+j,.65+offset,z+.265*side,.07,.61,.075,iron);
  }
- for(let n=0;n<5;n++)M.box(x,.67,z-.28+.14*n,2.53,.064,.12,oak);
- for(let n=0;n<3;n++)M.box(x,.825+.153*n,z+.281*side,2.53,.118,.073,oak);
+ for(let n=0;n<5;n++)M.box(x,.67+offset,z-.28+.14*n,2.53,.064,.12,oak);
+ for(let n=0;n<3;n++)M.box(x,.825+.153*n+offset,z+.281*side,2.53,.118,.073,oak);
 }
 function oldLamp(M,x,z){
  M.tube(x,.2,z,.275,.38,.18,0x293330,8);M.tube(x,.58,z,.085,3.46,.069,0x293330,7);
  M.tube(x,4,z,.16,.15,.27,0x222b27,8);M.tube(x,4.15,z,.235,.51,.3,0xffebc1,8,-6);
  M.tube(x,4.66,z,.356,.18,.055,0x283531,8);M.tube(x,4.84,z,.065,.21,.02,0x283531,6);
 }
-function buildWashingtonSquare({M,trees,collider,updates,scene},b){
+function buildWashingtonSquare({M,trees,collider,updates,scene,breakable},b){
  const x=b.x+77,z=b.z+21.5,marble=0xe1d5bb,shadow=0xab9981,high=0xffefcf;
  const box=(dx,bottom,dz,w,h,d,col=marble)=>M.box(x+dx,bottom,z+dz,w,h,d,col);
  M.flat(x,.215,51,133,81,0x668142,-5);
@@ -81,7 +84,7 @@ function buildWashingtonSquare({M,trees,collider,updates,scene},b){
   for(let i=0;i<4;i++)trees.push([x+off+Math.sin(i*3.39+off)*3.8,17+21.9*i+Math.cos(off)*3,7.5+3*(i%2)])
  }
  for(let s of [-1,1])for(let n=0;n<4;n++){
-  streetBench(M,x+s*(17+n*8.5),54,-1);streetBench(M,x+s*(17+n*8.5),68,1);
+  streetBench(breakable,x+s*(17+n*8.5),54,-1);streetBench(breakable,x+s*(17+n*8.5),68,1);
   oldLamp(M,x+s*(20+n*11),n%2?56:66)
  }
  // Circular fountain, with a low granite rim and a moving spray.
@@ -195,7 +198,7 @@ function lakeGround(x,z){
  return .24;
 }
 function landscapeLake(ctx,b){
- const {scene,trees,M,updates}=ctx;
+ const {scene,trees,M,updates,breakable}=ctx;
  let lo=b.i===-2?10:0,hi=b.i===1?10:0;
  M.flat(b.x+(DX+lo-hi)/2,.214,b.z+51,DX-lo-hi,102,0x6b8c4d,-5);
  let rand=seeded(18023+b.i*57+b.j*131);
@@ -262,7 +265,7 @@ function landscapeLake(ctx,b){
   path(38*s,lakeZ,298*s,lakeZ,3.34,.26,paving);
   for(let k=0;k<8;k++){
    let x=(46+k*25)*s;
-   oldLamp(M,x,lakeZ-4.2);streetBench(M,x,lakeZ+4.6);
+   oldLamp(M,x,lakeZ-4.2);streetBench(breakable,x,lakeZ+4.6);
   }
  }
  // Empty wooden rowboats moored along the lakeshore.
@@ -273,7 +276,7 @@ function landscapeLake(ctx,b){
   for(let j=-1;j<=1;j++)M.box(x,.68,z+j*1.33,1.71,.15,.39,0x9c754e);
  }
 }
-function madisonPark({M,trees},b){
+function madisonPark({M,trees,breakable},b){
  M.flat(77,.228,-663,134,82,0x6d9149,-5);
  M.flat(77,.243,-663,134,7.4,0xd5bd9f);
  M.flat(77,.245,-663,12.5,82,0xd5bd9f);
@@ -284,6 +287,6 @@ function madisonPark({M,trees},b){
   if(Math.abs(x-77)>25&&Math.abs(z+663)>8)trees.push([x,z,7+r()*8]);
  }
  for(let side of [-1,1])for(let j=0;j<4;j++){
-  streetBench(M,77+side*(21+j*10),-668,-1);oldLamp(M,77+side*(21+j*10),-658);
+  streetBench(breakable,77+side*(21+j*10),-668,-1);oldLamp(M,77+side*(21+j*10),-658);
  }
 }

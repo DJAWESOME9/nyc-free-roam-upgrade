@@ -47,12 +47,18 @@ module.exports=async function systems(page,assert){
  console.log('Systems',report);
  await key('1');await tick(1.2);
  const pose=()=>page.evaluate(()=>{const {p}=test;return {yaw:p.yaw,view:p.view,pitch:p.pitch,x:p.x,z:p.z,locked:!!document.pointerLockElement,cursor:getComputedStyle($('game')).cursor}});
+ await page.evaluate(()=>{
+  const yaw=-Math.PI+.1;
+  Object.assign(test.p,{yaw,view:yaw,orbit:0});
+ });
  const initial=await pose();
  await page.mouse.move(400,250);await page.mouse.move(456,227);await tick(.1);
  const next=await pose();console.log('Mouse',initial,next);
  assert.equal(next.cursor,'none');assert(Math.abs(initial.view-next.view)>.01);
  await page.keyboard.down('a');await tick(.6);await page.keyboard.up('a');
  const side=await pose();
+ // The avatar turns across the angle seam when strafing from this heading.
+ assert(Math.abs(side.yaw-next.yaw)>Math.PI);
  assert(Math.abs(side.view-next.view)<.0001);assert(Math.hypot(next.x-side.x,next.z-side.z)>.5);
  await page.evaluate(()=>{
   const {data}=test.world;
@@ -60,13 +66,13 @@ module.exports=async function systems(page,assert){
   data.mag[2]=12;data.reserve[2]=36;
  });
  await page.keyboard.down('q');await page.mouse.move(456,130);await tick(.18);
- assert.equal((await pose()).cursor,'none');assert.equal((await pose()).view,side.view);
+ assert.equal((await pose()).cursor,'none');assert(Math.abs((await pose()).view-side.view)<.0001);
  assert(await page.evaluate(()=>!test.p.paused&&test.world.wheel.active&&$('weaponWheel').dataset.selection==='2'));
  await page.keyboard.up('q');await tick(.5);
  assert.equal(await page.evaluate(()=>test.world.data.gear),2);
  await page.keyboard.down('Alt');await page.waitForFunction(()=>!document.pointerLockElement);
  assert.notEqual((await pose()).cursor,'none');
- await page.mouse.move(510,190);await tick(.1);assert.equal((await pose()).view,side.view);
+ await page.mouse.move(510,190);await tick(.1);assert(Math.abs((await pose()).view-side.view)<.0001);
  await page.keyboard.up('Alt');assert.equal((await pose()).cursor,'none');
  await page.mouse.click(510,190,{button:'right'});await tick(.05);
  assert.equal((await pose()).pitch,0);

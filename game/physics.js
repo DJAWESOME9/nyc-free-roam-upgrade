@@ -4,6 +4,11 @@
 const MPH_TO_MPS=.44704;
 const vehicleLimits={car:[200,250],heli:[200,230]};
 const trafficKnockdownTime=1.6;
+// Permit movement out of an overlap when a walker steps into the player.
+function walkerBlocks(x,z,X,Z,body,radius){
+  const dx=X-body.x,dz=Z-body.z;
+  return dx*dx+dz*dz<radius*radius&&dx*dx+dz*dz<(x-body.x)**2+(z-body.z)**2;
+}
 function createPhysics(city,p,life,callbacks={}) {
   const {abs,sin,cos,sign,min,max,hypot,exp,sqrt}=Math;
   const limit=(v,a,b)=>max(a,min(b,v));
@@ -28,6 +33,7 @@ function createPhysics(city,p,life,callbacks={}) {
   function nearby(x,z){return grid.get(key(Math.floor(x/48),Math.floor(z/48)))||empty;}
   const buildings=new Set(city.colliders||empty);
   for(const ob of buildings){insert(ob);if(ob.tank)insert(ob.tank)}
+  for(const ob of city.props||empty)insert(ob);
   for(const ob of city.fittings||empty)insert(ob);
   city.nearbyBuildings=(x,z)=>nearby(x,z).filter(ob=>buildings.has(ob));
   for(const rail of city.rails||empty)insert(rail);
@@ -151,22 +157,63 @@ function createPhysics(city,p,life,callbacks={}) {
     }
   }
 
-  function walk(dt,dir,turn,boost,jump,strafe=0){
+  function hitsProp(x,z,radius){
+    for(const ob of nearby(x,z)){
+      if(!ob.breakSpeed||ob.broken||p.y+.38>=ob.h||p.y+1.35<ob.base)continue;
+      const dx=x-ob.x,dz=z-ob.z,u=ob.u??1,v=ob.v??0;
+      if(abs(dx*u+dz*v)<ob.w+radius&&abs(dz*u-dx*v)<ob.d+radius)return true;
+    }
+    return false;
+  }
+
+  function walk(dt,dir,turn,boost,jump,strafe=0,walkingTarget){
+    function hitsWalker(X,Z,pace){
+      for(const a of life.footTargets||empty){
+        const ped=a.ped;
+        if(ped.impact||p.y>=a.y+1.36*(ped.sz||1)||p.y+1.36<=a.y)continue;
+        if(!walkerBlocks(p.x,p.z,X,Z,a,.32+.31*(ped.sz||1)))continue;
+        life.bumpWalker?.(a,p,pace);
+        return true;
+      }
+      return false;
+    }
     const down=p.knockdown>0;
     if(down){
       p.knockdown=max(0,p.knockdown-dt);
       dir=turn=strafe=0;boost=jump=false;
     }
     if(jump&&p.grounded){p.vy=4.35;p.grounded=false;p.landing=0}
-    const lateralSpeed=strafe*(boost?8.25+(p.fit||0)*.4:2.75);
+    let paceLimit=boost?8.25+(p.fit||0)*.4:2.75;
+    if(walkingTarget&&p.grounded){
+      const {x,z,fx,fz,ped,speed=0}=walkingTarget;
+      const dx=x-p.x,dz=z-p.z,distance=hypot(dx,dz)||.001;
+      const yaw=p.yaw+turn*2.18*dt;
+      const forwardX=sin(yaw),forwardZ=-cos(yaw);
+      const toward=((dir*forwardX-strafe*forwardZ)*dx+(dir*forwardZ+strafe*forwardX)*dz)/
+        (distance*(hypot(dir,strafe)||1));
+      const buffer=.55+.31*(ped.sz||1);
+      const gap=distance-buffer;
+      // Catch up under the player's own input and match the walker once alongside.
+      paceLimit=limit(max(.65,speed)+max(0,distance-1.2)*max(0,toward)*1.6,.65,4);
+      if(toward>.01){
+        const movingAway=speed*((fx||0)*dx+(fz||0)*dz)/distance;
+        paceLimit=min(paceLimit,max(0,movingAway+gap*4)/toward);
+      }
+      const current=hypot(p.vx,p.vz);
+      if(current>paceLimit){
+        p.vx*=paceLimit/current;p.vz*=paceLimit/current;
+      }
+    }
+    const lateralSpeed=strafe*paceLimit;
     if(p.roofWalk){
       p.yaw+=turn*(p.chute?1.42:2.18)*dt;
-      const s=sin(p.yaw),c=cos(p.yaw),speed=p.chute?10+dir*6:dir*(boost?8.25+(p.fit||0)*.4:2.75);
+      const s=sin(p.yaw),c=cos(p.yaw),speed=p.chute?10+dir*6:dir*paceLimit;
       const steer=p.grounded||p.chute?7:1.05;
       p.vx=damp(p.vx,s*speed+c*lateralSpeed,steer,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,steer,dt);
       const x=p.x+p.vx*dt,z=p.z+p.vz*dt;
-      if(city.obstacle(x,p.z,.18)<=p.y+.38)p.x=x;
-      if(city.obstacle(p.x,z,.18)<=p.y+.38)p.z=z;
+      const pace=hypot(p.vx,p.vz);
+      if(city.obstacle(x,p.z,.18)<=p.y+.38&&!hitsProp(x,p.z,.18)&&!hitsWalker(x,p.z,pace))p.x=x;else p.vx=0;
+      if(city.obstacle(p.x,z,.18)<=p.y+.38&&!hitsProp(p.x,z,.18)&&!hitsWalker(p.x,z,pace))p.z=z;else p.vz=0;
       const roof=city.obstacle(p.x,p.z),street=city.ground(p.x,p.z,p.y);
       const floor=max(street,roof);
       p.vy=p.chute?max(-5,p.vy-12*dt):p.vy-15.4*dt;
@@ -183,16 +230,17 @@ function createPhysics(city,p,life,callbacks={}) {
     p.yaw+=turn*2.18*dt;
     // Wading is slow going.
     const wade=city.real&&typeof pondAt==='function'&&pondAt(p.x,p.z)?.55:1;
-    const s=sin(p.yaw),c=cos(p.yaw),speed=dir*(boost?8.25+(p.fit||0)*.4:2.75)*wade;
+    const s=sin(p.yaw),c=cos(p.yaw),speed=dir*paceLimit*wade;
     const k=down?6:p.grounded?(dir||strafe?12:17):1.05;
     p.vx=damp(p.vx,s*speed+c*lateralSpeed,k,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,k,dt);
     let x=p.x+dt*p.vx,z=p.z+dt*p.vz;
     function hitsPost(x,z){
-      for(const ob of nearby(x,z))if(ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5)return true;
+      for(const ob of nearby(x,z))if(!ob.breakSpeed&&ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5)return true;
       return false;
     }
-    if(!hitsPost(x,p.z)&&allowed(x,p.z,.35)&&!treeAt(x,p.z))p.x=x;else p.vx=0;
-    if(!hitsPost(p.x,z)&&allowed(p.x,z,.35)&&!treeAt(p.x,z))p.z=z;else p.vz=0;
+    const pace=hypot(p.vx,p.vz);
+    if(!hitsPost(x,p.z)&&!hitsProp(x,p.z,.35)&&allowed(x,p.z,.35)&&!treeAt(x,p.z)&&!hitsWalker(x,p.z,pace))p.x=x;else p.vx=0;
+    if(!hitsPost(p.x,z)&&!hitsProp(p.x,z,.35)&&allowed(p.x,z,.35)&&!treeAt(p.x,z)&&!hitsWalker(p.x,z,pace))p.z=z;else p.vz=0;
     for(const car of life.nearby||empty){
       if(abs(p.y-car.y)>1.5)continue;
       const dx=p.x-car.x,dz=p.z-car.z,cs=cos(car.yaw),sn=sin(car.yaw);
@@ -205,7 +253,7 @@ function createPhysics(city,p,life,callbacks={}) {
       else if(abs(lx/1.35)>abs(lz/2.65)){nx=sign(lx||1)*cs;nz=sign(lx||1)*sn;}
       else{nx=-sign(lz||1)*sn;nz=sign(lz||1)*cs;}
       const push=.36-dist+.005;
-      if(allowed(p.x+nx*push,p.z+nz*push,.35)&&!treeAt(p.x+nx*push,p.z+nz*push)){
+      if(allowed(p.x+nx*push,p.z+nz*push,.35)&&!hitsProp(p.x+nx*push,p.z+nz*push,.35)&&!treeAt(p.x+nx*push,p.z+nz*push)){
         p.x+=nx*push;p.z+=nz*push;
       }
       const closing=(p.vx-(car.vx||0))*nx+(p.vz-(car.vz||0))*nz;
@@ -214,7 +262,6 @@ function createPhysics(city,p,life,callbacks={}) {
         const damaging=lz<2.65&&impactSpeed>=7&&closing<=-7;
         if(damaging)callbacks.hurt?.((min(impactSpeed,-closing)-2)*3,{x:p.x-nx,z:p.z-nz});
         p.vx-=nx*closing*.72;p.vz-=nz*closing*.72;
-        car.kick?.(nx*closing*.18,nz*closing*.18);
         if(!down&&damaging){
           const view=p.yaw+(p.orbit||0);
           p.yaw=Math.atan2(-nx,nz);
@@ -283,7 +330,7 @@ function createPhysics(city,p,life,callbacks={}) {
 
   // Contact normal points from the other body into the player. Only the
   // closing component of relative velocity causes damage; sideswipes slide.
-  function impulse(nx,nz,other=null,contact=null){
+  function impulse(nx,nz,other=null,contact=null,breakSpeed=0,impactKind,smallProp=false){
     const s=sin(p.yaw),c=cos(p.yaw);
     const right=-nx*c-nz*s,back=nx*s-nz*c;
     const bike=garageCars[p.carStyle||0]?.bike&&!p.workRig;
@@ -298,15 +345,17 @@ function createPhysics(city,p,life,callbacks={}) {
     const closing=-dx*nx-dz*nz-(spin+yawRate)*arm;
     if(closing<=0)return;
     const restitution=closing>3?.23:.025;
-    const j=(1+restitution)*closing/((other?1.9:1)+arm*arm*.16);
+    const resistance=min(1,breakSpeed/8);
+    const j=(breakSpeed?.18*resistance:1+restitution)*closing/((other?1.9:1)+arm*arm*.16);
     const tangential=dx*nz-dz*nx;
     const friction=limit(tangential*.17,-j*.33,j*.33);
     const jx=nx*j-nz*friction,jz=nz*j+nx*friction;
     p.vx+=jx;p.vz+=jz;
     spin=limit(spin+arm*j*.135,-2.75,2.75);
     if(other)other.kick?.(-jx*.9,-jz*.9);
-    if(hitDelay>0||closing<2.55||p.disabled)return;
-    const severity=closing*(other?.685:1);
+    // Light contact still transfers momentum and can knock over a prop.
+    if(hitDelay>0||closing<(smallProp?20:8)||p.disabled)return;
+    const severity=breakSpeed?min(6,closing*.22)*resistance:closing*(other?.685:1);
     const strength=min(1-p.damage,(max(0,severity-1.6)/(p.armor?58:42))**1.44);
     if(strength<.003)return;
     p.damage=min(1,p.damage+strength);
@@ -315,12 +364,12 @@ function createPhysics(city,p,life,callbacks={}) {
     damageRunningGear(localX,localZ,strength);
     const glassShock=limit((severity-8)/29,0,1);
     springV-=min(1.35,closing*.055);hitDelay=.115;
-    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength,glassShock,other,impactSpeed:closing,slide:abs(tangential)});
+    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength,glassShock,other,impactKind,impactSpeed:closing,slide:abs(tangential)});
   }
   // Separating-axis test for two oriented rectangles. The dynamic hull follows
   // the visible bumpers, even when the car is yawed sideways during a slide.
   function carContact(ob,traffic){
-    if(ob.belowDeck&&city.crossing(p.x,p.z,10))return;
+    if(ob.broken||ob.belowDeck&&city.crossing(p.x,p.z,10))return;
     const dx=p.x-ob.x,dz=p.z-ob.z,w=traffic?1:ob.w,d=traffic?2.32:ob.d;
     if(traffic?abs(p.y-ob.y)>1.45:(p.y>=ob.h||p.y+1.42<(ob.base??-5)))return;
     const s=sin(p.yaw),c=cos(p.yaw),u=traffic?cos(ob.yaw):ob.u??1,v=traffic?sin(ob.yaw):ob.v??0;
@@ -342,14 +391,21 @@ function createPhysics(city,p,life,callbacks={}) {
       return true;
     }
     if(!overlap(u,v)||!overlap(-v,u)||!overlap(c,s)||!overlap(-s,c))return;
+    const along=limit(dx*u+dz*v,-w,w),across=limit(dz*u-dx*v,-d,d);
+    const contact={x:along*u-across*v-dx,z:along*v+across*u-dz};
+    const closing=-nx*p.vx-nz*p.vz;
+    const smallProp=!traffic&&!ob.rail&&!buildings.has(ob)&&max(ob.w,ob.d)<.8;
+    if(!traffic&&ob.breakSpeed&&closing>=ob.breakSpeed){
+      ob.breakApart(nx,nz,closing);
+      impulse(nx,nz,null,contact,ob.breakSpeed,ob.impactKind,smallProp);
+      return;
+    }
     // Never teleport a newly spawned vehicle a full car length just because a
     // traffic lane was occupied. Overlap correction is bounded during contact.
     const correction=traffic?min(.17,depth*.61+.002):ob.rail?depth+.002:min(.7,depth+.002);
     p.x+=nx*correction;p.z+=nz*correction;
-    if(!traffic&&buildings.has(ob))callbacks.building?.(ob,-nx*p.vx-nz*p.vz);
-    const along=limit(dx*u+dz*v,-w,w),across=limit(dz*u-dx*v,-d,d);
-    const contact={x:along*u-across*v-dx,z:along*v+across*u-dz};
-    impulse(nx,nz,traffic&&!ob.wreck?ob:null,contact);
+    if(!traffic&&!ob.breakSpeed&&buildings.has(ob))callbacks.building?.(ob,closing);
+    impulse(nx,nz,traffic&&!ob.wreck?ob:null,contact,0,ob.impactKind,smallProp);
   }
   function airborneCar(dt){
     if(jumpFlight)jumpFlight.seconds+=dt;
@@ -507,7 +563,7 @@ function createPhysics(city,p,life,callbacks={}) {
   function blocked(x,z,y,s,c){
     const list=nearby(x,z);
     for(const ob of list){
-      if(ob.rail)continue;
+      if(ob.rail||ob.broken)continue;
       const base=ob.base??-5;
       if(y>=ob.h-.001||y+3.79<base)continue;
       const dx=x-ob.x,dz=z-ob.z,w=ob.w,d=ob.d;
@@ -680,7 +736,7 @@ function createPhysics(city,p,life,callbacks={}) {
     else if(mode===1)car(dt,dir,turn,boost,brake);
     else {
       const falling=!p.grounded&&p.vy< -2;
-      walk(dt,dir,turn,boost,jump,input.strafe);
+      walk(dt,dir,turn,boost,jump,input.strafe,input.walkingTarget);
       p.landing=falling&&p.grounded?.2:max(0,(p.landing||0)-dt);
       p.sideSpeed=p.vx*cos(p.yaw)+p.vz*sin(p.yaw);
       if(abs(p.sideSpeed)>.01)p.speed=hypot(p.vx,p.vz)*(p.speed<-.1&&dir<0?-1:1);

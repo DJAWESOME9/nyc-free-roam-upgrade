@@ -36,7 +36,7 @@ city.obstacle=(x,z,r)=>Math.abs(x-5)<r?10:-4;
 assert.equal(ctx.towQuote(city,p,[shop]),undefined);
 console.log('No quote through a solid wall');
 for(const ped of [true,false]){
- const actor={x:0,y:.8,z:-40,yaw:Math.PI/2,...(ped?{ped:{}}:{car:{}})};
+ const actor={x:0,y:.8,z:-40,yaw:Math.PI/2,...(ped?{ped:{}}:{car:{},vx:3})};
  const life={targets:new Map([[1,ped?[]:[actor]]]),footTargets:ped?[actor]:[],nearby:[],wrecks:{active:[]},towTime:0};
  const q={shop:{x:0,y:0,z:-120},points:[new T.Vector3(),new T.Vector3(0,0,-120)],winch:false};
  const tow=ctx.towService(new T.Scene(),{ground:()=>0,obstacle:()=>-4},{x:0,y:0,z:0,yaw:0},q,{phase:'Transport',travel:1,speed:14,startYaw:0},life);
@@ -49,16 +49,40 @@ for(const ped of [true,false]){
  assert.equal(tow.phase,'Unloading');tow.dispose();
 }
 console.log('Tow stops for pedestrians and crossing cars at 4x, resumes under bridge');
-{
- // A car that never moves cannot lock the tow: the truck gets through.
- const actor={x:0,y:.8,z:-40,yaw:Math.PI/2,car:{}};
+for(const narrow of [false,true]){
+ const actor={x:0,y:.8,z:-40,yaw:Math.PI/2,car:{disabled:true}};
  const life={targets:new Map([[1,[actor]]]),footTargets:[],nearby:[],wrecks:{active:[]},towTime:0};
  const q={shop:{x:0,y:0,z:-120},points:[new T.Vector3(),new T.Vector3(0,0,-120)],winch:false};
- const tow=ctx.towService(new T.Scene(),{ground:()=>0,obstacle:()=>-4},{x:0,y:0,z:0,yaw:0},q,{phase:'Transport',travel:1,speed:14,startYaw:0},life);
- let done=false;for(let i=0;i<900&&!done;i++)done=tow.update(.05,false);
- assert(done,'tow finished past a parked blocker');tow.dispose();
- console.log('Tow gets past a car that never moves');
+ const p={x:0,y:0,z:0,yaw:0};
+ const city={ground:()=>0,obstacle:(x,z,r)=>narrow&&Math.abs(x)+r>2?10:-4};
+ const scene=new T.Scene();
+ let tow=ctx.towService(scene,city,p,q,{phase:'Transport',travel:1,speed:14,startYaw:0},life);
+ let done=false,resumed=false,startedMoving=false;
+ for(let i=0;i<800&&!done;i++){
+  done=tow.update(.05,false);
+  if(tow.snapshot().pass&&p.speed>5)startedMoving=true;
+  for(const [v,yaw,half,width] of [[tow.truck.position,-tow.truck.rotation.y,3.16,1.24],[p,p.yaw,2.5,1.08]]){
+   const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw));
+   assert(Math.abs(v.x)>2.55+half*s+width*c||Math.abs(v.z-actor.z)>1.13+half*c+width*s,
+    'Tow and load clear the stopped car');
+  }
+  if(!resumed&&Math.abs(tow.truck.position.x)>1){
+   const saved=JSON.parse(JSON.stringify(tow.snapshot())),pose=tow.truck.position.toArray();
+   tow.dispose();
+   tow=ctx.towService(scene,city,p,q,saved,life);
+   assert.deepEqual(tow.truck.position.toArray(),pose);
+   resumed=true;
+  }
+ }
+ if(narrow){
+  assert(!done&&tow.waiting==='traffic');
+  actor.y=7;
+  for(let i=0;i<400&&!done;i++)done=tow.update(.05,false);
+ }else assert(resumed&&startedMoving);
+ assert(done);
+ tow.dispose();
 }
+console.log('Tow passes and resumes on a wide road, waits and resumes on a blocked narrow road');
 {
  // A one-lane street with a stopped car: the driver behind goes around it.
  const c2=vm.createContext({T,PI:Math.PI,clamp:ctx.clamp,mix:ctx.mix,vehicleDamage:{step(){}}});
@@ -90,3 +114,19 @@ for(const sign of [-1,1]){
  tow.dispose();
 }
 console.log('Tow transport follows the right lane in both directions');
+
+{
+ const city={ground:()=>0,obstacle:()=>-4};
+ const near={x:0,y:0,z:-100},direct={x:0,y:0,z:-800};
+ ctx.navigationNetwork=()=>dest=>()=>dest===near?
+  [{x:0,y:0,z:0},{x:0,y:0,z:600},{x:150,y:0,z:600},{x:150,y:0,z:-100},dest]:
+  [{x:0,y:0,z:0},dest];
+ const p={x:0,y:0,z:0,yaw:0};
+ const quote=ctx.towQuote(city,p,[near,direct]);
+ assert.equal(quote.shop,direct,'Choose the shorter driving route');
+ const tow=ctx.towService(new T.Scene(),city,p,quote,{phase:'Transport',travel:1});
+ for(let i=0;i<100;i++)tow.update(.05,false);
+ assert(p.speed>20,'Normal towing exceeds the previous cruising speed on a clear road');
+ tow.dispose();
+}
+console.log('Tow chooses the shorter driving route and cruises faster on clear roads');

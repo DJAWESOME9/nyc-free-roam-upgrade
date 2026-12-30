@@ -32,6 +32,10 @@ server.listen(0,'127.0.0.1',async()=>{
  console.log(await page.evaluate(()=>[document.querySelector('#startupText').textContent,window.test?.p.mode]));
 
  if(!await page.evaluate(()=>!!window.test))throw Error('Game failed to boot');
+ if(process.env.CORNER_TEST){
+  await require('./corners.cjs')(page,assert);
+  assert.deepEqual(errors,[]);return;
+ }
  if(process.env.ACTIVITY_SAVE_TEST){
   await require('./activity-save.cjs')(page,assert);
   assert.deepEqual(errors,[]);return;

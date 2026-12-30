@@ -720,6 +720,8 @@ body:has(#shade:not([hidden])) #heistGoal{display:none}
 .pocketBand {stroke:#eab665;stroke-opacity:.65}
 .pocketRing {stroke:#f7f9ff;stroke-width:3;transition:stroke 80ms,stroke-width 80ms}
 #pickpocket.inBand .pocketRing {stroke:#8affbc;stroke-width:5}
+#pickpocket.outOfReach .pocketRing {stroke:#ff9a70}
+#pickpocket.outOfReach button {visibility:hidden}
 #pickpocket button {
  pointer-events:auto;background:transparent;color:inherit;border:1px solid #ffffff80;
  border-radius:7px;min-height:44px;padding:4px 12px;font:inherit;text-shadow:inherit;

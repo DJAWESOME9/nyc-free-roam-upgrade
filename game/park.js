@@ -3,7 +3,7 @@ const parkCircuit=new T.CatmullRomCurve3([
  [-248,-3150],[-156,-3355],[0,-3410],[245,-3402],[264,-3160],[224,-2900],[252,-2680],[210,-2410],[85,-2220],[-147,-2230],[-260,-2480],[-232,-2780]
 ].map(([x,z])=>new T.Vector3(x,0,z)),true);
 const parkTrack=parkCircuit.getSpacedPoints(560);
-function buildPark({M,trees,collider,groundPaths}){
+function buildPark({M,trees,collider,groundPaths,breakable}){
  const rng=seeded(9422),sand=0xd6bd94,leaf=0x416e37,cream=0xffedce;
  function path(points,width,color,y=.27,dashes=false){
   for(let i=1;i<points.length;i++){
@@ -57,7 +57,7 @@ function buildPark({M,trees,collider,groundPaths}){
  }
  path(ring,6,sand,.29);
  for(let i=0;i<120;i+=6){
-  const {x,z}=ring[i];streetBench(M,x*1.04,-3062+(z+3062)*1.04);
+  const {x,z}=ring[i];streetBench(breakable,x*1.04,-3062+(z+3062)*1.04);
  }
  for(let i=0;i<175;i++){
   const x=rng()*400-200,z=-2910+rng()*115;
@@ -102,7 +102,7 @@ function buildPark({M,trees,collider,groundPaths}){
  M.box(144,.26,bz,19,.13,56,0xb5956f);
  for(let j=-6;j<=6;j++){
   M.box(149,.38,bz+4*j,.34,5.44,.34,cream);
-  if(j%2===0)streetBench(M,141,bz+j*4);
+  if(j%2===0)streetBench(breakable,141,bz+j*4);
  }
  M.box(151,5.68,bz,6.4,.38,55,roof);
  for(let i=-26;i<=26;i++)M.box(144,.394,bz+i,19,.016,.038,0x745539);

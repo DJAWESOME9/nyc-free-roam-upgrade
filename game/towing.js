@@ -72,8 +72,11 @@ function keepRight(city,points,path,roadPoints){
  for(const [j,v] of moved)points[j]=v;
 }
 function towQuote(city,p,shops){
+ let best;
+ const plan=navigationNetwork(city);
  for(const shop of [...shops].sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))){
-  const path=navigationNetwork(city)(shop,false)?.(p);
+  if(best&&Math.hypot(shop.x-p.x,shop.z-p.z)>=best.distance)break;
+  const path=plan(shop,false)?.(p);
   if(!path)continue;
   const points=[new T.Vector3(p.x,p.y,p.z)];
   const roadPoints=new Map();
@@ -90,11 +93,13 @@ function towQuote(city,p,shops){
    points[1]=access;
   }
   const distance=points.slice(1).reduce((n,v,i)=>n+v.distanceTo(points[i]),0);
+  if(best&&distance>=best.distance)continue;
   // The GPS follows road centerlines. Put the tow in the right-hand lane.
   if(winch)roadPoints.set(path[0],points[1]);
   keepRight(city,points,path,roadPoints);
-  return {shop,points,winch,distance,fare:100+Math.round(distance*.05)};
+  best={shop,points,winch,distance,fare:100+Math.round(distance*.05)};
  }
+ return best;
 }
 const towBayDuration=6;
 function towBayPose(time){
@@ -188,9 +193,9 @@ function towService(scene,city,p,quote,resume,life){
   }
  }
  const approach=approachLane();
- let {clock=0,travel=0,speed=0,phase='Dispatch',age=0}=resume||{};
+ let {clock=0,travel=0,speed=0,phase='Dispatch',age=0,pass=null}=resume||{};
  function snapshot(){
-  return {clock,travel,speed,phase,age,startYaw,orbit:p.orbit,pitch:p.pitch,zoom:p.zoom};
+  return {clock,travel,speed,phase,age,pass,startYaw,orbit:p.orbit,pitch:p.pitch,zoom:p.zoom};
  }
  const state={shop,phase,remaining:length-travel,truck,update,dispose,snapshot,poseLift,rollWheels};
  Object.assign(p,{speed:0,vx:0,vz:0,throttle:0,steer:0,orbit:resume?.orbit??.82,pitch:resume?.pitch??0,zoom:resume?.zoom??p.zoom,close:false,windowAim:false});
@@ -210,27 +215,19 @@ function towService(scene,city,p,quote,resume,life){
    Math.abs(x*c-z*s)-1.13-width*ac-half*as,Math.abs(z*c+x*s)-2.55-half*ac-width*as);
  }
  const hazards=[];
- // Traffic can end up queued behind the car being collected while the truck
- // queues behind that traffic. Waiting that long has to end one way or another.
- let oldYaw=startYaw,held=0,squeeze=0;
+ let oldYaw=startYaw,passCheckIn=0;
  // Ask a stopped driver to make space. Check the whole lateral move before
  // committing, and keep the lane clear until the load has passed.
  function yieldLane(a,from,yaw){
   const car=a.car;
   if(!car||car.speed>1||(!car.e&&!car.body))return;
-  // After a short wait the driver goes around, over the curb if need be.
-  const force=held>2;
-  if(!force&&(car.disabled||car.damageParts?.flat||car.towYield))return;
+  if(car.disabled||car.damageParts?.flat||car.towYield)return;
   const axis=car.e?Math.atan2(car.e.dx,-car.e.dz):car.body.yaw;
   const x=Math.cos(axis),z=Math.sin(axis),side=(a.x-from.x)*x+(a.z-from.z)*z;
-  if(!force&&Math.abs(Math.cos(yaw-axis))<.65)return;
+  if(Math.abs(Math.cos(yaw-axis))<.65)return;
   const current=car.e?car.offset:car.body.offset*(car.body.road.horiz?z:x);
   const limit=car.e?Math.max(3.55,car.e.r.width*.5-1.1):8.7;
   const sign=side<0?-1:1;
-  if(force){
-   car.towYield={offset:(current+sign*4.6-side)*(car.e?1:car.body.road.horiz?z:x)};
-   return;
-  }
   for(const dir of [sign,-sign]){
    const shift=dir*3.63-side;
    if(Math.abs(current+shift)>limit||Math.abs(shift)>4.8)continue;
@@ -245,6 +242,50 @@ function towService(scene,city,p,quote,resume,life){
     return;
    }
   }
+ }
+ function passingPoint(d,maneuver){
+  const v=sample(d);
+  if(!maneuver||d<=maneuver.start||d>=maneuver.end)return v;
+  const side=maneuver.side*smooth((d-maneuver.start)/10)*smooth((maneuver.end-d)/10);
+  const yaw=angle(sample(d-.5),sample(d+.5));
+  return offset(v,yaw,0,side);
+ }
+ function rigPose(d,maneuver){
+  const car=passingPoint(d,maneuver),ahead=passingPoint(d+hitch,maneuver);
+  const yaw=angle(car,ahead),front=offset(car,yaw,hitch);
+  front.y=ahead.y;
+  return {car,front,yaw};
+ }
+ function planPass(){
+  const {front,yaw}=rigPose(travel,null);
+  const s=Math.sin(yaw),c=Math.cos(yaw);
+  const blocker=hazards.find(a=>{
+   const speed=Math.hypot(a.vx??a.car?.speed??0,a.vz??0);
+   if(a.ped||Math.abs(a.y-front.y)>2.35||speed>12||
+      speed>1&&Math.cos((a.yaw||0)-yaw)<.8)return false;
+   const dx=a.x-front.x,dz=a.z-front.z,along=dx*s-dz*c;
+   return along>=13&&along<=32&&Math.abs(dx*c+dz*s)<2.7;
+  });
+  if(!blocker)return null;
+  const end=travel+Math.hypot(blocker.x-front.x,blocker.z-front.z)+hitch+17;
+  if(end+hitch>=length)return null;
+  for(const side of [-4.8,4.8]){
+   const maneuver={start:travel+hitch,end,side};
+   let clear=true;
+   for(let d=travel+.5;d<=end&&clear;d+=.5){
+    const {car,front,yaw}=rigPose(d,maneuver);
+    for(const [v,half,width] of [[front,3.2,1.25],[car,p.workRig==='bus'?5.6:2.5,p.workRig?1.3:1.08]]){
+     clear=!hazards.some(a=>clearance(v,yaw,half,width,a,!!a.ped)<.55);
+     for(let at=-half;clear&&at<=half;at+=half){
+      const pt=offset(v,yaw,at);
+      clear=city.obstacle(pt.x,pt.z,width)<pt.y+.45&&Math.abs(city.ground(pt.x,pt.z,pt.y)-pt.y)<1.6;
+     }
+     if(!clear)break;
+    }
+   }
+   if(clear)return maneuver;
+  }
+  return null;
  }
  function blocked(from,to,before,after,half,width){
   const dx=to.x-from.x,dz=to.z-from.z;
@@ -269,23 +310,25 @@ function towService(scene,city,p,quote,resume,life){
   hazards.length=0;state.waiting='';
   if(life&&dt>0){
    for(const row of life.targets.values())for(const a of row){
-    if(Math.hypot(a.x-truck.position.x,a.z-truck.position.z)<24||Math.hypot(a.x-p.x,a.z-p.z)<20)hazards.push(a);
+    if(Math.hypot(a.x-truck.position.x,a.z-truck.position.z)<50||Math.hypot(a.x-p.x,a.z-p.z)<20)hazards.push(a);
    }
    for(const a of life.nearby)if(!a.car)hazards.push(a);
    for(const a of life.footTargets)if(!a.ped.impact)hazards.push(a);
    for(const a of life.wrecks.active)hazards.push(a);
    if(p.ambulance)hazards.push(p.ambulance);
   }
-  // Last resort, so a tow can never lock the game: ease on through.
-  if(held>6){squeeze=5;held=0}
-  if(squeeze>0){squeeze-=dt;hazards.length=0}
+  passCheckIn-=dt;
+  if(dt>0&&phase==='Transport'&&hazards.length&&!pass&&passCheckIn<=0){
+   pass=planPass();
+   passCheckIn=.15;
+  }
   // Sweep in short increments even during accelerated transport.
   const steps=Math.max(1,Math.ceil(dt*(fast?4:1)*40));
   for(let i=0;i<steps;i++){
    if(move(dt/steps,fast))return true;
    if(state.waiting)break;
   }
-  held=state.waiting?held+dt:Math.max(0,held-dt*.5);
+  if(pass&&travel>=pass.end)pass=null;
   return false;
  }
  function move(dt,fast){
@@ -324,7 +367,8 @@ function towService(scene,city,p,quote,resume,life){
   }else if(phase==='Transport'){
    const ahead=angle(sample(travel+4),sample(travel+12));
    const bend=Math.abs(delta(ahead-angle(sample(travel),sample(travel+4))));
-   let limit=Math.min(20,Math.sqrt(8*(length-travel)),20/(1+2*bend));
+   const cruise=fast?20:30;
+   let limit=Math.min(pass?10:cruise,Math.sqrt(8*(length-travel)),cruise/(1+3*bend));
    if(hazards.length){
     const direction=-truck.rotation.y,s=Math.sin(direction),c=Math.cos(direction);
     for(const a of hazards){
@@ -334,13 +378,11 @@ function towService(scene,city,p,quote,resume,life){
      limit=Math.min(limit,Math.sqrt(16*Math.max(0,along-(a.ped?4.6:6.5))));
     }
    }
-   speed=Math.max(speed-8*step,Math.min(limit,speed+4*step));
+   speed=Math.max(speed-(fast?14:8)*step,Math.min(limit,speed+5*step));
+   if(fast)speed=Math.min(speed,cruise);
    travel=Math.min(length,travel+Math.max(.8,speed)*step);
-   car=sample(travel);front=sample(travel+hitch);
-   yaw=truckYaw=angle(car,front);
-   // Keep the crossbar under the front axle even when a bend shortens the chord.
-   const elevation=front.y;
-   front=offset(car,yaw,hitch);front.y=elevation;
+   ({car,front,yaw}=rigPose(travel,pass));
+   truckYaw=yaw;
    lift=1;state.remaining=length-travel;
    if(travel>=length){speed=0;enter('Unloading')}
   }else{
@@ -372,6 +414,7 @@ function towService(scene,city,p,quote,resume,life){
   truck.position.copy(front);
   const grade=lift?Math.atan2(front.y-car.y,hitch):0;
   truck.rotation.set(grade,-truckYaw,0,'YXZ');
+  p.towHeading=truckYaw;
   rollWheels(phase==='Backing up'?-moved:moved);
   lamps.forEach((m,i)=>m.visible=Math.floor(clock*6)%2===i);
   poseLift(lift,extension);

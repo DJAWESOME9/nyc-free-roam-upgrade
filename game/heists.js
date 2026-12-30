@@ -1892,7 +1892,7 @@ function heistSystem(api){
    put(head.firstChild,h.weapon.name.toUpperCase());put(head.lastChild,h.rush?'SMASH AND GRAB':'HOLDUP');
    put(haul.firstChild,h.site.name+(h.hired.length?' · Crew of '+(h.hired.length+1):' · Solo'));marks.forEach(m=>m.classList.remove('filled','planned'));
    put(exit,controls.name('KeyZ')+' · Holster');
-   put(tip,sight==='blocked'?'View blocked · Wait for a clear view':linedUp?'Hold steady on the cashier…':pointer(cashier)+'  '+(dist>5?'Move closer':'Aim at the cashier')+' · Drag to look');
+   put(tip,sight==='blocked'?'View blocked · Wait for a clear view':linedUp?'Hold steady on the cashier…':pointer(cashier)+'  '+(dist>5?'Move closer':'Aim at the cashier')+(matchMedia('(pointer:fine)').matches?' · Move mouse to look':' · Drag to look'));
    if(h.aimTime>=.7){start(h);updateRoom(0)}
    return;
   }
