@@ -155,8 +155,73 @@
     };
     return car;
   }
+  // Monster truck: pickup body on a tall frame with four huge tyres.
+  function createMonster(style){
+    const paintColor=garageCars[style].color;
+    const car=group(),body=group(),wheels=[];car.add(body);
+    const paint=new T.MeshPhysicalMaterial({color:paintColor,metalness:.3,roughness:.3,clearcoat:.85,envMapIntensity:.7});
+    const black=mat(0x12171b,56,0x777777),tire=mat(0x151719,5,0x111111),silver=mat(0xaab4b8,90,0xffffff),glass=mat(0x1b3a4d,95,0xbfe8ff);
+    const head=unlit(0x8a979e),tail=unlit(0xff2834),flame=unlit(0xffb21f);
+    box(body,paint,0,2.02,0,2.3,.7,4.7);
+    box(body,paint,0,2.45,-1.62,2.2,.34,1.4);
+    box(body,paint,0,2.72,-.25,2.16,.86,1.5);
+    box(body,glass,0,2.84,-1.02,1.96,.56,.06);
+    for(const s of [-1,1]){
+      box(body,glass,s*1.09,2.84,-.25,.04,.52,1.2);
+      box(body,paint,s*1.07,2.55,1.45,.16,.46,1.8);
+      box(body,flame,s*1.162,2.08,-1.35,.02,.2,1.5);
+      box(body,flame,s*1.164,1.93,-.55,.02,.12,.9);
+      box(body,black,s*1.25,1.62,-1.65,.34,.12,1.5);
+      box(body,black,s*1.25,1.62,1.65,.34,.12,1.5);
+      tube(body,silver,[s*.8,2.2,.62],[s*.8,3.55,.62],.11,.11,12);
+      box(body,head,s*.76,2.12,-2.36,.42,.2,.04);
+      box(body,tail,s*.86,2.14,2.36,.34,.22,.04);
+      tube(body,silver,[s*.55,1.05,-1.65],[s*.55,1.75,-.9],.07,.07,8);
+      tube(body,silver,[s*.55,1.05,1.65],[s*.55,1.75,.9],.07,.07,8);
+    }
+    box(body,black,0,3.22,-.3,1.7,.14,.3);
+    for(const x of [-.6,-.2,.2,.6])box(body,head,x,3.32,-.45,.24,.18,.06);
+    box(body,black,0,1.6,0,1.5,.22,4.2);
+    box(body,silver,0,1.78,-2.45,2.36,.22,.16);
+    box(body,silver,0,1.78,2.45,2.36,.22,.16);
+    for(const z of [-1.65,1.65]){
+      tube(car,black,[-1.3,1.02,z],[1.3,1.02,z],.13,.13,10);
+      for(const s of [-1,1]){
+        const rim=group();car.add(rim);rim.position.set(s*1.55,1.02,z);
+        tube(rim,tire,[-.42,0,0],[.42,0,0],.96,.96,28);
+        for(let j=0;j<18;j++){
+          const a=j*TAU/18;
+          box(rim,tire,0,cos(a)*.99,sin(a)*.99,.86,.12,.17,a);
+        }
+        tube(rim,silver,[s*.43,0,0],[s*.46,0,0],.52,.52,20);
+        tube(rim,black,[s*.46,0,0],[s*.49,0,0],.36,.36,20);
+        for(let j=0;j<6;j++){const a=j*TAU/6;tube(rim,silver,[s*.5,0,0],[s*.5,.44*cos(a),.44*sin(a)],.05,.035,6);}
+        tube(rim,paint,[s*.46,0,0],[s*.6,0,0],.14,.09,12);
+        wheels.push(rim);
+      }
+    }
+    shadow(car,4.4,6.4);
+    car.wheelMounts=[];car.lift=0;
+    car.userData.dentsLog=[];
+    car.userData.paint=tint=>{paint.color.setHex(tint||paintColor);car.userData.paintColor=paint.color.getHex()};
+    car.userData.door=()=>{};car.userData.damageHit=()=>{};car.userData.repair=()=>{};
+    let bounce=0;
+    car.userData.update=(time,dt,speed=0,steer=0,p)=>{
+      const sec=clamp(dt,0,.077);
+      for(const w of wheels)w.rotation.x-=sec*speed/.99;
+      // The body rides up and rocks while something is under the tyres.
+      bounce+=(car.lift-bounce)*(1-Math.exp(-sec*11));car.lift=Math.max(0,car.lift-sec*2.4);
+      body.position.y=bounce*.55+Math.sin(time*9)*Math.min(Math.abs(speed),20)*.0012;
+      body.rotation.x=bounce*.09*Math.sin(time*13);
+      body.rotation.z=bounce*.07*Math.sin(time*10)-steer*Math.min(Math.abs(speed),25)*.0016;
+      head.color.setHex(p?.headlights?0xfffcea:0x8a979e);
+      tail.color.setHex(p?.braking?0xff9a66:0xff2834);
+    };
+    return car;
+  }
   function createCar(style=0,display=false){
     if(garageCars[style].bike)return createBike(style,display);
+    if(garageCars[style].monster)return createMonster(style);
     const paintColor=garageCars[style].color;
     const car=group(),fixed=group(),body=group(),wheels=[];
     const finish=(color,metalness,roughness,clearcoat=0)=>new T.MeshPhysicalMaterial({

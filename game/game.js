@@ -530,7 +530,22 @@ function boot(){
  function policeVehicle(){
   const style=p.carStyle||0;
   return {style,rig:p.workRig||null,paint:models[1].userData.paintColor??garageCars[style].color,
-   plate:p.workRig||garageCars[style].bike?null:p.stolen?.replacementPlate||p.vehiclePlate||garagePlate(style)};
+   plate:p.workRig||garageCars[style].bike||garageCars[style].monster?null:p.stolen?.replacementPlate||p.vehiclePlate||garagePlate(style)};
+ }
+ // Whatever the monster truck rolls over is flattened into a wreck.
+ function crush(t){
+  if(p.mode!==1||!garageCars[p.carStyle||0].monster||p.workName||p.crashed||Math.abs(p.speed)<2.5||p.paused)return;
+  const s=Math.sin(p.yaw),c=Math.cos(p.yaw),ahead=p.speed<0?-1:1;
+  for(const [forward,side] of [[2.6,0],[2.4,1.4],[2.4,-1.4],[0,0]]){
+   const point={x:p.x+s*forward*ahead+c*side,y:p.y+.9,z:p.z-c*forward*ahead+s*side};
+   const count=life.wrecks.active.length;
+   if(!life.missileHit(point,t,true))continue;
+   const wreck=life.wrecks.active.length>count&&life.wrecks.active[life.wrecks.active.length-1];
+   if(wreck)wreck.model.scale.y=.45;
+   models[1].lift=1;shake=Math.max(shake,.5);
+   sound.crashImpact(Math.max(12,Math.abs(p.speed)),0,0,false);
+  }
+  if(life.wrecks.active.some(w=>Math.hypot(w.x-p.x,w.z-p.z)<3.2))models[1].lift=Math.max(models[1].lift||0,.8);
  }
  function selectCar(index){
   if(runner?.jack)cancelJack();
@@ -1797,7 +1812,7 @@ pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,no
   windowOffset=windowBlend?damp(windowOffset,1.72*windowBlend*(p.windowSide||-1),10,dt):0;
   if(p.mode!==0)models[0].visible=false;
   sonic.update(p,models[p.mode],t);
-  boats.update(t,dt);casino.update(t);bounty.update(t,dt);
+  boats.update(t,dt);casino.update(t);bounty.update(t,dt);crush(t);
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
