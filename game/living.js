@@ -2354,15 +2354,17 @@ function freeLife(ctx){
  function key(k){
   if(tow&&!p.paused&& !['Escape','KeyP','KeyM','Space'].includes(k))return true;
   if(menu){
-   if(['Escape','KeyN','KeyQ'].includes(k)||menu==='Directory'&&k==='KeyL'){close();return true}
+   if(['Escape','KeyN','KeyQ'].includes(k)||menu==='Directory'&&k==='KeyL'||menu==='Missions'&&k==='Missions'){close();return true}
    if(onPhone(menu)){
     if(k==='KeyP'){close();return false}
+    if(k==='Missions'){open('Missions');return true}
     if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(k))ctx.keys.add(k);
    }
    return true}
   if(p.paused)return false;
   if(!p.health||jail||p.crashed)return true;
   if(k==='KeyH'){quickHeal();return true}
+  if(k==='Missions'){open('Missions');return true}
   if(trip?.cab){
    if(k==='KeyJ')trainDoors();
    if(k==='KeyC')trip.view=(trip.view+1)%3;

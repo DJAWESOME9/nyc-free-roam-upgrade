@@ -1,13 +1,13 @@
 'use strict';
 const controls=(()=>{
  const labels={
-  KeyG:'Fire / use weapon',Look:'Center camera',KeyR:'Pickpocket / reload / repair / recover',KeyQ:'Hold weapon wheel / descend',KeyT:'Next weapon',KeyZ:'Draw / holster',BracketLeft:'Previous gun',BracketRight:'Next gun',
+  KeyG:'Fire / use weapon',Look:'Center camera',KeyR:'Pickpocket / reload / repair / recover',KeyQ:'Hold weapon wheel / descend',KeyT:'Next weapon',KeyZ:'Draw / holster',Missions:'Missions',BracketLeft:'Previous gun',BracketRight:'Next gun',
   KeyW:'Forward / throttle',KeyS:'Reverse / slow',KeyA:'Strafe / steer left',KeyD:'Strafe / steer right',ShiftLeft:'Sprint / boost',Space:'Jump / handbrake / climb',KeyE:'Interact / enter or exit car / climb',KeyC:'Change view',KeyF:'Headlights / descend',KeyY:'Car horn',
   Digit1:'Walk / exit vehicle',Digit2:'Drive / find car',Digit3:'Fly / find aircraft',KeyH:'Quick heal',KeyU:'Car radio station',KeyN:'Phone',KeyL:'Map / building directory',KeyP:'Pause',Slash:'Controls',KeyV:'Switch aircraft',KeyX:'Roll',KeyB:'Loop',KeyJ:'Job 1 / train doors',KeyK:'Job 2 / helicopter shop',KeyU:'Job 3',
   ArrowUp:'Forward (alternate)',ArrowDown:'Reverse (alternate)',ArrowLeft:'Left (alternate)',ArrowRight:'Right (alternate)',ShiftRight:'Boost (alternate)',ControlLeft:'Toggle crouch / hold to descend',Tab:'Map / building directory (alternate)'
  };
  const defaults=Object.fromEntries(Object.keys(labels).map(k=>[k,k]));
- defaults.KeyL='KeyM';defaults.KeyG='Mouse0';defaults.Look='Mouse2';
+ defaults.KeyL='KeyM';defaults.Missions='KeyZ';defaults.KeyZ='KeyI';defaults.KeyG='Mouse0';defaults.Look='Mouse2';
  const key='nyc.controls.1';
  let map={...defaults},capture=null;
  try{
@@ -17,6 +17,12 @@ const controls=(()=>{
    saved.KeyY=['KeyY','KeyI','KeyO','KeyG',...Object.values(defaults)].find(k=>!used.has(k));
   }
   if(saved&&typeof saved==='object'&&saved.KeyM!==undefined){delete saved.KeyM;if(!Object.entries(saved).some(([k,v])=>k!=='KeyL'&&v==='KeyM'))saved.KeyL='KeyM'}
+  // Z opens missions now. Older saved layouts move whatever sat on Z to a free key.
+  if(saved&&typeof saved==='object'&&saved.Missions===undefined){
+   const held=Object.keys(saved).find(k=>saved[k]==='KeyZ');
+   if(held)saved[held]=['KeyI','KeyO',...Object.values(defaults)].find(k=>k!=='KeyZ'&&!Object.values(saved).includes(k));
+   saved.Missions='KeyZ';
+  }
   if(saved&&Object.keys(labels).every(k=>typeof saved[k]==='string')&&new Set(Object.values(saved)).size===Object.keys(labels).length)map=saved;
  }catch{}
  const name=k=>({Mouse0:'Left click',Mouse1:'Middle click',Mouse2:'Right click',Mouse3:'Mouse 4',Mouse4:'Mouse 5',BracketLeft:'[',BracketRight:']',Slash:'/'}[map[k]]||map[k].replace(/^(Key|Digit)/,'').replace(/(Left|Right)$/,' $1'));

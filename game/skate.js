@@ -264,7 +264,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(code==='KeyB'||code==='KeyE'){dismount();return true}
   if(code==='Space'){if(!air)pop(grind?3.6:4.6);return true}
   if(tricks[code]){if(air&&!trick)trick={...tricks[code],t:0};return true}
-  return !['Escape','KeyP','KeyM','Tab','KeyL','Slash'].includes(code);
+  return !['Escape','KeyP','KeyM','Tab','KeyL','Slash','Missions'].includes(code);
  }
  function update(t,dt){
   clock=t;

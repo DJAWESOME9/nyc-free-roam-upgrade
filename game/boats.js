@@ -292,7 +292,7 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
    if(code==='KeyE'){stepOff();return true}
    if(code==='KeyT'){startChase();return true}
    // Everything that would move the walker stays off while afloat.
-   return !['Escape','KeyP','KeyM','Tab','KeyL','Slash'].includes(code);
+   return !['Escape','KeyP','KeyM','Tab','KeyL','Slash','Missions'].includes(code);
   }
   if((code==='KeyE'||code==='KeyB')&&offer)return board(code==='KeyE'?'ski':'boat');
   return false;
