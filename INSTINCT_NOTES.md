@@ -46,6 +46,8 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - The old top-centre police bar is hidden (`#pursuitStatus`); its search timer is `p.chaseNote` under the star meter. Regional overpasses use city-shader codes -104 (deck) and -105 (concrete), and street traffic stops short of ramps too low to pass under (`clearOfTunnels` in `game/ground.js`).
 
+- Skateboard (`game/skate.js`, B on foot, Manhattan only): tricks, combos, three plazas. Skate run: grab the floating S-K-A-T-E letters at one plaza within 60 s for $1,000. Touch screens get Ollie and flip buttons while skating.
+
 ## Working on next
 
 More GTA-style content.

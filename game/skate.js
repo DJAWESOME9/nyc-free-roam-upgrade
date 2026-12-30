@@ -91,6 +91,47 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   n.connect(f);f.connect(g);g.connect(audio.destination);n.start(at);n.stop(at+length+.02);
  }
 
+ // Skate run: five floating letters at every plaza. The first grab starts the clock.
+ const RUN=60,PRIZE=1000,letters=[];
+ function letterSprite(ch){
+  const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+  g.fillStyle='#ff6a1f';g.beginPath();g.arc(64,64,58,0,PI*2);g.fill();g.lineWidth=8;g.strokeStyle='#fff';g.stroke();
+  g.fillStyle='#fff';g.font='900 78px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(ch,64,69);
+  const o=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c)}));o.scale.set(1.1,1.1,1);o.visible=false;scene.add(o);return o;
+ }
+ // [along the plaza, across it, height]: two need a kicker jump, one a grind.
+ const spots=[[0,0,.95],[13.2,0,2.6],[-13.2,0,2.6],[0,3.2,1.5],[0,-3.4,.95]];
+ for(const s of plazas){
+  const dx=sin(s.yaw),dz=-cos(s.yaw);
+  spots.forEach(([u,v,h],i)=>{
+   const x=s.x+dx*u-dz*v,z=s.z+dz*u+dx*v,o=letterSprite('SKATE'[i]),y=city.ground(s.x,s.z)+h;
+   o.position.set(x,y,z);letters.push({o,i,x,y,z,plaza:s});
+  });
+ }
+ // After a finished or timed-out run the letters stay away for a few seconds, and its result stays on screen.
+ let run=null,restUntil=0;
+ function endRun(){run=null}
+ function rest(){endRun();restUntil=clock+6}
+ function collect(dt){
+  if(run){run.left-=dt;if(run.left<=0){say('Time up · '+run.got.size+' of 5 letters. Grab one to try again.',4);rest()}}
+  for(const l of letters){
+   const here=!run||run.plaza===l.plaza;
+   l.o.visible=p.skate&&clock>=restUntil&&here&&!run?.got.has(l.i);
+   if(!l.o.visible)continue;
+   l.o.position.y=l.y+sin(clock*3+l.i)*.08;
+   if(hypot(p.x-l.x,p.z-l.z)>1.4||abs(p.y+.9-l.y)>1.2)continue;
+   run||={plaza:l.plaza,got:new Set(),left:RUN};
+   run.got.add(l.i);l.o.visible=false;knock(3200,.5,.18);
+   if(run.got.size<5){say('SKATE'[l.i]+' · '+(5-run.got.size)+' to go',2);continue}
+   const d=world.data,time=RUN-run.left,record=!d.skateRun||time<d.skateRun;
+   if(p.lifeMode)d.cash+=PRIZE;else d.spent=(d.spent||0)-PRIZE;
+   if(record)d.skateRun=time;
+   world.save();rest();
+   say('S-K-A-T-E complete in '+time.toFixed(1)+' s · +$'+PRIZE.toLocaleString('en-US')+(record?' · Fastest yet!':''),5);
+   break;
+  }
+ }
+
  let speed=0,vy=0,air=false,airTime=0,spin=0,trick=null,grab=0,grind=null,clock=0;
  let combo=[],points=0,chain=0,score=0,messageUntil=0,message='';
  const tricks={KeyJ:{name:'Kickflip',points:300,time:.5,axis:'z'},KeyK:{name:'Shove-it',points:250,time:.45,axis:'y'},KeyX:{name:'Heelflip',points:350,time:.55,axis:'z',back:true}};
@@ -101,12 +142,12 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(p.skate||p.mode!==0||p.boat||!p.health||p.crashed||p.ride||p.restrained||p.chute||p.knockdown||p.roofWalk||!p.grounded||locked())return false;
   p.skate=true;p.crouchOn=false;speed=4;vy=0;air=false;grind=null;trick=null;combo=[];points=chain=0;
   board.visible=true;sound();
-  say('W push · A/D carve · Space ollie · In the air: J K X flips, A/D spin, Shift grab · B to step off',7);
+  say('W push · A/D carve · Space ollie · In the air: J K X flips, A/D spin, Shift grab · Grab S-K-A-T-E at a plaza for $1,000',7);
   return true;
  }
  function leave(){
   if(!p.skate)return;
-  p.skate=false;board.visible=false;combo=[];points=chain=0;grind=null;air=false;
+  p.skate=false;board.visible=false;endRun();for(const l of letters)l.o.visible=false;combo=[];points=chain=0;grind=null;air=false;
   if(rollGain)rollGain.gain.value=0;
  }
  function dismount(){
@@ -205,7 +246,16 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  const button=document.createElement('button');button.id='skateBtn';button.type='button';
  button.style.cssText='position:fixed;right:18px;bottom:190px;z-index:6;pointer-events:auto;background:#ff6a1f;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:700 14px system-ui,sans-serif;cursor:pointer;display:none';
  button.onclick=()=>{button.blur();p.skate?dismount():mount()};
- document.getElementById('hud').append(hud,button);
+ // Phones have no J, K, X or Space, so tricks get their own buttons.
+ const coarse=matchMedia('(pointer:coarse)').matches,pad=document.createElement('div');pad.id='skatePad';
+ pad.style.cssText='position:fixed;left:50%;top:184px;transform:translateX(-50%);display:none;gap:6px;z-index:6;white-space:nowrap';
+ for(const [label,code] of [['Ollie','Space'],['Kickflip','KeyJ'],['Shove-it','KeyK'],['Heelflip','KeyX']]){
+  const b=document.createElement('button');b.type='button';b.textContent=label;
+  b.style.cssText='pointer-events:auto;touch-action:none;background:#122738e6;color:#fff;border:1px solid #fff6;border-radius:12px;min-width:70px;min-height:46px;padding:0 8px;font:700 14px system-ui,sans-serif';
+  b.onpointerdown=e=>{e.preventDefault();if(p.skate&&!p.paused)key(code)};
+  pad.append(b);
+ }
+ document.getElementById('hud').append(hud,button,pad);
  const show=(el,on,display='block')=>{const v=on?display:'none';if(el.style.display!==v)el.style.display=v};
  const text=(el,value)=>{if(el.textContent!==value)el.textContent=value};
 
@@ -223,6 +273,8 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   show(button,p.skate&&!p.paused||can);text(button,p.skate?'B · Step off':'B · Skateboard');
   if(p.paused){show(hud,false);if(rollGain)rollGain.gain.value=0;return}
   if(p.skate){
+   collect(dt);
+   if(!p.skate)return;
    if(trick){
     trick.t+=dt;
     if(trick.t>=trick.time){addTrick(trick.name,trick.points);trick=null}
@@ -235,11 +287,12 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    board.rotation.set(slope?atan2(slope.slope,1)*facing:air?max(-.3,min(.3,vy*.05)):0,-(p.yaw+(air?spin:0)),0);
    // Coming to rest after a clean landing banks the combo.
    if(!air&&!grind&&!trick&&combo.length){airTime+=dt;if(airTime>2.2||speed<.5)bank()}
-   if(air||grind)messageUntil=0;
+   if((air||grind)&&clock>=restUntil)messageUntil=0;
    if(rollGain)rollGain.gain.value=muted()||air?0:min(.22,speed*.014)+(grind?.1:0);
   }
   show(hud,p.skate||clock<messageUntil);
-  text(scoreLine,p.skate?'Score '+score.toLocaleString('en-US')+' · Best combo '+best().toLocaleString('en-US'):'');
+  show(pad,p.skate&&coarse,'flex');
+  text(scoreLine,!p.skate?'':run?'Skate run · '+run.got.size+'/5 · '+Math.ceil(run.left)+' s':'Score '+score.toLocaleString('en-US')+' · Best combo '+best().toLocaleString('en-US'));
   text(comboLine,combo.length?combo.slice(-3).join(' + ')+'  '+round(points).toLocaleString('en-US')+' × '+chain:'');
   text(note,clock<messageUntil?message:'');
  }
@@ -255,5 +308,5 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   camera.lookAt(p.x+sin(a)*2,base+1,p.z-cos(a)*2);
  }
  window.nycSkate=plazas;
- return {update,drive,key,pose,frame,leave,mount,plazas,get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
+ return {update,drive,key,pose,frame,leave,mount,plazas,letters,get run(){return run},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
 }
