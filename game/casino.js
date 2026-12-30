@@ -12,11 +12,11 @@ function casinoSystem({p,city,scene,world,locked,clear}){
    const road=city.closest(corner.x+sin(i*PI/4)*reach,corner.z-cos(i*PI/4)*reach);
    if(!road?.r)continue;
    const len=hypot(road.r.dx,road.r.dz)||1,tx=road.r.dx/len,tz=road.r.dz/len;
-   for(const side of [1,-1]){
+   for(const side of [1,-1])for(const base of [0,9,-9,18,-18]){
     const nx=-tz*side,nz=tx*side;
     const wallAt=shift=>{
      for(let d=road.r.width/2+2;d<road.r.width/2+22;d+=.5){
-      const x=road.x+tx*shift+nx*d,z=road.z+tz*shift+nz*d;
+      const x=road.x+tx*(base+shift)+nx*d,z=road.z+tz*(base+shift)+nz*d;
       if(!city.onLand(x,z))return null;
       if(city.obstacle(x,z,.1)>5)return d;
      }
@@ -25,7 +25,9 @@ function casinoSystem({p,city,scene,world,locked,clear}){
     const depth=[-5,-2.5,0,2.5,5].map(wallAt);
     if(depth.some(d=>d===null)||max(...depth)-min(...depth)>1.5)continue;
     const d=min(...depth)-.35;
-    const x=road.x+nx*d,z=road.z+nz*d;
+    const x=road.x+tx*base+nx*d,z=road.z+tz*base+nz*d;
+    // Street trees must not stand in front of the marquee.
+    if(city.trees?.some(t=>{const u=(t[0]-x)*tx+(t[1]-z)*tz,v=-((t[0]-x)*nx+(t[1]-z)*nz);return Math.abs(u)<8&&v>-1&&v<14}))continue;
     return {x,z,nx:-nx,nz:-nz,name:'Golden Apple Casino'};
    }
   }
