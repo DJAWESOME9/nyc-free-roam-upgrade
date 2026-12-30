@@ -251,7 +251,10 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
    }
    const x=b.x+sin(b.yaw)*b.speed*dt,z=b.z-cos(b.yaw)*b.speed*dt;
    if(wet(x,z)){b.x=x;b.z=z}else{b.speed*=.4;b.yaw=wrap(b.yaw+2.2*dt)}
-   if(d<4.6&&clock>b.ram){
+   // Hulls never stack on top of the player.
+   const gap=hypot(b.x-p.x,b.z-p.z);
+   if(gap<6&&gap>.1){const ox=p.x+(b.x-p.x)/gap*6,oz=p.z+(b.z-p.z)/gap*6;if(wet(ox,oz)){b.x=ox;b.z=oz}}
+   if(d<6.4&&clock>b.ram){
     b.ram=clock+2.5;
     if(abs(b.speed-p.speed)>5){hurt(6);vx+=(p.x-b.x)/max(1,d)*5;vz+=(p.z-b.z)/max(1,d)*5;b.speed*=.5}
    }
@@ -307,7 +310,7 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
    m.position.set(p.x,SEA+.14+sin(t*2.3)*.05,p.z);
    m.rotation.set(min(.14,speed*.0045),-p.yaw,roll);
    if(speed>2){
-    const back=k.nose+.2;splash(p.x-sin(p.yaw)*back,p.z+cos(p.yaw)*back,.6+speed*.05);
+    const back=k.nose+.2;splash(p.x-sin(p.yaw)*back,p.z+cos(p.yaw)*back,.45+speed*.03);
    }
    hunt(dt);
    if(p.boat){exit=landing();motor(1,speed)}
@@ -318,7 +321,7 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
   }
   for(const f of foam)if(f.m.visible){
    f.life-=dt*.8;if(f.life<=0){f.m.visible=false;continue}
-   f.m.scale.setScalar(f.size*(2.2-f.life*1.4));f.m.material.opacity=f.life*.45;
+   f.m.scale.setScalar(f.size*(2.2-f.life*1.4));f.m.material.opacity=f.life*.3;
   }
   if(p.boat){
    const text=chase?(chase.mission?'Water chase · '+Math.ceil(chase.time)+'s':'Harbor patrol after you')+(caught>.2?' · Move!':''):'';
