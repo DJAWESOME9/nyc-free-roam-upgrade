@@ -28,8 +28,9 @@ for(const l of railLines)for(const [index,s] of l.stops.entries()){
 }
 if(!realNY)destinations.push(...stations);
 function cityLabel(parent,text,x,y,z,color='#143443',width=7){
- const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;
- const c=canvas.getContext('2d');c.fillStyle=color;c.fillRect(0,0,512,96);
+ // Half size on phones: well over a hundred of these labels exist.
+ const small=matchMedia('(pointer:coarse)').matches?.5:1,canvas=document.createElement('canvas');canvas.width=512*small;canvas.height=96*small;
+ const c=canvas.getContext('2d');c.scale(small,small);c.fillStyle=color;c.fillRect(0,0,512,96);
  c.fillStyle='#fff';c.font='bold 47px Arial';c.textAlign='center';c.fillText(text,256,65,480);
  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
  const mesh=new T.Mesh(new T.PlaneGeometry(width,width*96/512),new T.MeshBasicMaterial({map:tex,side:T.DoubleSide}));

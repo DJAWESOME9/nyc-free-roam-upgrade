@@ -23,7 +23,7 @@ function manhattanGroundMap(buildings){
  for(const [x,z,w] of buildings){
   ctx.fillStyle='#7ac400';ctx.fillRect(x-w/2-1,z-w/2-1,w+2,w+2);
  }
- const tex=new T.CanvasTexture(canvas);tex.flipY=false;return tex;
+ const tex=new T.CanvasTexture(canvas);tex.flipY=false;return phoneRelease(tex);
 }
 function realCity(scene,renderer,atmos){
  const {names,roads,land,parks,buildings}=manhattanData;

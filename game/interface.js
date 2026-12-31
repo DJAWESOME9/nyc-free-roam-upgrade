@@ -40,7 +40,7 @@ function makeInterface(city,p,actions){
  const mini=$('minimap'),map=mini.getContext('2d'),comp=$('compass'),cg=comp.getContext('2d');
  const atlas=document.createElement('canvas');atlas.width=5400;atlas.height=5610;let a=atlas.getContext('2d'),unit=.3;
  if(realNY){
-  atlas.width=2400;atlas.height=5400;unit=.2;a.scale(unit,unit);a.translate(6000,13500);
+  unit=matchMedia('(pointer:coarse)').matches?.14:.2;atlas.width=12000*unit;atlas.height=27000*unit;a.scale(unit,unit);a.translate(6000,13500);
   a.fillStyle='#122c41';a.fillRect(-6000,-13500,12000,27000);drawManhattan(a,city);
  }else{
  // Map the actual coastline, lots, runways and transport corridors.
