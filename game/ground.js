@@ -1446,15 +1446,17 @@
       const stride=sin(phase)*amount;
       hips.position.y=.858+amount*(-.073-.064*run-.021*Math.abs(lateral)+(.036+.057*run)*cos(phase)**2)+.003*sin(t*2.7);
       hips.position.x=.032*cos(phase)*amount+.04*lean;
-      chest.rotation.x=-.025-amount*(.04+.18*run)-bracing;
+      chest.rotation.x=-.025-amount*(.04+.3*run)-bracing;
       chest.rotation.order='YXZ';
       chest.rotation.y=.42*punch-.145*stride-(root.userData.aimYaw||0)-pivot*(root.userData.armed?1:.46);
-      head.rotation.y=.086*stride+.125*sin(t*.91)*(1-amount)-pivot*(root.userData.armed?0:.35);
+      // Standing still, glance over a shoulder now and then.
+      head.rotation.y=.086*stride+.125*sin(t*.91)*(1-amount)+.75*sin(t*.63)**11*idle-pivot*(root.userData.armed?0:.35);
+      chest.rotation.y+=.2*sin(t*.63)**11*idle;
       const crouch=player?.crouch||0;
       const stagger=player?.restrained==='Grabbed'?0:player?.stagger||0;
       hips.position.y-=.34*crouch+.48*stagger+.12*landing+.045*tuck;
       chest.rotation.x-=.53*crouch+.86*stagger+.19*landing+.11*tuck;
-      head.rotation.x=.36*crouch;
+      head.rotation.x=.36*crouch+.2*run*amount;
       const surface=player?.footHeight;
       const yaw=root.rotation.y+pivot,scale=root.scale.y;
       const upper=.41235,lower=.39108;
@@ -1473,7 +1475,7 @@
         const Z=-advance*Math.sqrt(Math.max(0,1-lateral*lateral));
         const cy=cos(hips.rotation.y),sy=sin(hips.rotation.y);
         const across=X*cy-Z*sy-s*.096,reach=-X*sy-Z*cy;
-        const lift=amount*Math.sin(PI*swing)**2*(.102+.152*run+(surface?.stairs ? .095 : 0))*(1+.26*run*Math.cos(PI*swing));
+        const lift=amount*Math.sin(PI*swing)**2*(.102+.25*run+(surface?.stairs ? .095 : 0))*(1+.26*run*Math.cos(PI*swing));
         let rise=0;
         if(surface){
           // Sample under the sole in world space, independent of the camera.
@@ -1526,7 +1528,7 @@
         // Tuck the firing elbow in and bring the supporting hand forward.
         const liftArm=longGun?(s>0?.52:1.15):1.24;
         const pump=-s*amount*sin(phase-.16);
-        arm.rotation.x=raised?liftArm+amount*(.045+.16*run)-aimPitch:pump*(.38+.34*run)-.1-.22*run;
+        arm.rotation.x=raised?liftArm+amount*(.045+.16*run)-aimPitch:pump*(.4+.75*run)-.1-.12*run+.035*idle*sin(t*1.41+s);
         arm.rotation.y=longGun&&s<0?-.59:0;
         arm.rotation.z=longGun?(s>0?-.22:0):s*(.071+.009*sin(t*2.7));
         if(!raised){
@@ -1534,7 +1536,7 @@
           arm.rotation.z+=s*(.35*tuck+.13*landing);
         }
         if(s>0&&root.userData.throwPose)arm.rotation.x+=1.65*root.userData.throwPose;
-        elbow.rotation.x=raised?1.66-liftArm:.201+amount*(.173+.79*run)-.125*step;
+        elbow.rotation.x=raised?1.66-liftArm:.201+amount*(.173+1.25*run)-(.125+.2*run)*step;
         if(punch>.001&&!armed){
           arm.rotation.x=mix(arm.rotation.x,s>0?1.48:.72,punch);
           elbow.rotation.x=mix(elbow.rotation.x,s>0?.12:1.12,punch);
@@ -2017,13 +2019,21 @@
             transformed.yz=mix(ankle,transformed.yz,smoothstep(.125,.61,position.y));
           }
         }
+        if(flinch==0.&&swing!=0.){
+          // Walking bodies dip on each stride, twist the shoulders against the legs and lean into a run.
+          float upper=smoothstep(.62,1.05,position.y);
+          float reach=min(1.6,swing*swing/.19);
+          transformed.y-=.045*reach*upper;
+          transformed.z+=position.x*swing*.42*upper-max(0.,position.y-.9)*.09*reach;
+          transformed.x+=.022*swing*upper;
+        }
         if(flinch==0.&&strideRate==0.&&swing==0.){
           float pulse=crowdClock+float(gl_InstanceID)*1.73;
           transformed.xy+=vec2(.011*sin(pulse*1.32),.004*sin(pulse*2.7))*smoothstep(.52,1.48,position.y);
         }
       `);
     };
-    mesh.material.customProgramCacheKey=()=>'streetwalker-3';
+    mesh.material.customProgramCacheKey=()=>'streetwalker-4';
     return mesh;
   }
   function createLife(scene,roads,bridges=[],rampPaths=[],city){
