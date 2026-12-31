@@ -1,6 +1,8 @@
 'use strict';
 // Geographic streets are a separate world so regional scenery never obstructs a real block.
-const realNY=new URLSearchParams(location.search).has('manhattan');
+// The regional map is too big for a phone browser tab, so phones open Manhattan unless ?regional=1.
+const pageQuery=new URLSearchParams(location.search);
+const realNY=pageQuery.has('manhattan')||!pageQuery.has('regional')&&typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
 const streetName=s=>s.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 function roadKey(q){
  return q.toUpperCase().replace(/\b(EAST|WEST|NORTH|SOUTH)\b/g,s=>s[0]).replace(/(\d+)(ST|ND|RD|TH)\b/g,'$1')
@@ -329,10 +331,10 @@ function drawManhattan(a,city){
 function worldSwitch(){
  const button=document.createElement('button');
  button.className='switchWorld';
- button.textContent=realNY?'Return to NYC Free Roam':'Manhattan · Real streets';
+ button.textContent=realNY?(matchMedia('(pointer:coarse)').matches?'Big map (may crash phones)':'Return to NYC Free Roam'):'Manhattan · Real streets';
  button.onclick=()=>{
   const url=new URL(location.href);
-  if(realNY)url.searchParams.delete('manhattan');else url.searchParams.set('manhattan','1');
+  if(realNY){url.searchParams.delete('manhattan');url.searchParams.set('regional','1')}else{url.searchParams.delete('regional');url.searchParams.set('manhattan','1')}
   location.assign(url.href);
  };
  return button;

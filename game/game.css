@@ -757,3 +757,38 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 /* Keep the skateboard button clear of Boost and Jump on phones. */
 @media(pointer:coarse){#skateBtn{left:22px;right:auto!important;bottom:222px!important;min-height:44px}}
 @media(pointer:coarse) and (orientation:landscape){#skateBtn{left:126px;bottom:30px!important}}
+
+/* Phone declutter (DJ, Dec 31): keep steering, actions, map, health and cash.
+   Everything else is either in the pause menu, one tap away, or only shown when it matters. */
+@media(pointer:coarse){
+ #hud .brand,#timeBtn,#local,#placesBtn,#controlsBtn,#bearing,#headlightBtn{display:none!important}
+ body.webHost #actions [title="Multiplayer"]{display:none!important}
+ #health{top:calc(var(--pad)*.8)!important}
+ #nav{top:46px!important;--map:80px}
+ body:has(#modes [data-mode="0"].active) .stats{display:none}
+ .stats .stat small,.stats .meter{display:none}
+ #speedNum{font-size:24px}
+ #groundActions{width:74px!important;gap:8px!important}
+ #groundActions button{width:74px!important;min-height:44px!important;height:44px;padding:0!important;font-size:12px}
+ #modes{padding:4px!important;gap:2px}
+ #modes button{min-width:52px;min-height:40px;padding:0 12px!important}
+ #modes button span{display:none}
+ #cityPhone{font-size:0!important;width:40px;height:40px;min-height:40px!important;padding:0!important}
+ #cityPhone::before{content:'\2630';font-size:18px}
+ #cityPhone *{display:none}
+ #gearKey{width:40px;height:40px;min-height:40px!important;padding:0!important;font-size:11px}
+ #gtaHud{transform-origin:top right;scale:.78}
+ #gtaHud:not(.live):not(:has(.on)){display:none}
+ #gtaHud div:not(:has(.on)){display:none}
+ #gtaHud div:has(.on){display:block}
+ #heistGoal{width:170px!important;padding:6px 9px!important;font-size:11px!important;gap:3px!important}
+ #heistGoal span{display:none}
+ #heistGoal button{min-height:30px!important}
+}
+@media(pointer:coarse) and (orientation:portrait){
+ #lifeDock{left:auto!important;right:10px!important;top:118px!important;flex-direction:column;align-items:end!important}
+ #heistGoal{top:150px!important}
+}
+@media(pointer:coarse) and (orientation:landscape){
+ #lifeDock{left:110px!important;top:54px!important;flex-direction:row!important}
+}

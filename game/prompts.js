@@ -43,6 +43,8 @@
  const css=document.createElement('style');
  css.textContent='@media(max-width:420px),(max-height:420px){#interactButton,#casinoDoor,#skateBtn,#ferryView{padding:7px 10px!important;font-size:12px!important;min-height:36px}#heistGoal{max-width:150px!important;padding:6px 8px!important;font-size:11px}}';
  document.head.append(css);
+ // Multiplayer needs the local server, so the web build hides its button on phones.
+ if(location.hostname.endsWith('github.io'))document.body.classList.add('webHost');
  window.arrangePrompts=arrange;
  setInterval(()=>{if(!document.hidden)arrange()},150);
  addEventListener('resize',arrange);
