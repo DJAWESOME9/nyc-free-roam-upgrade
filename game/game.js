@@ -1073,7 +1073,8 @@ function boot(){
   cityClock.automatic=automatic;
   timeChanged=true;
  }
- const display={fps:0,quality:'high',blur:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1,grade:1};
+ const phoneUI=matchMedia('(pointer:coarse)').matches;
+ const display={fps:0,quality:phoneUI?'medium':'high',blur:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1,grade:1};
  try{
   const saved=JSON.parse(localStorage.getItem('nyc-display')||'{}');
   if([0,1,2].includes(saved.blur))display.blur=saved.blur;
@@ -1129,7 +1130,8 @@ function boot(){
   }
  }
  function size(){
-  let w=innerWidth,h=innerHeight;if(p.mode==2&&p.x==start.x&&p.z==start.z&&p.yaw==start.yaw&&!drag){p.view=openingHeading();p.orbit=p.view-p.yaw}camera.aspect=w/h;camera.updateProjectionMatrix();
+  // Match the canvas as laid out: on iPhone innerHeight can lag the real box and squash the picture.
+  let w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;if(p.mode==2&&p.x==start.x&&p.z==start.z&&p.yaw==start.yaw&&!drag){p.view=openingHeading();p.orbit=p.view-p.yaw}camera.aspect=w/h;camera.updateProjectionMatrix();
   const scale={high:1,medium:.78,low:.55}[display.quality];
   atmosphere.uniforms.cloudSteps.value={high:10,medium:6,low:0}[display.quality];
   atmosphere.setReflectionScale(scale);
@@ -1138,6 +1140,7 @@ function boot(){
   renderer.setPixelRatio(basePixelRatio);renderer.setSize(w,h,false);first=true;ui.update(t,true)
  }
  size();addEventListener('resize',size);
+ if(window.ResizeObserver){let box='';new ResizeObserver(()=>{const next=canvas.clientWidth+'x'+canvas.clientHeight;if(box&&next!==box)size();box=next}).observe(canvas)}
  function press(e,code){
   if(!code)return;
   if(multiplayer.ride&&!["Escape","KeyP","KeyM","Look"].includes(code))return;
@@ -1258,7 +1261,7 @@ function boot(){
   p.view=wrap(p.yaw+p.orbit);
   p.pitch=clamp(p.pitch+dy,p.mode===2?-.54:-1.15,.92);interact=t;
  }
- for(const e of ['lostpointercapture','pointercancel','pointerup'])canvas.addEventListener(e,()=>{drag=null;interact=t});
+ for(const e of ['lostpointercapture','pointercancel','pointerup'])canvas.addEventListener(e,ev=>{if(drag&&ev.pointerId!==drag.id)return;drag=null;interact=t});
  canvas.addEventListener('wheel',e=>{e.preventDefault();if(selector?.active){selector.cycle(Math.sign(e.deltaY));return}p.zoom=clamp(p.zoom*Math.exp(e.deltaY*.00086),.77,1.75)},{passive:false});
  function barrelRoll(){
   const left=stickX+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')<-.15;
@@ -1278,7 +1281,17 @@ function boot(){
   stick.firstElementChild.style.transform='translate('+stickX*b.width*.28+'px,'+-stickY*b.width*.28+'px)';
  }
  stick.onpointerdown=e=>{sid=e.pointerId;stick.setPointerCapture(sid);axis(e)};stick.onpointermove=e=>{if(e.pointerId===sid)axis(e)};
- stick.onlostpointercapture=()=>{sid=null;stickX=stickY=0;stick.firstElementChild.style.transform='none'};
+ stick.onlostpointercapture=()=>{sid=null;stickX=stickY=0;stick.firstElementChild.style.transform='none';for(const k of ['left','top','right','bottom'])stick.style.removeProperty(k)};
+ // Phones: the joystick appears under the thumb anywhere on the left half.
+ canvas.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'||e.clientX>innerWidth*.5||sid!=null||p.paused||p.crashed||p.callingTow)return;
+  if(!stick.getClientRects().length)return;
+  e.stopImmediatePropagation();
+  const size=stick.offsetWidth,hud=stick.offsetParent?.getBoundingClientRect()||{left:0,top:0};
+  stick.style.setProperty('left',e.clientX-hud.left-size/2+'px','important');stick.style.setProperty('top',e.clientY-hud.top-size/2+'px','important');
+  stick.style.setProperty('right','auto','important');stick.style.setProperty('bottom','auto','important');
+  sid=e.pointerId;stick.setPointerCapture(sid);axis(e);
+ },true);
  const headlightBtn=$('headlightBtn'),lampIndicator=$('lampIndicator');
  // One shared spotlight lights traffic, cyclists, people and street furniture.
  // Keep it in the scene when off to avoid recompiling materials on every toggle.
@@ -1868,7 +1881,7 @@ function boot(){
  const rearCamera=new T.PerspectiveCamera(31,4,.15,2400);
  let mirrorTime=-1,mirrorVehicle=null,reflectionDeferred=false;
  function mirrorDue(active){
-  mirror.hidden=!!p.towing||p.mode===0||p.crashed||!!p.ride;
+  mirror.hidden=phoneUI||!!p.towing||p.mode===0||p.crashed||!!p.ride;
   if(mirror.hidden){mirrorVehicle=null;return false}
   const rate=display.quality==='high'?20:display.quality==='medium'?15:10;
   return mirrorVehicle!==active||t-mirrorTime>=1/rate;
