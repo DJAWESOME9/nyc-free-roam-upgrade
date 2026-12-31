@@ -149,7 +149,7 @@ function boot(){
   if(worldLine('civilian',2,distance,origin))lastTrafficShout=time;
  };
  const fx=createImpactFX(scene,city),spray=pondSpray(scene);
- const keys=new Set(),touchKeys=new Map(),sound=soundEngine(multiplayer,soundBlocked,soundSpace,soundSurface),v=new T.Vector3(),aim=new T.Vector3();
+ const keys=new Set(),touchKeys=new Map(),sound=soundEngine(multiplayer,soundBlocked,soundSpace,soundSurface,syncActivityAudio),v=new T.Vector3(),aim=new T.Vector3();
  const chatter=streetChatter($('streetChatter'),walkerChat);
  function openingHeading(){return -.792-clamp((1.33-innerWidth/innerHeight)*.38,0,.32)}
  const start={x:1230,z:2060,y:201,yaw:-.19,view:openingHeading(),orbit:openingHeading()+.19,pitch:0,mode:2,zoom:1,speed:0,vy:0,roll:0,tilt:0,steer:0,close:false};
@@ -325,6 +325,11 @@ function boot(){
  status.hidden=true;document.body.append(status);
  let delayedSteer=0;
  let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null;
+ // Pause stops rendering. Any audio outside the city mixer must receive
+ // pause, mute and visibility changes directly rather than in update().
+ function syncActivityAudio(audible){
+  skate?.syncAudio?.(audible);boats?.syncAudio?.(audible);casino?.syncAudio?.(audible);
+ }
  function notifyPlayer(text){notice=text;noticeEnd=t+3}
  function landedRoof(){
   return !p.plane&&p.mode===2&&p.grounded&&p.y>city.ground(p.x,p.z)+1&&Math.abs(city.obstacle(p.x,p.z,1.26)-p.y)<.3;

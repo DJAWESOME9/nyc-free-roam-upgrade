@@ -109,17 +109,24 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
 
  // Engine note, only once the player has boarded.
  let audio,engine,gain;
+ function syncAudio(audible){
+  if(audible||!gain)return;
+  const t=audio.currentTime;
+  gain.gain.cancelScheduledValues(t);gain.gain.setValueAtTime(0,t);
+ }
  function motor(level,speed){
-  const muted=document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on';
+  const muted=p.paused||document.hidden||document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on';
   if(!audio){
-   if(!level)return;
+   if(!level||muted)return;
    try{
-    audio=new AudioContext();engine=audio.createOscillator();gain=audio.createGain();
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    audio=new Audio();engine=audio.createOscillator();gain=audio.createGain();
     const cut=audio.createBiquadFilter();cut.type='lowpass';cut.frequency.value=420;
     engine.type='sawtooth';gain.gain.value=0;engine.connect(cut);cut.connect(gain);gain.connect(audio.destination);engine.start();
    }catch{audio=null;return}
   }
-  if(level&&audio.state==='suspended')audio.resume();
+  if(muted){syncAudio(false);return}
+  if(level&&audio.state==='suspended')audio.resume().catch(()=>{});
   engine.frequency.setTargetAtTime(48+speed*3.4,audio.currentTime,.08);
   gain.gain.setTargetAtTime(muted||p.paused?0:level*(.05+speed*.0016),audio.currentTime,.1);
  }
@@ -346,5 +353,5 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
   camera.position.set(p.x-sin(a)*d,SEA+max(1.4,h),p.z+cos(a)*d);
   camera.lookAt(p.x+sin(a)*3,SEA+1.4,p.z-cos(a)*3);
  }
- return {update,drive,key,pose,frame,leave,docks,board,model:color=>speedBoat(color),startChase,police,get chase(){return chase}};
+ return {update,drive,key,pose,frame,leave,syncAudio,docks,board,model:color=>speedBoat(color),startChase,police,get chase(){return chase}};
 }

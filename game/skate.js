@@ -72,19 +72,26 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  }
  const floorAt=(x,z,y)=>city.ground(x,z,y)+(rampAt(x,z)?.h||0);
 
- let audio,roll,rollGain,hiss;
- const muted=()=>document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on';
+ let audio,roll,rollGain,hiss,master;
+ const muted=()=>p.paused||document.hidden||document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on';
+ function syncAudio(audible){
+  if(!master)return;
+  master.gain.value=audible?1:0;
+  if(!audible)rollGain.gain.value=0;
+ }
  function sound(){
+  if(muted())return null;
   try{
    if(!audio){
-    audio=new AudioContext();
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    audio=new Audio();master=audio.createGain();master.connect(audio.destination);
     hiss=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
     const d=hiss.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
     roll=audio.createBufferSource();roll.buffer=hiss;roll.loop=true;
     const f=audio.createBiquadFilter();f.type='bandpass';f.frequency.value=480;f.Q.value=.7;
-    rollGain=audio.createGain();rollGain.gain.value=0;roll.connect(f);f.connect(rollGain);rollGain.connect(audio.destination);roll.start();
+    rollGain=audio.createGain();rollGain.gain.value=0;roll.connect(f);f.connect(rollGain);rollGain.connect(master);roll.start();
    }
-   if(audio.state==='suspended')audio.resume();
+   if(audio.state==='suspended')audio.resume().catch(()=>{});
   }catch{audio=null}
   return audio;
  }
@@ -92,7 +99,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(muted()||!sound())return;
   const n=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain(),at=audio.currentTime;
   n.buffer=hiss;f.type='bandpass';f.frequency.value=freq;f.Q.value=2;g.gain.setValueAtTime(level,at);g.gain.exponentialRampToValueAtTime(.001,at+length);
-  n.connect(f);f.connect(g);g.connect(audio.destination);n.start(at);n.stop(at+length+.02);
+  n.connect(f);f.connect(g);g.connect(master);n.start(at);n.stop(at+length+.02);
  }
 
  // Skate run: five floating letters at every plaza. The first grab starts the clock.
@@ -309,13 +316,15 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(p.skate&&(!p.health||p.crashed||p.mode!==0||p.restrained||p.knockdown||p.boat||p.ride))leave();
   const can=p.mode===0&&!p.boat&&p.health>0&&!p.crashed&&!p.ride&&p.grounded&&!p.paused&&!locked();
   show(button,p.skate&&!p.paused||can);text(button,stepOff?'Stowing…':p.skate?'B · Step off':'B · Skateboard');
-  if(p.paused){show(hud,false);if(rollGain)rollGain.gain.value=0;return}
+  if(p.paused){show(hud,false);show(pad,false);syncAudio(false);return}
   if(p.skate&&!stepOff){
    collect(dt);
    // Coming to rest after a clean landing banks the combo.
    if(!air&&!grind&&!trick&&combo.length){airTime+=dt;if(airTime>2.2||speed<.5)bank()}
    if((air||grind)&&clock>=restUntil)messageUntil=0;
-   if(rollGain)rollGain.gain.value=muted()||air?0:min(.22,speed*.014)+(grind?.1:0);
+   // Wheel sound is quiet at speed and silent when nearly stopped.
+   if(!muted()&&!audio)sound();
+   if(rollGain)rollGain.gain.value=muted()||air||speed<.35?0:min(.079,speed*.006)+(grind?.055:0);
   }
   show(hud,p.skate||clock<messageUntil);
   show(pad,p.skate&&!stepOff&&coarse,'flex');
@@ -384,5 +393,5 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   camera.lookAt(p.x+sin(a)*2,base+1,p.z-cos(a)*2);
  }
  window.nycSkate=plazas;
- return {update,drive,key,pose,frame,leave,mount,plazas,letters,get run(){return run},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
+ return {update,drive,key,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
 }
