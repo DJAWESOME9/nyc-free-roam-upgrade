@@ -733,6 +733,21 @@ function boot(){
  }
  function stepBodyLoot(dt){
   if(!bodyLoot)return;
+  if(bodyLoot.register){
+   const {register}=bodyLoot;
+   const current=city.nearbyRegister(p);
+   if(!canLoot()||current?.id!==register.id){bodyLoot=null;return}
+   if((bodyLoot.elapsed+=dt)<.85)return;
+   bodyLoot=null;
+   const amount=current.take();
+   if(amount){
+    world.lootCash(amount,'Register cash');
+    if(!p.police)pursuit.enable(true);
+    pursuit.reportStoreRobbery(1,'street:'+register.id,false);
+    notifyPlayer('The clerk is calling the police');
+   }
+   return;
+  }
   if(!canLoot()||!closeToBody(bodyLoot)||bodyLoot.hit.collected){bodyLoot=null;return}
   bodyLoot.elapsed+=dt;
   if(bodyLoot.elapsed>=1.45){
@@ -745,11 +760,12 @@ function boot(){
   if(p.towing||transfer||bodyLoot)return;
   const till=!world.busy&&!world.onHeist&&!world.job&&city.nearbyRegister(p);
   if(till?.cash)return ['Rob register · $'+till.cash,()=>{
-   const amount=till.take(()=>{
-    pursuit.reportStoreRobbery(1,'street:'+till.id,false);
-    notifyPlayer('The clerk called the police');
-   });
-   if(amount)world.lootCash(amount,'Register cash');
+   if(!canLoot())return;
+   bodyLoot={register:till,elapsed:0};
+   p.vx=p.vz=p.speed=0;
+   const view=p.yaw+p.orbit;
+   p.yaw=Math.atan2(till.x-p.x,p.z-till.z);
+   p.orbit=wrap(view-p.yaw);
   },controls.name('KeyE')];
   if(canLoot()){
    const body=life.lootTargets.reduce((nearest,body)=>{
@@ -1985,7 +2001,8 @@ function boot(){
   active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
   if(bodyLoot){
    const age=bodyLoot.elapsed;
-   const bend=T.MathUtils.smoothstep(age,0,.38)*(1-T.MathUtils.smoothstep(age,1.05,1.43));
+   const bend=bodyLoot.register?.65*T.MathUtils.smoothstep(age,0,.22)*(1-T.MathUtils.smoothstep(age,.63,.85)):
+    T.MathUtils.smoothstep(age,0,.38)*(1-T.MathUtils.smoothstep(age,1.05,1.43));
    active.userData.lootPose(bend,Math.sin(age*17)*bend);
   }
   if(deathAt!==null&&p.mode===0&&!p.ride&&!ride){

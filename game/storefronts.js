@@ -149,25 +149,23 @@ function streetShops(scene,material,map){
    if(insideFootprint(balance.exit,p))continue;
    restoredExits.delete(id);
    beginRefill(balance,now);
-   const till=live.get(Number(id.split(':')[0]))?.userData.walk.doors.find(door=>door.till?.id===id)?.till;
-   till?.pose('idle');
    dirty=true;
   }
-  for(const [room,robbery] of robberies){
+  for(const [room,tills] of robberies){
    if(insideFootprint(room.userData.walk.footprint,p))continue;
    robberies.delete(room);
-   for(const till of robbery.tills)beginRefill(till.balance,now);
+   for(const till of tills)beginRefill(till.balance,now);
    dirty=true;
-   if(p.health&&!p.crashed&&p.police){
-    for(const till of robbery.tills)till.pose('calling');
-    calls.push({until:t+3,tills:robbery.tills});
-    robbery.report?.();
-   }else for(const till of robbery.tills)till.pose('idle');
   }
   for(let i=calls.length-1;i>=0;i--){
-   if(t<calls[i].until)continue;
-   for(const till of calls[i].tills)till.pose('idle');
-   calls.splice(i,1);
+   const {till,started}=calls[i],age=t-started;
+   if(age>=4.5){
+    till.react(t,dt,0,0);
+    calls.splice(i,1);
+   }else{
+    const duck=T.MathUtils.smoothstep(age,0,.25)*(1-.5*T.MathUtils.smoothstep(age,.45,1.1));
+    till.react(t,dt,duck,T.MathUtils.smoothstep(age,.45,1.1));
+   }
   }
   for(const room of live.values())for(const door of room.userData.walk.doors){
    if(door.till&&refillRegister(door.till,now))dirty=true;
@@ -182,11 +180,14 @@ function streetShops(scene,material,map){
   if(p.mode!==0||p.roofWalk||p.ride)return null;
   const room=occupied(p);if(!room)return null;
   const [s,d]=local(room,p.x,p.z);
-  const till=room.userData.walk.doors.find(a=>a.till&&Math.abs(s-a.s)<.95&&d<a.till.depth&&a.till.depth-d<1.4)?.till;
-  if(!till)return null;
+  const {nx,nz}=room.userData.walk;
+  const door=room.userData.walk.doors.find(a=>a.till&&Math.abs(s-a.s)<.95&&d<a.till.depth&&a.till.depth-d<1.4);
+  if(!door)return null;
+  const till=door.till;
   return {
    id:till.id,cash:till.balance.cash,
-   take(report){
+   x:door.x-nx*till.depth,z:door.z-nz*till.depth,
+   take(){
     const {balance}=till,amount=balance.cash;
     if(!amount)return 0;
     balance.cash=0;
@@ -196,9 +197,9 @@ function streetShops(scene,material,map){
     registers.set(till.id,balance);
     saveRegisters();
     till.drawer.position.z=-till.depth+.32;
-    till.pose('surrender');
-    if(!robberies.has(room))robberies.set(room,{report,tills:[]});
-    robberies.get(room).tills.push(till);
+    calls.push({till,started:clock});
+    if(!robberies.has(room))robberies.set(room,[]);
+    robberies.get(room).push(till);
     return amount;
    }
   };
@@ -457,32 +458,35 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
    drawer.position.set(door.s,1.058,-checkoutDepth+.12+(balance.cash?0:.2));
    room.add(drawer);
    const variant=style%3;
-   clerks[variant]??=createWalker(variant,variant,false,['','','STAFF',0x657382,0x1b2534,0xffdc85,'apron']);
-   const template=clerks[variant];
-   let clerk;
-   function pose(state){
-    template.userData.surrender=state==='surrender';
-    template.userData.update(0,0);
-    let phone;
-    if(state==='calling'){
+   const makeClerk=()=>createWalker(variant,variant,false,['','','STAFF',0x657382,0x1b2534,0xffdc85,'apron']);
+   clerks[variant]??=makeClerk();
+   const idle=clerks[variant].clone();
+   idle.name='Store clerk';
+   idle.rotation.y=Math.PI;
+   idle.position.set(door.s,0,-checkoutDepth-.69);
+   room.add(idle);
+   let clerk,phone,ear;
+   function react(t,dt,duck,calling){
+    if(!duck&&!calling){
+     clerk?.removeFromParent();clerk=null;
+     idle.visible=true;return;
+    }
+    if(!clerk){
+     clerk=makeClerk();
+     clerk.name=idle.name;clerk.position.copy(idle.position);clerk.rotation.copy(idle.rotation);
+     room.add(clerk);idle.visible=false;
      phone=new T.Mesh(cube,metal);
      phone.scale.set(.067,.125,.018);
      phone.position.set(.015,.02,0);
-     const hand=template.sockets.hands[1];
-     hand.add(phone);
-     template.userData.reachFor(template.localToWorld(new T.Vector3(.103,1.57,-.085)),1,1);
+     clerk.sockets.hands[1].add(phone);
+     ear=new T.Vector3();
     }
-    clerk?.removeFromParent();
-    clerk=template.clone();
-    phone?.removeFromParent();
-    clerk.name='Store clerk';
-    clerk.userData.pose=state;
-    clerk.rotation.y=Math.PI;
-    clerk.position.set(door.s,0,-checkoutDepth-.69);
-    room.add(clerk);
+    clerk.userData.pose=calling?'calling':'ducking';
+    clerk.userData.update(t,dt,0,0,{crouch:duck});
+    phone.visible=calling>.1;
+    clerk.userData.reachFor(clerk.localToWorld(ear.set(-.13,1.6-.44*duck,.02)),1,calling);
    }
-   pose(balance.exit?'surrender':'idle');
-   door.till={id:tillId,depth:checkoutDepth,drawer,pose,base,balance};
+   door.till={id:tillId,depth:checkoutDepth,drawer,react,base,balance};
   }
   door.x=room.position.x+nz*door.s;door.z=room.position.z-nx*door.s;
  }
