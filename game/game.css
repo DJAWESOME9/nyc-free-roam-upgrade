@@ -792,3 +792,8 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 @media(pointer:coarse) and (orientation:landscape){
  #lifeDock{left:110px!important;top:54px!important;flex-direction:row!important}
 }
+
+/* Launched from the Home Screen: keep the HUD clear of the notch and home bar. */
+@media(display-mode:standalone),(display-mode:fullscreen) and (pointer:coarse){
+ #hud{top:env(safe-area-inset-top)!important;right:env(safe-area-inset-right)!important;bottom:env(safe-area-inset-bottom)!important;left:env(safe-area-inset-left)!important;width:auto!important;height:auto!important}
+}

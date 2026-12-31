@@ -45,6 +45,12 @@
  document.head.append(css);
  // Multiplayer needs the local server, so the web build hides its button on phones.
  if(location.hostname.endsWith('github.io'))document.body.classList.add('webHost');
+ // Phones: keep the screen from dimming while the game is in front.
+ if(navigator.wakeLock&&matchMedia('(pointer:coarse)').matches){
+  let lock=null,asking=false;
+  const awake=()=>{if(asking||document.hidden||lock&&!lock.released)return;asking=true;navigator.wakeLock.request('screen').then(l=>{lock=l}).catch(()=>{}).finally(()=>{asking=false})};
+  addEventListener('pointerup',awake);document.addEventListener('visibilitychange',awake);
+ }
  window.arrangePrompts=arrange;
  setInterval(()=>{if(!document.hidden)arrange()},150);
  addEventListener('resize',arrange);
