@@ -1288,7 +1288,7 @@ function boot(){
    el.setPointerCapture(e.pointerId);
    touchKeys.set(key,e.pointerId);
    if(key==='KeyG')missiles.queue();
-   if(p.mode===0&&key==='Space')queuedJump=true;
+   if(p.mode===0&&key==='Space'){if(p.skate)skate.key('Space');else queuedJump=true;}
   };
   el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
    if(touchKeys.get(key)===e.pointerId)touchKeys.delete(key);
@@ -1997,8 +1997,9 @@ function boot(){
   const wet=realNY&&p.mode<2&&p.y<.6&&!p.ride?pondAt(p.x,p.z):0;
   active.position.y-=wet*(p.mode===0?.95:.6);
   spray(dt,p.x,p.z,p.speed,wet,p.mode===0?.6:2.1);
-  boats.pose(active,t);skate.pose(active);
+  boats.pose(active,t);
   active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
+  skate.pose(active,p.mode===0);
   if(bodyLoot){
    const age=bodyLoot.elapsed;
    const bend=bodyLoot.register?.65*T.MathUtils.smoothstep(age,0,.22)*(1-T.MathUtils.smoothstep(age,.63,.85)):

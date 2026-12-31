@@ -1570,6 +1570,29 @@
         }
       }
     };
+    // Skate stance uses the actual deck positions as sole targets.
+    root.userData.skatePose=(front,back,crouch,lean,kick,step)=>{
+      strideFrame.rotation.y=0;
+      hips.position.set(-.035*lean,.855-crouch,0);
+      hips.rotation.set(0,0,0);
+      chest.rotation.set(.23+crouch*.63,-.28+lean*.16,-.28*lean,'YXZ');
+      head.rotation.set(.14,-.58-.18*lean,.15*lean);
+      const upper=.41235,lower=.39108;
+      for(const {s,thigh,shin,foot,arm,elbow,shade} of pairs){
+        const target=s>0?front:back;
+        const x=(target?.x??s*.108)-hips.position.x-s*.096;
+        const y=hips.position.y-.074-(target?.y??(s>0?.17*step:0));
+        const z=(target?.z??(s>0?-.13*step:.07))+.045;
+        const down=Math.hypot(y,x),len=clamp(Math.hypot(z,down),.1,upper+lower-.00001);
+        const knee=Math.acos(clamp((len*len-upper*upper-lower*lower)/(2*upper*lower),-1,1));
+        thigh.rotation.set(Math.atan2(-z,down)+Math.atan2(lower*sin(knee),upper+lower*cos(knee))-.04124,0,Math.atan2(x,y),'ZXY');
+        shin.rotation.x=-knee+.11546;
+        foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert();
+        arm.rotation.set(-.13+s*(lean*.37+kick*.47),0,s*(.52+.23*kick)+lean*.24);
+        elbow.rotation.x=.57+.17*kick;
+        shade.visible=false;
+      }
+    };
     // Both actors use the same beat, mirrored across the space between them.
     root.userData.grapplePose=(age,side,tapAge,holding)=>{
       const blend=T.MathUtils.smoothstep(age,0,.24);
