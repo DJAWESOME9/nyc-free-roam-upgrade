@@ -78,7 +78,7 @@ function buildDumbo({scene,M,collider,trees,updates,breakable},b){
     const p=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshLambertMaterial({map}));p.rotation.y=rot;p.position.set(x,y,z);block.add(p);return p;
   }
   function bench(x,z,side){
-    breakable(X+x,.2,Z+z,.65,2.27,1.03,8,M=>{
+    const ob=breakable(X+x,.2,Z+z,.65,2.27,1.03,8,M=>{
       for(const d of [-.87,.87]){
         M.box(side*.12,.005,d,.11,.975,.085,iron);
         M.box(-side*.2,0,d,.11,.49,.085,iron);
@@ -87,6 +87,7 @@ function buildDumbo({scene,M,collider,trees,updates,breakable},b){
       for(let n=0;n<5;n++)M.box(-.23+n*.115,.42,0,.095,.076,2.27,0x995935);
       for(let n=0;n<3;n++)M.box(side*.206,.608+n*.141,0,.077,.12,2.27,0xaa653d);
     });
+    ob.bench={face:[-side,0],half:1.13,top:.47};
   }
   function lamp(x,z){
     tube(x,.19,z,.22,.52,.154,iron,7);tube(x,.71,z,.099,3.1,.066,iron,7);
