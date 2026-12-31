@@ -760,9 +760,38 @@ function boot(){
    world.lootCash(8+Math.floor(Math.random()*48));
   }
  }
+ // Sitting on a bench: the player's spot stays put (so standing up never ends
+ // inside the bench) and only the body moves onto the seat.
+ let benches=null;
+ function benchSeat(){
+  if(p.mode!==0||!p.grounded||p.skate||p.roofWalk||p.chute||world.room||world.job||world.busy)return null;
+  benches||=city.props.filter(o=>o.bench);
+  let best=null,near=1.8;
+  for(const ob of benches){
+   if(ob.broken||Math.abs(ob.x-p.x)>3.5||Math.abs(ob.z-p.z)>3.5||Math.abs(p.y-ob.base)>.9)continue;
+   const [fx,fz]=ob.bench.face,reach=ob.bench.half-.4,s=clamp((p.x-ob.x)*-fz+(p.z-ob.z)*fx,-reach,reach);
+   const x=ob.x-fz*s,z=ob.z+fx*s,d=Math.hypot(p.x-x,p.z-z);
+   if(d<near){near=d;best={ob,x,z,y:ob.base+ob.bench.top-.39,yaw:Math.atan2(fx,-fz)}}
+  }
+  return best;
+ }
+ function sit(seat){
+  p.sitting={...seat,px:p.x,pz:p.z,hp:p.health};p.vx=p.vz=p.speed=0;queuedJump=false;
+  const view=p.yaw+p.orbit;p.yaw=seat.yaw;p.orbit=wrap(view-p.yaw);
+ }
+ function seated(){
+  const a=p.sitting;if(!a)return false;
+  if(p.mode!==0||!p.health||p.health<a.hp||p.knockdown||p.restrained||p.crashed||p.ride||p.skate||world.room||a.ob.broken||Math.hypot(p.x-a.px,p.z-a.pz)>.4)p.sitting=null;
+  return !!p.sitting;
+ }
+ function placeOrSeat(){
+  const other=world.nearby();if(other)return other;
+  const seat=benchSeat();if(seat)return ['Sit down',()=>sit(seat),controls.name('KeyE')];
+ }
  function action(showPractice=false){
   if(p.paused||p.crashed||p.ride||p.knockdown||p.restrained||!p.health)return;
   if(p.towing||transfer||bodyLoot)return;
+  if(seated())return ['Stand up',()=>{p.sitting=null},controls.name('KeyE')];
   const till=!world.busy&&!world.onHeist&&!world.job&&city.nearbyRegister(p);
   if(till?.cash)return ['Rob register · $'+till.cash,()=>{
    if(!canLoot())return;
@@ -812,7 +841,7 @@ function boot(){
    if(city.obstacle(p.x+dx*4,p.z+dz*4)<p.y-3)
     return ['Parachute jump',()=>{p.chute=true;p.grounded=false;p.vy=5;p.vx=dx*11;p.vz=dz*11;p.close=false}];
   }
-  if(realNY)return world.nearby();
+  if(realNY)return placeOrSeat();
   for(const v of cityVenues){
    const dx=p.x-v.x,dz=p.z-v.z;
    if(Math.abs(p.y-Math.max(0,v.h))>2)continue;
@@ -830,7 +859,7 @@ function boot(){
     }];
    }
   }
-  return world.nearby();
+  return placeOrSeat();
  }
  function interactHere(showPractice=false){
   if(multiplayer.ride)return true;
@@ -1602,6 +1631,10 @@ function boot(){
  function advance(dt){
   const dir=clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),turn=clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),boost=down('ShiftLeft','ShiftRight');
   const input={dir,turn,boost,brake:down('Space'),lift:down('KeyE','Space')-down('KeyQ','ControlLeft','KeyF'),jump:queuedJump};
+  if(seated()){
+   if(!(dir||turn||input.jump||input.brake)){queuedJump=false;return}
+   p.sitting=null;queuedJump=false;
+  }
   if(p.boat){queuedJump=false;boats.drive(dt,input,mouse.desktop);return}
   if(p.skate){queuedJump=false;skate.drive(dt,{...input,mouse:mouse.desktop});return}
   if(casino.active){queuedJump=false;Object.assign(input,{dir:0,turn:0,boost:false,brake:false,lift:0,jump:false})}
@@ -2006,6 +2039,10 @@ function boot(){
   boats.pose(active,t);
   active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
   skate.pose(active,p.mode===0);
+  if(seated()){
+   const a=p.sitting;active.position.set(a.x,a.y,a.z);active.rotation.set(0,-a.yaw,0,'YXZ');
+   active.userData.seatPose(1,0,.35);
+  }
   if(bodyLoot){
    const age=bodyLoot.elapsed;
    const bend=bodyLoot.register?.65*T.MathUtils.smoothstep(age,0,.22)*(1-T.MathUtils.smoothstep(age,.63,.85)):

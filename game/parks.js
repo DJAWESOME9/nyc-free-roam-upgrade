@@ -198,11 +198,11 @@ function dressParks({parks,buildings,streets,closest,trees,breakable,add}){
     const side=rng()<.5?-1:1,w=s.width/2,x=s.x1+dx*u,z=s.z1+dz*u,at=off=>[x-dz*side*off,z+dx*side*off];
     const what=rng(),[X,Z]=at(w+(what<.34?1.5:rr(2.2,3.6)));
     if(!inside(ring,X,Z)||!clear(X,Z,.8))continue;
-    if(what<.17)breakable(X,0,Z,2.3,.65,1.02,8,M=>{ // bench, back away from the path
+    if(what<.17)(breakable(X,0,Z,2.3,.65,1.02,8,M=>{ // bench, back away from the path
      beam(M,0,0,dx,dz,2.3,.55,.44,.08,0x875934);
      beam(M,-dz*side*.27,dx*side*.27,dx,dz,2.3,.08,.62,.4,0x875934);
      for(const k of [-.9,.9])beam(M,dx*k,dz*k,dx,dz,.1,.5,0,.44,0x343a32);
-    },dx,dz);
+    },dx,dz).bench={face:[dz*side,-dx*side],half:1.15,top:.52});
     else if(what<.34)add(X,Z,M=>{ // lamp that lights at night
      M.box(X,0,Z,.14,3.9,.14,0x27322e);M.box(X,3.9,Z,.44,.5,.44,0xffebc1,-6);M.box(X,4.4,Z,.6,.14,.6,0x27322e);
     });

@@ -33,11 +33,12 @@ function buildClassic({scene,M,collider,trees,breakable},b) {
     return {plane,front,finish};
   }
   function bench(x,z) {
-    breakable(X+x,.19,Z+z,2.68,.73,1.075,8,M=>{
+    const ob=breakable(X+x,.19,Z+z,2.68,.73,1.075,8,M=>{
       for(const side of [-1,1])M.box(side*.93,0,0,.12,.51,.69,metal);
       for(let i=0;i<4;i++)M.box(0,.46,-.25+.165*i,2.68,.115,.129,0x8a5634);
       M.box(0,.79,.3,2.68,.285,.13,0x996344);
     });
+    ob.bench={face:[0,-1],half:1.34,top:.575};
   }
   if(b.i===0) {
     // A circular prow tangent to two straight flank walls, with projecting belt courses.
