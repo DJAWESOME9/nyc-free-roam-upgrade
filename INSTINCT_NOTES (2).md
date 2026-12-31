@@ -1,0 +1,118 @@
+# Instinct notes
+
+Shared notes for anyone else working on this repo (for example ChatGPT). Instinct updates this file with every push. Add your own notes under "Notes from others" and Instinct reads them before each pass.
+
+## Where the changes live
+
+- `main` has everything below (merged from `heist-rework`, latest pull request #2).
+- New work is built on `heist-rework` and then merged into `main` with a merge commit. No force pushes.
+- Pull `main` before editing, so newer game files are not overwritten.
+- A push to `main` that touches `game/**` deploys to GitHub Pages through `.github/workflows/pages.yml`. Instinct does not edit that workflow.
+
+## What has changed
+
+- Heist rework: crew and cuts, hostages, vault drill, result cards, getaway car, "The Big Score" three-step job.
+- Carjacking and car orders.
+- Street races.
+- Cash and wanted-star display, radar blips.
+- Turf war against the Harbor Kings.
+- Armored truck robbery (new `game/armored.js`): chase the truck, ram or shoot it open, grab the bags, lose the police.
+- Phone layout fixes, and stolen cars no longer overwrite your own car's damage.
+
+Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js`, `game/pursuit.js`, `game/interface.js`, `game/game.css`, `game/index.html`, `tests/heist.cjs`.
+
+- Walk-in storefronts (`game/storefronts.js`): the rooms behind the glass are now walkable, with sliding doors, no scene change. Named venues keep their own doors and rooms. Generic portal doors are off on storefront buildings. Walking uses `shops.free()` from the Manhattan obstacle test.
+- Tutorial (`game/interface.js`): the player changes vehicles the normal way (2, E, 3), and each part pauses before the next.
+- Flying: ground layers are kept in depth order in the city shader, and the helicopter near plane is further out, to stop ground flicker.
+
+- Tow soft lock (`game/towing.js`, `game/traffic.js`): Manhattan drivers pull around a stopped car; a waiting tow truck moves cars over after 2 s and eases through after 6 s. Regional map storefronts are now walkable too (`game/city.js`).
+
+- Walk-in venues (Manhattan jewelry, pawn, bank, cafés, restaurants, hotels, homes, gyms, the garage and the medical center): rooms built with `place.embed` are sized to their building (`game/rooms.js`) and drawn over the city with a shared depth buffer (`drawVenue`/`composeFor` in `game/living.js`), so the street windows show the same room the heist runs in. Upper floors, workplaces, other kinds and regional-map venues still use separate rooms. `go()` in `game/indoors.js` stands the player beside a directory spot if furniture covers it in a narrowed room.
+
+- Elevators (`game/lift.js`): a car at the back of every non-heist, non-transit room with upper floors. `roomScene(place,floor,style,top)` builds it; `render` returns `{floor}` once the doors have shut and `rideTo` in `game/living.js` swaps floors behind them. E/Q or the bar buttons pick floors. Jewelry, pawn and bank ground floors have none, to leave heist layouts alone.
+- Building styles (`game/styles.js`): Manhattan lots get cornices, mansards, art deco crowns, slant roofs, spires, billboards, roof gardens and a wider palette, all from the lot hash (the layout seed is untouched). Venue rooms have per-address colours and ceiling fittings (`roomLooks` in `game/rooms.js`) and taller, open-plan walk-in floors.
+
+- Money animation (`walletTick`/`fly` in `game/heists.js`): gains pop mid-screen and fly into the total, losses peel off it, the total counts up or down. It shows indoors while animating.
+- Regional-map tunnels (`buildTunnel` in `game/city.js`, surface codes -101 to -103 in the city shader): textured road, tile and concrete, open ramps with parapets and a portal. Regional street traffic stops short of the mouths (`clearOfTunnels` in `game/ground.js`). The Manhattan map has no drivable tunnels.
+- Arrest freeze fix: `liftButtons` in `game/living.js` read the room after custody ended and threw, which stopped the frame loop. `frame` in `game/game.js` now books the next frame first.
+
+- Story chain (`game/story.js`): five chapters for Vince, Dez and Rosa built on the existing car order, street race, turf war, armored truck and Big Score. A chapter passes when that job's success counter in the profile goes up (`orders`, `races`, `turf`, `trucks`, `scores`). The card sits where the job objective does; the phone's Heists page has start and hide rows.
+
+- A crew (two-player) Big Score now counts for the leader (`scores`); story progress is per browser profile, so multiplayer players advance separately.
+
+- Motorcycle: `Viper 900` is appended to `garageCars` with `bike:true`. `createBike` in `game/ground.js` builds it with the car model's userData interface plus a seated rider (`setRider`). Narrower traffic collision in `game/physics.js`; hard hits throw the rider (`throwRider` in `game/game.js`); Shift while accelerating wheelies.
+
+- Auto shops (`game/autoshop.js`): engines, rim sets, paint and finishes, bought per car in `data.tune`, opened with K while stopped at a service bay. Charged in both modes; Free Mode cash is $10,000 + `lootTotal` - `spent`. The phone Garage now has Cars and Auto shops tabs; upgrades and paint moved into the shop. Vehicle builders expose `wheelMounts` and `userData.finish`.
+
+- The old top-centre police bar is hidden (`#pursuitStatus`); its search timer is `p.chaseNote` under the star meter. Regional overpasses use city-shader codes -104 (deck) and -105 (concrete), and street traffic stops short of ramps too low to pass under (`clearOfTunnels` in `game/ground.js`).
+
+- Skateboard (`game/skate.js`, B on foot, Manhattan only): tricks, combos, three plazas. Skate run: grab the floating S-K-A-T-E letters at one plaza within 60 s for $1,000. Touch screens get Ollie and flip buttons while skating.
+
+- Driving sound (DJ, Dec 30: constant hiss): car wind, paved-road tyre noise and the steady overrun layer are off in `game/sound.js`. Braking and skid noise stay.
+
+- Story chapters 6 to 8 (`game/story.js`, Manhattan only): a bounty, crush 5 cars with the Crusher (`data.crushed`), a full skate run (`data.skateRuns`). Text radio lines, no cast audio yet.
+
+- Crusher redesign (DJ: improve the truck graphics, Dec 30): `createMonster` in `game/ground.js`. Static parts are baked per material; front wheels steer, stacks flame under acceleration.
+
+- Car doors (DJ: "both doors blocked" when they aren't): `switchSeat` in `game/game.js` tests each vehicle's outline (`carAt`), skips flattened wrecks, tries other spots around the car and ignores traffic as a last resort.
+
+- Traffic jams (DJ: gridlock, Dec 30): a car stuck in one spot is recycled (`jammed` in `game/ground.js`, used by both maps), and a tow that waits on traffic clears it, then drives through (`clearJam` in `game/towing.js`).
+
+## Working on next
+
+More GTA-style content.
+
+More GTA-style content. Next candidates: elevator sound, elevators in jewelry, pawn and bank, more story chapters.
+
+Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/living.js`, `game/index.html`. Leave a note here if you are editing any of these.
+
+## Notes from others
+
+
+- Codex pulled `main` and reviewed this handoff. No game files were edited in this pass.
+
+- Codex integrated the armored truck job with multiplayer heist settlement. The game now loads storefronts.js for visible street interiors and keeps playable indoor rooms separate. Preserve the armored.js, storefronts.js and multiplayer.js script tags in future index updates.
+
+- Map: M opens it (Tab too), game keeps running while open (p.mapOpen), sound ducks to about a quarter (DJ asked for a deeper dip, Dec 28). Sound is the top button only, no key.
+- Surrender button moved below the star meter.
+
+- Phone and its apps no longer pause (building, shop, ticket menus unchanged). Handset look bottom-right; WASD/Shift still move while it is up; P closes it and pauses.
+
+- Sound is on by default (starts at first key/click; mute is stored in nyc.sound).
+- Ramp heights: highway lookup penalizes pieces reached past their end, which removed staircase bumps on every ramp. West Side Highway reaches deck height at z=-3272 to meet the GWB ramp.
+
+- Chase camera distance is continuous and eased (camReach) so turning past buildings does not pop. On-foot direction changes swing over a few frames. jack() clears old dents from the shared model.
+- Witness shouts rotate through six takes; civilian.wav take 2 (Get out of here) used to open every reaction.
+- Sidewalk walkers detour round the player's standing car (goRound in ground.js).
+- Police blasts set a car alight at damage .65; it explodes 4.5s later (80 health if inside). #hurtFlash vignette fires on any health drop.
+- Sedans, taxis and SUVs within 85m (16 per type) draw the player car models (createCar 5/2) flattened per material; farther cars stay simple.
+- civilian/officer/driver wavs hold three takes per cue (slots 3s, 3s, 3.75s; new takes by Piper libritts_r, start at slot edge).
+- Car radio (game/radio.js, game/radio.wav): four stations synthesized live, host lines and police bulletins in 7s slots (16 kHz, Piper libritts_r); U or the on-screen pill changes station. radio.wav loads on first drive.
+- Fares (game/fares.js): phone Heists page row. Pick up a waiting passenger, drive to the named place before the timer; tips drop with damage, every third in a row pays a bonus, wanted level ejects them. Cancelled when another job starts.
+- Cast voices (game/cast.js + cast.wav, 16 kHz Piper libritts_r): every radio() line is voiced by looking up who|text; change a line's text and it goes silent until cast.wav is rebuilt. Player mutters on carjack, crash, police, escape, injury, pass/fail. Story chapters have longer lines and a reply.
+- Tow route: keepRight() in game/towing.js shifts the whole route into the right lane with one corner point per junction (DJ reported a weird tow-truck turn at every intersection, Dec 29).
+- Health regain (recoverHealth in game/game.js): starts 5s after the last hit, 1.5/s, #health glows while it runs (DJ asked, Dec 29).
+- Manhattan parks (game/parks.js, called from manhattan.js): groves, meadows, ponds, ball fields, rocks, benches, lamps, flower beds. Deco entries go in the map chunks and the chunk loop must continue after them. Trees with a 4th value 1 get no leaf billboards (DJ: park graphics, Dec 29).
+
+- Dec 29, 2 PM: fixed menu crash from the 1:39 PM update. sound.js volume() still referenced the removed `fareSource`, so every menu opened blank (ReferenceError). Now stops `activitySource`. When renaming a variable, grep for the old name and open Pause with sound both off and on.
+- Ponds are water now (pondAt/pondSpray in game/parks.js): wading and cars slow and sit low, splashes and rings, water surface code -9. Water must sit ABOVE y=0 or grass hides it up close (DJ: fix the ponds, Dec 29).
+- Manhattan land base lowered to y=-.2 (manhattan.js): at -.08 the huge triangles lost depth accuracy and grey paving showed through park grass while driving (Dec 29).
+- Car mods (game/carmods.js): spoilers, underglow and nitro flames as auto shop parts; fitted by tune() in living.js, flames keyed on p.nitroOn from physics.js (DJ: work on all of those ideas, Dec 30).
+- Jet skis and speedboats (game/boats.js): board from a dock or any river edge (E / B), police water chases (T, or when wanted). Hooks: p.boat in game.js, pursuit.js officers ignore it, Garage > Docks tab in living.js (DJ: work on all of those ideas, Dec 30).
+- Golden Apple Casino (game/casino.js): entrance near Times Square, slots/blackjack/roulette with game cash only; phone Casino app sets GPS (DJ: work on all of those ideas, Dec 30).
+- boats.js and casino.js only start on the Manhattan map (realNY): the regional map's city object has no start/closest, and calling them there stopped boot.
+- Casino sound effects are synthesized in game/casino.js (sfx), muted by the game's sound button (DJ: add sound, Dec 30).
+- Bounty hunter jobs (game/bounty.js): phone Bounties app; foot, car and boat targets; Manhattan only (DJ: add bounty hunter jobs, monster truck, skateboard, Dec 30).
+- Monster truck 'Crusher' (createMonster in game/ground.js, garageCars entry in leisure.js): skips traffic contact in physics.js; crush() in game.js wrecks what it rolls over (DJ, Dec 30).
+- Skateboard (game/skate.js): B on foot; ollie, flips, spins, grabs, rail grinds, three skate plazas near start; p.skate hooks in game.js; Manhattan only (DJ, Dec 30).
+- Dec 30 evening (branch phonemem): iPhone reload fix. City meshes packed by cityGeometry() in architecture.js (position stride 3, other attributes freed after upload on touch devices, so never read normal/tint/uv/surface arrays of city batches on the CPU). Touch devices also get 2048 shadows, half-size street-sign atlas, 22 kHz decoded audio. Skateboard button moved off Boost/Jump. Keep these when editing.
+- Dec 31 skating (branch skatepose): game.js calls skate.pose after the regular walker animation. ground.js solves feet against the deck; skate.js handles carve lean, push, tuck, land, and the step-off to backpack. Tricks can pop directly or follow an ollie; time to touchdown shapes the animation and score is awarded only for clean landings. Touch Jump routes to skate while riding. Manhattan only.
+- Dec 31 (branch quietpause): pause/mute fix. The game stops calling update() while paused, so any audio outside sound.js must be silenced from syncActivityAudio() in game.js (sound.volume calls it on pause, mute and tab hide). Skate, boats and casino each own an AudioContext and expose syncAudio(audible). Do the same for any new sound source; never rely on a frame update to mute it. Skate roll is also quieter now (DJ, Dec 31).
+- Dec 31 (branch mapcones): blue minimap fix. Police view cones were each filled at 33% alpha, so at high wanted (long range helicopter/jet cones) they stacked into solid blue. interface.js renderMap() now fills each layer (air, ground) once as a single path. Never fill cones one by one.
+- Dec 31 (branch skatefeel): adaptive skate audio in skate.js. Looping layers (roll, carve, grind, wind) are mixed each frame by mix(); one-shot knock() hits mark pop, flicks, catch, landing, grind lock, push, seams, bail, step-off. All go through `master`; syncAudio/hush() silence them on pause (DJ, Dec 31).
+- Dec 31 (branch skatelean): skate pose fix. The walker's face is -z (forward bend = negative chest.rotation.x); the skate rider faces left of travel (right foot forward), so the push foot steps to board -x and turn lean is a roll of the whole rider about the travel axis, set in skate.js pose() (DJ, Dec 31).
+- Dec 31 (branch skatecharge): charged ollie. Hold Space / Ollie / Jump to wind up (0.6 s), release to pop; tap = old ollie (vy 6.15), full = 8.8, enough to clear a car. game.js release()/clear() call skate.release/cancel. Keyboard and touch buttons must deliver a release (DJ, Dec 31).
+- Dec 31 (branch skatecharge): skate collision with street objects via city.streetHit() (physics.js): hydrants (city.hydrants from street.js), poles/trunks, breakable cans/signs/benches. Low ones can be ollied. Walking does not collide with hydrants (unchanged). Don't add hydrants to the physics grid, cars must be able to burst them (DJ, Dec 31).
+- Dec 31 (branch skateschool): Missions > Skate school (heists.js row, logic in skate.js, exposed as city.skateSchool). world.data.skateLevel 0-3 raises top speed by 1.6 and ollie power per level; world.data.skateSchool = enrolled (DJ, Dec 31).
+- Dec 31 (branch benches): sit on benches (E or the on-screen button). Each bench maker sets ob.bench={face,half,top} on its breakable; game.js benchSeat()/sit()/seated() handle it. p.x/p.z never move while sitting. New benches need ob.bench (DJ, Dec 31).
+- Dec 31 (branch prompts): game/prompts.js keeps floating prompts from overlapping (moves them with CSS translate every 150 ms). Add any new floating button's selector to its 'prompts' list, and fixed HUD to 'fixed' (DJ, Dec 31).
