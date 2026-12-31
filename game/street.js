@@ -395,7 +395,7 @@ function createStreet(scene, city, nightT, garbageSound) {
     p.ns=label(p.mapStreet[0]);
     p.ew=label(p.mapStreet[1]);
   }
-  const atlas=new T.CanvasTexture(cv);atlas.colorSpace=T.SRGBColorSpace;atlas.anisotropy=4;
+  const atlas=phoneRelease(new T.CanvasTexture(cv));atlas.colorSpace=T.SRGBColorSpace;atlas.anisotropy=4;
   const sg=new T.BufferGeometry(),limit=112*4,positions=new T.BufferAttribute(new Float32Array(limit*12),3),
     uv=new T.BufferAttribute(new Float32Array(limit*8),2),indices=[];
   positions.setUsage(T.DynamicDrawUsage);uv.setUsage(T.DynamicDrawUsage);
