@@ -1277,6 +1277,9 @@ function heistSystem(api){
   else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.start()});
   if(fares.active)row('Go off duty','Stop taking fares','Stop',()=>{fares.cancel();goal.hidden=true;close()});
   else row('Fares','Pick people up and race them across town · Tips and streak bonuses'+(d.fares?' · '+d.fares+' driven':''),'Start',()=>{close();endRace();boost=null;turf.cancel();truck.cancel();fares.start()});
+  const school=api.city.skateSchool;
+  if(school)row('Skate school · Rico',school.level>=3?'Graduated · Faster board, higher ollie':'Lesson '+(school.level+1)+' of 3 · '+school.goal+' · Upgrades speed and jump',
+   school.level>=3?'Done':school.active?'Cancel':'Start',()=>{if(school.level>=3)return;close();if(school.active){school.cancel();api.say('Skate school paused');return}const plaza=school.start();if(plaza)api.mark(plaza)});
   if(boost)row('Cancel the car order','Order · '+orderType(boost),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
   else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();endRace();startBoost()});
   if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});

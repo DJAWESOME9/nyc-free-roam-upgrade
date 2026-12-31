@@ -189,6 +189,39 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  const say=(text,seconds=2.5)=>{message=text;messageUntil=clock+seconds};
  const best=()=>world.data.skateBest||0;
 
+ // Skate school (Missions): three lessons, each one makes the board faster and
+ // the ollie higher. Progress within a lesson lasts until a bail or reload.
+ const lessons=[
+  {name:'Speed',goal:'Hold full speed for 4 seconds'},
+  {name:'Pop',goal:'Land 3 fully charged ollies (hold Space until the bar turns green)'},
+  {name:'Flow',goal:'Land a Kickflip, Shove-it and Heelflip without bailing'}];
+ const level=()=>min(3,world.data.skateLevel||0),flipsDone=new Set();
+ let progress=0;
+ const enrolled=()=>!!world.data.skateSchool&&level()<3;
+ const tally=()=>level()===0?progress.toFixed(1)+' / 4 s':level()===1?progress+' / 3':flipsDone.size+' / 3';
+ function graduate(){
+  const done=level();world.data.skateLevel=done+1;progress=0;flipsDone.clear();
+  if(done+1>=3)world.data.skateSchool=false;
+  world.save();knock(2600,.25,.1,0,0,12);knock(3900,.25,.2,.1,0,12);
+  say(done+1>=3?'Skate school complete · Top speed and jump fully upgraded!':'Lesson '+(done+1)+' done · Faster and higher! Next: '+lessons[done+1].goal,6);
+ }
+ function landedForSchool(){
+  if(!enrolled())return;
+  if(level()===1&&fullPop){if(++progress>=3)graduate()}
+  else if(level()===2){for(const n of airFlips)flipsDone.add(n);if(flipsDone.size>=3)graduate()}
+  fullPop=false;airFlips.length=0;
+ }
+ city.skateSchool={
+  get level(){return level()},get active(){return enrolled()},get goal(){return lessons[min(2,level())].goal},
+  start(){
+   world.data.skateSchool=true;progress=0;flipsDone.clear();world.save();
+   say('Skate school · '+lessons[level()].goal+' · B to get on the board',6);
+   notify?.('Skate school · '+lessons[level()].goal);
+   return plazas.reduce((a,b)=>hypot(p.x-b.x,p.z-b.z)<hypot(p.x-a.x,p.z-a.z)?b:a,plazas[0]);
+  },
+  cancel(){world.data.skateSchool=false;progress=0;flipsDone.clear();world.save()}
+ };
+
  function mount(){
   if(p.skate||p.mode!==0||p.boat||p.paused||!p.health||p.crashed||p.ride||p.restrained||p.chute||p.knockdown||p.roofWalk||!p.grounded||locked())return false;
   p.skate=true;p.crouchOn=false;speed=4;vy=0;air=false;grind=null;trick=null;combo=[];points=chain=0;
@@ -225,6 +258,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  }
  function bail(why){
   combo=[];points=chain=0;
+  flipsDone.clear();progress=0;
   leave();
   // Body slam, then the loose board clattering away.
   knock(150,.8,.28);[.14,.27,.36,.43].forEach((t,i)=>knock(1150-i*140,.38-i*.07,.07,t));
@@ -232,8 +266,10 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   say(why,2.5);
  }
  const FULL=.6;
+ let fullPop=false;
+ const airFlips=[];
  // Hold to wind up, release to pop. A tap is the normal ollie; a full charge clears a car.
- const power=()=>(grind?5.1:6.15)+2.65*min(1,(charge||0)/FULL);
+ const power=()=>(grind?5.1:6.15)+level()*.15+(2.65+level()*.5)*min(1,(charge||0)/FULL);
  function release(code){
   if(code!=='Space'||charge===null)return;
   if(p.skate&&!stepOff&&!air&&!p.paused)pop(power());
@@ -241,7 +277,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  }
  function cancel(){charge=null}
  function pop(power){
-  charge=null;
+  fullPop=charge!==null&&charge>=FULL;airFlips.length=0;charge=null;
   air=true;airTime=0;spin=0;grab=0;grind=null;vy=power;
   // Tail snap, then the nose clicking up.
   knock(950,.55,.07);knock(2400,.28,.05,.045);
@@ -249,6 +285,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  function land(y){
   const off=abs(wrap(spin));
   if(off>1.12&&off<PI-1.12)return bail('Bailed · let go of the turn before touching down');
+  landedForSchool();
   trick=null;pending=null;
   const half=round(abs(spin)/PI);
   if(half){addTrick(half*180+'',half*200)}
@@ -276,7 +313,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   stride=air||grind||throttle<=0?0:(stride+dt*(1.35+speed*.11))%1;
   const view=p.yaw+p.orbit;
   if(!air&&!grind){
-   const top=boost?16:11.5;
+   const top=(boost?16:11.5)+level()*1.6;
    if(throttle>0&&speed<top)speed+=(boost?9:6)*dt;
    else if(throttle<0)speed=max(0,speed-11*dt);
    speed=max(0,speed-(.35+max(0,speed-top))*dt);
@@ -311,7 +348,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    }
    if(trick){
     trick.t+=dt;
-    if(trick.t>=trick.time){addTrick(trick.name,trick.points);trick=null;knock(1700,.42,.05)}
+    if(trick.t>=trick.time){addTrick(trick.name,trick.points);airFlips.push(trick.name);trick=null;knock(1700,.42,.05)}
    }
    if(vy<0&&speed>1.4)for(const r of rails){
     const u=(p.x-r.x)*r.dx+(p.z-r.z)*r.dz,v=-(p.x-r.x)*r.dz+(p.z-r.z)*r.dx,along=dx*r.dx+dz*r.dz;
@@ -347,7 +384,8 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  const meter=document.createElement('div'),fill=document.createElement('div');meter.id='skateCharge';
  meter.style.cssText='width:160px;height:10px;margin:6px auto 0;border-radius:6px;background:#122738cc;border:1px solid #fff8;overflow:hidden;display:none';
  fill.style.cssText='height:100%;width:0;background:#ffd35a';meter.append(fill);
- hud.append(scoreLine,comboLine,note,meter);
+ const lesson=document.createElement('div');lesson.id='skateLesson';lesson.style.cssText='font-size:14px;color:#53ff9a;white-space:normal';
+ hud.append(scoreLine,lesson,comboLine,note,meter);
  const button=document.createElement('button');button.id='skateBtn';button.type='button';
  button.style.cssText='position:fixed;right:18px;bottom:190px;z-index:6;pointer-events:auto;background:#ff6a1f;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:700 14px system-ui,sans-serif;cursor:pointer;display:none';
  button.onclick=()=>{button.blur();p.skate?dismount():mount()};
@@ -382,6 +420,10 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(p.paused){charge=null;show(hud,false);show(pad,false);syncAudio(false);return}
   if(p.skate&&!stepOff){
    collect(dt);
+   if(enrolled()&&level()===0){
+    progress=!air&&speed>=10.5?progress+dt:max(0,progress-dt);
+    if(progress>=4)graduate();
+   }
    // Coming to rest after a clean landing banks the combo.
    if(!air&&!grind&&!trick&&combo.length){airTime+=dt;if(airTime>2.2||speed<.5)bank()}
    if((air||grind)&&clock>=restUntil)messageUntil=0;
@@ -391,6 +433,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   show(meter,charge>.08);if(charge>.08){const full=charge>=FULL;fill.style.width=round(min(1,charge/FULL)*100)+'%';fill.style.background=full?'#53ff9a':'#ffd35a'}
   show(pad,p.skate&&!stepOff&&coarse,'flex');
   text(scoreLine,!p.skate?'':run?'Skate run · '+run.got.size+'/5 · '+Math.ceil(run.left)+' s':'Score '+score.toLocaleString('en-US')+' · Best combo '+best().toLocaleString('en-US'));
+  text(lesson,p.skate&&enrolled()?'Skate school '+(level()+1)+'/3 · '+lessons[level()].goal+' · '+tally():'');
   text(comboLine,combo.length?combo.slice(-3).join(' + ')+'  '+round(points).toLocaleString('en-US')+' × '+chain:'');
   text(note,clock<messageUntil?message:'');
  }
