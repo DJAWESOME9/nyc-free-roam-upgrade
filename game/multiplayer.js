@@ -53,7 +53,7 @@ const multiplayer = (() => {
   bagHud.className='glass';
   bagHud.hidden=true;
   bagHud.setAttribute('role','status');
-  bagHud.style.cssText='position:fixed;z-index:8;left:16px;bottom:155px;padding:10px;color:white;background:#17232e';
+  bagHud.id='bagHud';bagHud.style.cssText='position:fixed;z-index:8;left:16px;bottom:155px;padding:10px;color:white;background:#17232e';
   document.body.append(bagHud);
   const button=document.createElement('button');
   button.type='button';button.className='glass';
@@ -92,7 +92,7 @@ const multiplayer = (() => {
   crewHud.id='crewHud';
   crewHud.className='glass';
   crewHud.hidden=true;
-  crewHud.style.cssText='position:fixed;z-index:8;left:16px;bottom:155px;padding:10px;color:white;background:#17232e';
+  crewHud.id='crewHud';crewHud.style.cssText='position:fixed;z-index:8;left:16px;bottom:155px;padding:10px;color:white;background:#17232e';
   crewHud.append(document.createElement('span'));
   board=document.createElement('button');
   board.textContent='Board getaway car';
