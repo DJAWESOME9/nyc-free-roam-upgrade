@@ -277,6 +277,12 @@ function createImpactFX(scene,city) {
         i<6?range(.783,1.814):range(.12,.674),heliMetal[i%heliMetal.length],range(2.332,4.8));
     }
   }
+  function engineSmoke(x,y,z,vx,vz,burning=false){
+    group.visible=true;
+    puff(x,y,z,vx*.24+range(-.2,.2),range(.65,1.05),vz*.24+range(-.2,.2),
+      .36,1.9,1.65,soot,.72);
+    if(burning)puff(x,y,z,vx*.16,range(1.3,2.2),vz*.16,.45,1.1,.7,warm,.93,.95);
+  }
   function spark(x,y,z,vx=0,vy=0,vz=0,intensity=.5){
     const q=sat(intensity),mag=Math.hypot(vx,vz),ratio=Math.min(1,31/Math.max(1,mag));
     vx*=ratio;vz*=ratio;group.visible=true;
@@ -327,7 +333,7 @@ function createImpactFX(scene,city) {
     const {x,y,z}=point;
     group.visible=true;
     if(surface==='glass'){
-      glass(x,y,z,dir.x*5,dir.z*5,.12);
+      glass(x,y,z,dir.x*9,dir.z*9,.75);
       return;
     }
     const metal=surface==='metal';
@@ -571,5 +577,5 @@ function createImpactFX(scene,city) {
     group.visible=false;pieces.count=cloudGeom.instanceCount=streakGeom.instanceCount=tireGeom.instanceCount=0;
   }
   clear();
-  return {blast,spark,glass,bulletImpact,update,clear};
+  return {blast,engineSmoke,spark,glass,bulletImpact,update,clear};
 }

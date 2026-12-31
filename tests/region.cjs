@@ -42,7 +42,7 @@ module.exports=async(page,assert,tick)=>{
     let min=99;
     visible=true;
     for(let i=0;i<177;i++){
-     room.render(camera,renderer,i/30,1/30,1,0,0,0,false,null,models[0]);
+     room.render(camera,renderer,i/30,1/30,1,0,0,0,0,false,null,models[0]);
      const loc=room.location;
      min=Math.min(min,Math.hypot(camera.position.x-loc.x,camera.position.z-loc.z));
     }
@@ -50,7 +50,7 @@ module.exports=async(page,assert,tick)=>{
     // Reverse down the same stairs while facing the lower landing.
     min=99;visible=true;
     for(let i=0;i<180;i++){
-     room.render(camera,renderer,6+i/30,1/30,1,0,i?0:Math.PI,i?0:.44,false,null,models[0]);
+     room.render(camera,renderer,6+i/30,1/30,1,0,0,i?0:Math.PI,i?0:.44,false,null,models[0]);
      const loc=room.location;
      min=Math.min(min,Math.hypot(camera.position.x-loc.x,camera.position.z-loc.z));
     }

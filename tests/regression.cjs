@@ -82,7 +82,8 @@ console.log('Traffic yields to tow truck and resumes.');
  let driver;
  follow(.05,420,0,0,1,{mode:2},c=>{driver=c});
  assert(driver);
- const tow={mode:2,towHeading:Math.PI/2,towTruck:{x:driver.x-30,y:0,z:1.65}};
+ assert.equal(driver.z,2.5,'Spawn in the center of a five-metre lane');
+ const tow={mode:2,towHeading:Math.PI/2,towTruck:{x:driver.x-30,y:0,z:2.5}};
  follow(.05,420,0,0,1.05,tow,()=>{});
  assert(driver.lane===1&&driver.speed>8,'Moving traffic changes lanes to clear the tow lane');
 }
@@ -164,11 +165,11 @@ console.log('Visible dead-end traffic is retained until the camera looks away.')
 
 const THREE=require('../game/three.min.js');
 const ground=vm.createContext({
- THREE,window:{},pedestrianYieldSpeed:4,hudsonTunnels:[],realNY:false,upland:()=>0,highwayTrafficRoutes:()=>[],
+ THREE,window:{},mix:(a,b,f)=>a+(b-a)*f,hudsonTunnels:[],realNY:false,upland:()=>0,highwayTrafficRoutes:()=>[],
  document:{createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}})})},
  wreckYard:()=>({active:[],update(){}}),medicalResponse:()=>({update(){}})
 });
-for(const script of ['leisure','ground'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../game',script+'.js'),'utf8'),ground);
+for(const script of ['leisure','traffic','ground'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../game',script+'.js'),'utf8'),ground);
 const scene=new THREE.Scene();
 const life=ground.window.createLife(scene,[edge(0,0,100,0)],[],[],{venues:[],ground:()=>0,obstacle:()=>0});
 const camera=new THREE.PerspectiveCamera(60,1,.1,1000);
@@ -226,3 +227,69 @@ observer.responder=null;
 for(let i=181;i<=240;i++)clearLife(1/30,i/30,observer.x,observer.z,observer,camera);
 assert(walkerAt().x>blocker.x,'Walker resumes once the car clears');
 console.log('Pedestrians wait outside an occupied path and resume when the vehicle clears.');
+
+const trafficCars=[{u:24},{u:8},{u:12,returnAt:40},{u:16,onPursuit:true},{u:20,routeFinished:true}];
+const ordered=context.trafficHeadways(trafficCars,10,100,false);
+assert.deepEqual(Array.from(ordered,row=>[row.car.u,row.ahead,row.back]),[[8,16,Infinity],[24,Infinity,16]],
+ 'Traffic follows physical order and ignores cars that have left the route');
+const ending={u:99,speed:10};
+context.finishTrafficRoute(ending,100,100,0,true);
+assert(ending.u<100&&!ending.routeFinished);
+context.finishTrafficRoute(ending,99.9995,100,2.1,true);
+assert(ending.routeFinished,'Watching an endpoint cannot keep the lane blocked');
+context.restartTrafficRoute(ending,[ending,{u:2}],2.1,true,10);
+assert(ending.routeFinished,'An occupied entry holds the replacement out of traffic');
+context.restartTrafficRoute(ending,[ending],2.2,true,10);
+assert.equal(ending.u,0);
+assert.equal(ending.routeFinished,false);
+
+const bridgeLife=ground.window.createLife(new THREE.Scene(),[],[
+ {x1:80,x2:500,z:0,kind:'brooklyn',heightAt:()=>16}
+],[{name:'Manhattan bridge approach',points:[new THREE.Vector3(0,0,0),new THREE.Vector3(80,16,0)]}],
+ {venues:[],ground:()=>16,obstacle:()=>0});
+camera.position.set(90,24,-18);camera.lookAt(120,16,0);
+const bridgeTick=(dt,t)=>bridgeLife(dt,t,90,0,{x:90,z:0,y:24,mode:2},camera);
+const bridgeCars=()=>[...bridgeLife.targets.values()].flat();
+bridgeTick(0,0);
+const inside=bridgeCars().filter(target=>Math.abs(target.z-2.45)<.1).map(target=>target.car);
+assert.equal(inside.length,2);
+const [blockedCar,follower]=inside;
+Object.assign(blockedCar,{u:108,speed:0,disabled:true});
+Object.assign(follower,{u:68,speed:8});
+for(const {car,z} of bridgeCars())if(Math.abs(z-7.35)<.1)car.u=car.u<250?210:400;
+let passedAlongside=false,approachHeight=false;
+for(let i=1;i<=200;i++){
+ bridgeTick(.05,i*.05);
+ const target=bridgeCars().find(entry=>entry.car===follower);
+ if(target&&target.x<80&&Math.abs(target.y-.88-target.x*.2)<.01)approachHeight=true;
+ if(target&&target.x>105&&target.x<112&&target.z>5)passedAlongside=true;
+}
+assert(approachHeight,'Bridge cars follow the approach surface before entering the span');
+assert(passedAlongside&&follower.u>125,'Bridge traffic steers into a clear lane and passes an immobilized car');
+assert.equal(blockedCar.u,108,'The abandoned vehicle stays in place');
+camera.position.set(485,22,-10);camera.lookAt(500,16,2.45);
+Object.assign(follower,{u:499.8,speed:12,bypass:null,body:null});
+const exitTick=t=>bridgeLife(.05,t,485,-10,{x:485,z:-10,y:100,mode:2},camera);
+exitTick(11);
+exitTick(11.05);
+assert.equal(follower.u,499.999,'Regional traffic pauses briefly at a visible exit');
+exitTick(13.05);
+assert(follower.routeFinished||follower.u===0,'The visible exit clears after the pause');
+console.log('Regional traffic ignores retired cars, clears visible endpoints and passes a disabled bridge vehicle.');
+
+const highway=vm.createContext({
+ T:THREE,PI:Math.PI,DX:154,DZ:102,upland:()=>0,hudsonTunnels:[],
+ islandSpans:[],destinations:[],buildIslandSpans(){},metroRoute(){},
+ clamp:(x,a,b)=>Math.min(b,Math.max(a,x)),mix:(a,b,f)=>a+(b-a)*f
+});
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../game/highways.js'),'utf8'),highway);
+const rails=[],ramps=[];
+highway.buildHighways({v:[],quad(){},box(){}},ramps,[],rails,null,()=>{});
+for(const [start,end,z] of [[308,462,1224],[462,616,714]]){
+ const sides=rails.filter(rail=>Math.abs(Math.abs(rail.z-z)-10)<.25&&rail.x>start&&rail.x<end);
+ assert(sides.some(rail=>rail.x>start+30&&rail.x<end-25),'The raised approach retains its sidewalls');
+ assert(!sides.some(rail=>rail.x<start+17||rail.x>end-15),'The approach mouth and span join stay open');
+ assert(!rails.some(rail=>Math.abs(rail.x-1686)<.25&&Math.abs(rail.z-z)<17),
+  'The expressway guardrail leaves a full-width opening at the bridge');
+}
+console.log('Brooklyn and Manhattan bridge joins keep their driving openings clear.');

@@ -153,21 +153,27 @@ function airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,cu
    if(!b.visible)continue;
    let part='';
    const reportPart=value=>{part=value};
-   for(let left=dt*740;left>0&&b.visible;left-=.8){
-    const d=Math.min(.8,left);b.translateZ(-d);b.distance+=d;
+   for(let left=dt*740;left>0&&b.visible;left-=.24){
+    const d=Math.min(.24,left);b.translateZ(-d);b.distance+=d;
     const v=b.position;
+    const dir=offset.copy(forward).applyQuaternion(b.quaternion);
+    if(city.obstacle(v.x,v.z,0)>v.y||v.y<=city.ground(v.x,v.z,v.y)){
+     b.visible=false;fx.bulletImpact(v,dir,'stone');playImpact(v,'stone',20);break;
+    }
     life.lastHit='';
     const hit=pursuit.missileHit(v,t,true,true,true,20,reportPart)||life.missileHit(v,t,true,true);
     if(hit==='damaged'){
-     b.visible=false;fx.spark(v.x,v.y,v.z,0,1,0,.55);
+     b.visible=false;
      const surface=bulletSurface(part||life.lastHit);
-     if(surface)playImpact(v,surface,20);
+     if(surface){fx.bulletImpact(v,dir,surface);playImpact(v,surface,20)}
     }else if(hit||city.flights?.missileHit(v,t,true)){
      if(!hit&&v.y>city.ground(v.x,v.z)+6)pursuit.trigger(5);
      b.visible=false;fx.blast(v.x,v.y,v.z);sound.blast();
+    }else if(life.hitPedestrian?.(v,t,dir,20)){
+     b.visible=false;
     }else{
      const panel=repairs.panelHit(v,t,true);
-     if(panel||v.y<=city.ground(v.x,v.z)||repairs.bullet(v,offset.copy(forward).applyQuaternion(b.quaternion),t)){
+     if(panel||repairs.bullet(v,dir,t)){
       b.visible=false;fx.spark(v.x,v.y,v.z,0,1,0,.25);
       playImpact(v,panel?'metal':'stone',20);
      }else if(b.distance>700)b.visible=false;

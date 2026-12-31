@@ -106,7 +106,14 @@ function buildFerryTerminals({M,scene,collider,barrier,breakable}){
 function ferryService(){
  const exchangePeriod=75,exchangeDuration=7;
  const blockedUntil=ferryStops.map(()=>0),nextWarning=ferryStops.map(()=>0);
- let trip=null,sneakingStop=null;
+ let trip=null,sneakingStop=null,pursuing=null;
+ const patrolRoute=[[-13,3.9],[4,3.9]];
+ function pierPoint(s,forward,across){
+  return {x:s.x+(s.hudson?forward*s.dir:across),z:s.z+(s.hudson?across:forward*s.dir)};
+ }
+ const guards=ferryStops.map(stop=>({
+  ...pierPoint(stop,stop.i%2?-8:2,3.9),stop,target:stop.i%2?1:0,waitUntil:0,yaw:0,speed:0
+ }));
  function pose(index,time){
   const s=ferryStops[index],d=s.dir,angle=s.hudson?PI/2:0;
   const active=trip&&(trip.index>>1)===(index>>1);
@@ -154,38 +161,83 @@ function ferryService(){
   p.yaw=from.yaw-b.heading+(from.hudson?PI/2:0);
   p.view=p.yaw+p.orbit;
  }
- function guardWatching(s,t){
-  return t<blockedUntil[s.i]||(t+s.i*2.7)%12<7.5;
+ function guardAt(s){return guards[s.i]}
+ function pierDepth(s,p){return ((s.hudson?p.x:p.z)-(s.hudson?s.x:s.z))*s.dir}
+ function pierOffset(s,p){return s.hudson?p.z-s.z:p.x-s.x}
+ function moveGuard(g,target,pace,dt){
+  const dx=target.x-g.x,dz=target.z-g.z,distance=Math.hypot(dx,dz);
+  const step=Math.min(distance,pace*dt);
+  g.speed=dt>0?step/dt:0;
+  if(distance>.001){
+   g.yaw=Math.atan2(-dx,-dz);
+   g.x+=dx*step/distance;g.z+=dz*step/distance;
+  }
+  return distance<=step+.001;
+ }
+ function stepGuards(dt,t,p,canChase){
+  let event;
+  for(const g of guards){
+   const s=g.stop;
+   if(g===pursuing){
+    if(!canChase||pierDepth(s,p)<-34||Math.hypot(g.x-p.x,g.z-p.z)>14){
+     pursuing=null;g.speed=0;
+     if(canChase)event={guard:g,message:'You got away from the ferry guard'};
+     continue;
+    }
+    const target=pierPoint(s,clamp(pierDepth(s,p),-33.5,10.7),clamp(pierOffset(s,p),-4.2,4.2));
+    moveGuard(g,target,5.2,dt);
+    if(t>=g.catchAfter&&p.grounded&&p.y<1.1&&Math.hypot(g.x-p.x,g.z-p.z)<1.05){
+     pursuing=null;g.speed=0;
+     blockedUntil[s.i]=t+12;
+     if(pierDepth(s,p)>-1.8)Object.assign(p,pierPoint(s,-1.8,clamp(pierOffset(s,p),-3,3)));
+     p.speed=p.vx=p.vz=0;
+     event={guard:g,line:2,message:'The ferry guard caught you and denied boarding'};
+    }
+    continue;
+   }
+   if(t<g.waitUntil){g.speed=0;continue}
+   if(moveGuard(g,pierPoint(s,...patrolRoute[g.target]),1.65,dt)){
+    g.yaw=s.hudson?0:PI/2;
+    g.waitUntil=t+(g.target===1?2.2:.75);
+    g.target=1-g.target;
+   }
+  }
+  return event;
  }
  function walkGangway(s,t,p){
   if(!s||!p.grounded||p.y>.9){sneakingStop=null;return}
-  const forward=((s.hudson?p.x:p.z)-(s.hudson?s.x:s.z))*s.dir;
-  const across=s.hudson?p.z-s.z:p.x-s.x;
+  const forward=pierDepth(s,p),across=pierOffset(s,p),g=guardAt(s);
   if(forward<.7||forward>12||Math.abs(across)>3.1){sneakingStop=null;return}
+  if(pursuing){
+   if(forward>=10.65){
+    Object.assign(p,pierPoint(s,10.6,across));
+    p.speed=p.vx=p.vz=0;
+   }
+   return;
+  }
   const crouched=p.crouchOn&&p.crouch>.6;
   const blocked=t<blockedUntil[s.i];
-  const exposed=forward<5;
   if(crouched&&!blocked&&(sneakingStop===s||forward<2)){
-   if(!exposed||!guardWatching(s,t)){
-    sneakingStop=s;
-    if(forward>=10.65)return {board:true};
-    return;
+   const dx=p.x-g.x,dz=p.z-g.z,dist=Math.hypot(dx,dz);
+   const seen=dist<8.5&&(-Math.sin(g.yaw)*dx-Math.cos(g.yaw)*dz)>.5*dist;
+   if(seen){
+    pursuing=g;g.catchAfter=t+.65;sneakingStop=null;
+    return {guard:g,line:1,message:'The ferry guard spotted you'};
    }
-   blockedUntil[s.i]=t+12;
-   sneakingStop=null;
-   p[s.hudson?'x':'z']=(s.hudson?s.x:s.z)-1.8*s.dir;
-   p.speed=p.vx=p.vz=0;
-   return {caught:true,line:1+Math.floor(Math.random()*2)};
+   sneakingStop=s;
+   if(forward>=10.65)return {board:true};
+   return;
   }
   sneakingStop=null;
-  p[s.hudson?'x':'z']=(s.hudson?s.x:s.z)+.65*s.dir;
+  Object.assign(p,pierPoint(s,.65,across));
   p.speed=p.vx=p.vz=0;
   if(!blocked&&t>=nextWarning[s.i]){
    nextWarning[s.i]=t+5;
-   return {line:0};
+   return {guard:g,line:0};
   }
  }
- return {pose,nearby,start,update,guardWatching,walkGangway,skip(t){if(trip)trip.time=t-trip.crossing-14}};
+ return {pose,nearby,start,update,guardAt,stepGuards,walkGangway,isPursuing:()=>!!pursuing,
+  skip(t){if(trip)trip.time=t-trip.crossing-14}};
 }
 
 // Use the same instanced characters and gait as the street crowd.

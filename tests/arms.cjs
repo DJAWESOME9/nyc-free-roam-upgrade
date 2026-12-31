@@ -85,13 +85,29 @@ module.exports=async(page,assert)=>{
   check(p.health>0&&p.health<startingHealth,'Defensive cashier did not fire at the player');
   second.go(standoff);step(2);
   const rounds=world.data.mag[world.data.gear];
-  world.key('KeyG');step(10);world.key('KeyG');step(1);
+  world.key('KeyG');step(1);keys.delete('KeyG');step(9);
+  world.key('KeyG');step(1);keys.delete('KeyG');
   check(armedHeist.cashierDown&&!armedStore.cashierGun.visible,'Player could not stop the armed cashier');
   check(world.data.mag[world.data.gear]===rounds-2,'Return fire did not consume ammo');
   const health=p.health;
   step(55);
   check(p.health===health,'Downed cashier kept firing');
   world.heists.finish(false);world.key('Escape');
+
+  const hotel=doors.find(door=>door.kind==='Hotel');
+  world.enter(hotel);step(20);
+  if(!world.data.gear)world.key('KeyZ');
+  step(1);
+  const crosshair=document.querySelector('#crosshair');
+  check(!crosshair.hidden&&getComputedStyle(crosshair).display!=='none','Aiming dot is missing in the hotel');
+  const equipped=world.data.gear,hotelRounds=world.data.mag[equipped];
+  world.key('KeyG');step(1);keys.delete('KeyG');
+  check(world.data.mag[equipped]===hotelRounds-1,'Hotel shot did not consume ammo');
+  world.key('KeyR');step(40);
+  check(world.data.mag[equipped]>hotelRounds-1,'Reload did not finish in the hotel');
+  world.key('KeyZ');step(1);
+  check(crosshair.hidden,'Aiming dot remained visible after holstering');
+  world.key('Escape');
 
   test.ui.show('places');
   const category=document.querySelector('.placeCategory');

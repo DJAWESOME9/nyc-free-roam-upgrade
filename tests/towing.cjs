@@ -49,6 +49,20 @@ for(const ped of [true,false]){
  assert.equal(tow.phase,'Unloading');tow.dispose();
 }
 console.log('Tow stops for pedestrians and crossing cars at 4x, resumes under bridge');
+{
+ const actor={x:1.6,y:.8,z:0,ped:{panic:{until:1}}};
+ const life={targets:new Map(),footTargets:[actor],nearby:[],wrecks:{active:[]},towTime:2};
+ const q={shop:{x:0,y:0,z:-120},points:[new T.Vector3(),new T.Vector3(0,0,-120)],winch:false};
+ const city={ground:()=>0,obstacle:()=>-4};
+ const tow=ctx.towService(new T.Scene(),city,{x:0,y:0,z:0,yaw:0},q,{phase:'Transport',travel:1,speed:14,startYaw:0},life);
+ actor.z=tow.truck.position.z-2.7;
+ const before=tow.truck.position.z;
+ tow.update(.05,true);
+ assert.equal(tow.waiting,'pedestrian','Tow brakes even when the pedestrian is already alongside its front corner');
+ assert.equal(tow.truck.position.z,before);
+ assert.equal(actor.ped.panic.start,2,'A pedestrian still in the road can react again after panic expires');
+ tow.dispose();
+}
 for(const narrow of [false,true]){
  const actor={x:0,y:.8,z:-40,yaw:Math.PI/2,car:{disabled:true}};
  const life={targets:new Map([[1,[actor]]]),footTargets:[],nearby:[],wrecks:{active:[]},towTime:0};
@@ -87,18 +101,19 @@ console.log('Tow passes and resumes on a wide road, waits and resumes on a block
  // A one-lane street with a stopped car: the driver behind goes around it.
  const c2=vm.createContext({T,PI:Math.PI,clamp:ctx.clamp,mix:ctx.mix,vehicleDamage:{step(){}}});
  vm.runInContext(fs.readFileSync(__dirname+'/../game/traffic.js','utf8'),c2);
- const street={x1:0,z1:0,x2:400,z2:0,dx:400,dz:0,len:400,kind:1,width:6,dir:1,name:1};
- const next={x1:400,z1:0,x2:800,z2:0,dx:400,dz:0,len:400,kind:1,width:6,dir:1,name:1};
- for(const player of [{mode:1,speed:0},{mode:0,speed:0,parkedVehicle:{x:200,y:0,z:0}}]){
-  let n=0;const made=[];
-  const run=c2.manhattanTraffic([street,next],()=>.3,()=>{const car={};made.push(car);return car});
+ const street={x1:0,z1:0,x2:400,z2:0,dx:400,dz:0,len:400,kind:1,dir:1,name:1};
+ const next={...street,x1:400,x2:800};
+ for(const width of [6,7.2])for(const player of [{mode:1,speed:0},{mode:0,speed:0,parkedVehicle:{x:200,y:0,z:0}}]){
+  const made=[];
+  const run=c2.manhattanTraffic([{...street,width},{...next,width}],()=>.3,()=>{const car={};made.push(car);return car});
   run(.05,420,0,0,1,player,()=>{});
   const car=made[0];assert(car,'a car spawned');car.u=180;car.x=180;car.speed=0;
   let passed=false;
   for(let i=0;i<600&&!passed;i++){run(.05,200,0,0,1,player,()=>{});passed=car.x>212||car.e.x>=400}
-  assert(passed,'car passed the stopped vehicle, at x='+car.x.toFixed(1)+' offset '+car.offset.toFixed(1));
+  assert.equal(passed,width===7.2,'traffic passes only when the street has room');
+  assert(Math.abs(car.offset)<=width/2-1.1,'traffic stays inside the street');
  }
- console.log('Traffic goes around a stopped car');
+ console.log('Traffic passes a stopped car when there is room and waits on a narrow street.');
 }
 for(const sign of [-1,1]){
  const lane=2.1,edge={lane};

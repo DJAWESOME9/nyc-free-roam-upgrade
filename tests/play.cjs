@@ -683,14 +683,14 @@ server.listen(0,'127.0.0.1',async()=>{
   await key('e');await tick(1.25);assert.equal((await check()).ammo,10);
   await page.evaluate(()=>test.p.damage=.33);
   await key('r');await tick(1.4);const reloaded=await check();assert.equal(reloaded.ammo,12);assert.equal(reloaded.reserve,armed.reserve-2);assert.equal(reloaded.damage,.33);
-  await key('z');await tick(.45);await page.mouse.click(480,250);await tick(.3);
+  await key('i');await tick(.45);await page.mouse.click(480,250);await tick(.3);
   const unarmed=await check();assert(!unarmed.visible&&!unarmed.cross);assert.equal(unarmed.ammo,12);
   await key('r');await tick(.1);assert.equal((await check()).damage,0);
   await page.evaluate(()=>test.world.open('Gear'));
   await page.locator('[data-gear="3"]').click();
   await key('Escape');await tick(.8);assert.equal((await check()).gear,3);
   await key('t');await tick(.8);assert.equal((await check()).gear,2);
-  await key('z');await tick(.55);assert.equal((await check()).gear,0);
+  await key('i');await tick(.55);assert.equal((await check()).gear,0);
   await key('t');await tick(.8);assert.equal((await check()).gear,2);
   await key('t');await tick(.8);assert.equal((await check()).gear,3);
   for(const id of [1,8]){
@@ -717,8 +717,8 @@ server.listen(0,'127.0.0.1',async()=>{
  await tick(.8);assert.equal(await page.evaluate(()=>test.world.data.mag[2]),12);
  await key('t');await tick(.15,'swap');await tick(.6);
  assert.notEqual(await page.evaluate(()=>test.world.data.gear),2);
- await key('z');await tick(.4);assert.equal(await page.evaluate(()=>test.world.data.gear),0);
- await key('z');await tick(.4);assert(await page.evaluate(()=>test.world.data.gear)>0);
+ await key('i');await tick(.4);assert.equal(await page.evaluate(()=>test.world.data.gear),0);
+ await key('i');await tick(.4);assert(await page.evaluate(()=>test.world.data.gear)>0);
  await key('c');await tick(.3);
  await page.mouse.click(485,200);await tick(.1);await key('r');await tick(.51,'thirdreload');await tick(.9);
  await page.evaluate(()=>{

@@ -208,9 +208,9 @@ function retailAtlas(){
  }
  const tex=new T.CanvasTexture(c);tex.anisotropy=4;return tex;
 }
-function cityMaterial(atmos){
- const depth=new T.DepthTexture(4096,4096,T.UnsignedIntType);
- const shadowRT=new T.WebGLRenderTarget(4096,4096,{depthTexture:depth,depthBuffer:true,minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+function cityMaterial(atmos,shadowSize=4096){
+ const depth=new T.DepthTexture(shadowSize,shadowSize,T.UnsignedIntType);
+ const shadowRT=new T.WebGLRenderTarget(shadowSize,shadowSize,{depthTexture:depth,depthBuffer:true,minFilter:T.NearestFilter,magFilter:T.NearestFilter});
  const matrix=new T.Matrix4(),L=new T.Vector3(-.88,.74,.55).normalize();
  atmos.uniforms.headlamp={value:new T.Vector4()};atmos.uniforms.beamDir={value:new T.Vector3()};
  const uniforms={...atmos.uniforms,facades:{value:facadeAtlas()},stores:{value:retailAtlas()},blades:{value:bladeAtlas()},sunLight:{value:atmos.uniforms.sunDir.value},shadowMapCity:{value:depth},shadowMat:{value:matrix},shadowsOn:{value:0},groundMap:{value:null},hasGroundMap:{value:0}};
@@ -256,8 +256,8 @@ function cityMaterial(atmos){
  }
  float shadow(){
   if(shadowsOn<.5||min(SH.x,SH.y)<.001||max(SH.x,SH.y)>.999||SH.z<=0.||SH.z>=1.)return 1.;
-  vec2 px=SH.xy*4096.-.5;
-  vec2 a=(floor(px)+.5)/4096.,b=fract(px),d=vec2(1./4096.,0.);
+  vec2 px=SH.xy*${shadowSize}.-.5;
+  vec2 a=(floor(px)+.5)/${shadowSize}.,b=fract(px),d=vec2(1./${shadowSize}.,0.);
   // Compare each tap at the depth of the wall under that texel.
   // A single depth for all four taps lets slanted walls shadow themselves.
   vec3 x=vec3(shadowMat[0].x,shadowMat[1].x,shadowMat[2].x);
@@ -267,7 +267,7 @@ function cityMaterial(atmos){
   if(abs(facing)<.02)return 1.;
   vec2 slope=-vec2(dot(N,x)/dot(x,x),dot(N,y)/dot(y,y))*length(z)/facing;
   float depth=SH.z+dot(slope,a-SH.xy)-.00024;
-  vec2 stepDepth=slope/4096.;
+  vec2 stepDepth=slope/${shadowSize}.;
   float s=mix(mix(step(depth,texture2D(shadowMapCity,a).x),
                   step(depth+stepDepth.x,texture2D(shadowMapCity,a+d).x),b.x),
               mix(step(depth+stepDepth.y,texture2D(shadowMapCity,a+d.yx).x),
@@ -647,8 +647,10 @@ function cityMaterial(atmos){
    }
    gl_FragColor=vec4(c,1.);
  }`});
+ const shadowScene=new T.Scene(),shadowCam=new T.OrthographicCamera(-3270,3270,3680,-3680,20,12000);
+ const shadowMaterial=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
+ const shadowCasters=new WeakMap();
  function bake(renderer,objects,focus){
-   const scene=new T.Scene();const shadowCam=new T.OrthographicCamera(-3270,3270,3680,-3680,20,12000);
    const center=new T.Vector3(0,0,-700);
    if(focus){
     center.set(focus.x,0,focus.z);
@@ -657,9 +659,21 @@ function cityMaterial(atmos){
    }
    shadowCam.position.copy(center).addScaledVector(L,5400);shadowCam.lookAt(center);shadowCam.updateMatrixWorld();
    matrix.multiplyMatrices(shadowCam.projectionMatrix,shadowCam.matrixWorldInverse);
-   const dm=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
-   for(const obj of objects){let o=new T.Mesh(obj.geometry,dm);scene.add(o);}
-   renderer.setRenderTarget(shadowRT);renderer.render(scene,shadowCam);renderer.setRenderTarget(null);uniforms.shadowsOn.value=1;dm.dispose();
+   shadowScene.clear();
+   for(const obj of objects){
+    let caster=shadowCasters.get(obj);
+    if(!caster){
+     caster=new T.Mesh(obj.geometry,shadowMaterial);
+     caster.matrixAutoUpdate=false;
+     shadowCasters.set(obj,caster);
+    }
+    shadowScene.add(caster);
+   }
+   const target=renderer.getRenderTarget();
+   try{
+    renderer.setRenderTarget(shadowRT);renderer.render(shadowScene,shadowCam);
+    uniforms.shadowsOn.value=1;
+   }finally{renderer.setRenderTarget(target)}
  }
  return {mat,bake};
 }

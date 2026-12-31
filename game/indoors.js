@@ -260,25 +260,52 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   const n=motion.length,person=createWalker(n%5,n%3,false,duty);
   scene.add(person);const phase=random()*6.28;
   person.position.set(homeX,homeY,homeZ);person.rotation.y=heading;
-  const visitor={person,bumpAt:-Infinity,force:0,dx:0,dz:0};
+  const visitor={person,bumpAt:-Infinity,force:0,dx:0,dz:0,hp:40,downAt:0};
+  let patrolZ=homeZ,direction=phase<PI?1:-1;
   guests.push(visitor);
   motion.push((t,dt)=>{
+   if(!visitor.hp){
+    person.rotation.x=T.MathUtils.smoothstep(t-visitor.downAt,0,.38)*1.52;
+    person.userData.update(t,dt,0);return;
+   }
+   const shotAge=t-(visitor.shotAt??-Infinity);
+   if(shotAge<.45){
+    const recoil=Math.sin(PI*clamp(shotAge/.45,0,1));
+    person.rotation.z=visitor.dx*.55*recoil;
+    person.userData.update(t,dt,0,0,{stagger:.85*recoil});return;
+   }
+   person.rotation.z=0;
    if(person.userData.held){person.userData.update(t,dt,0);return}
    if(person.userData.flee){
     person.rotation.y=PI;person.position.z+=dt*4.8;
     person.visible=person.position.z<person.userData.flee;person.userData.update(t,dt,5);return;
    }
    const age=t-visitor.bumpAt,position=person.position;
-   const base=walk?(phase*walk+t*(1+n%5*.11))%(walk*4):0;
    const step=T.MathUtils.smoothstep(age,0,.28)*(1-T.MathUtils.smoothstep(age,.45,1.12));
-   const X=homeX+visitor.dx*step,Z=(walk?homeZ+walk-Math.abs(base-walk*2):homeZ)+visitor.dz*step;
+   const X=homeX+visitor.dx*step,wasX=position.x,wasZ=position.z;
    const player={x,z};
-   if(Math.abs(y-homeY)>.95||!walkerBlocks(position.x,position.z,X,Z,player,.63)){
-    if(!step||walkHeight(X,Z,homeY)!==null)position.set(X,homeY,Z);
+   function move(nextZ){
+    const Z=nextZ+visitor.dz*step;
+    if(Math.abs(y-homeY)<=.95&&walkerBlocks(wasX,wasZ,X,Z,player,.63))return false;
+    if((walk||step)&&walkHeight(X,Z,homeY)===null)return false;
+    position.set(X,homeY,Z);
+    patrolZ=nextZ;
+    return true;
    }
-   person.rotation.y=age<.55?Math.atan2(position.x-player.x,position.z-player.z):walk?(base<walk*2?PI:0):heading;
+   if(walk&&dt>0&&age>=1.12){
+    const stride=dt*(1+n%5*.11);
+    const next=clamp(patrolZ+direction*stride,homeZ-walk,homeZ+walk);
+    if(next===patrolZ||!move(next)){
+     direction=-direction;
+     move(clamp(patrolZ+direction*stride,homeZ-walk,homeZ+walk));
+    }
+   }else{
+    move(patrolZ);
+   }
+   person.rotation.y=age<.55?Math.atan2(position.x-player.x,position.z-player.z):walk?(direction>0?PI:0):heading;
    const stagger=visitor.force*Math.sin(PI*clamp(age/.4,0,1));
-   person.userData.update(t,dt,walk?1.25:step>.01?1.5:0,0,{stagger});
+   const speed=dt>0?Math.hypot(position.x-wasX,position.z-wasZ)/dt:0;
+   person.userData.update(t+phase,dt,speed,0,{stagger});
   });
   return person;
  }
@@ -418,6 +445,45 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   finally{renderer.setRenderTarget(previous)}
  }
  const soundRay=new T.Ray(),soundBox=new T.Box3(),soundEnd=new T.Vector3(),soundHit=new T.Vector3();
+ function shotImpact(camera,range,t,power,response){
+  const ray=new T.Ray(camera.position,camera.getWorldDirection(new T.Vector3()));
+  const box=new T.Box3(),point=new T.Vector3();
+  let nearest=range,impact=null;
+  for(const [x,z,w,d,lo,hi] of walls){
+   box.min.set(x-w+.29,lo,z-d+.29);
+   box.max.set(x+w-.29,hi,z+d-.29);
+   if(!ray.intersectBox(box,point))continue;
+   const distance=point.distanceTo(ray.origin);
+   if(distance>=nearest)continue;
+   nearest=distance;
+   if(!impact)impact=new T.Vector3();
+   impact.copy(point);
+  }
+  let target=null;
+  const targets=response?.squad.length?[...guests,...response.squad.map(person=>({person,hp:person.userData.shotState.hp,response}))]:guests;
+  for(const visitor of targets){
+   const {person,hp}=visitor,pos=person.position;
+   if(!hp||!person.visible)continue;
+   box.min.set(pos.x-.31,pos.y+.06,pos.z-.27);
+   box.max.set(pos.x+.31,pos.y+1.85,pos.z+.27);
+   if(!ray.intersectBox(box,point))continue;
+   const distance=point.distanceTo(ray.origin);
+   if(distance>=nearest)continue;
+   nearest=distance;target=visitor;
+   if(!impact)impact=new T.Vector3();
+   impact.copy(point);
+  }
+  if(target){
+   const height=impact.y-target.person.position.y;
+   const damage=power*(height>1.52?1.6:height<.72?.8:1);
+   if(target.response)return {point:impact,person:target.person,down:response.hit(target.person,damage)};
+   target.hp=Math.max(0,target.hp-damage);
+   target.shotAt=t;target.bumpAt=t;target.force=.4;target.dx=ray.direction.x*.36;target.dz=ray.direction.z*.36;
+   if(!target.hp)target.downAt=t;
+   return {point:impact,person:target.person,down:!target.hp};
+  }
+  return impact&&{point:impact};
+ }
  function blocksSound(listener,source){
   soundRay.origin.set(listener.x,listener.y+1.3,listener.z);
   soundEnd.set(source.x,source.y+1,source.z);
@@ -467,19 +533,21 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   camera.position.set(Math.max(bay.x-3.8,point.x-heading.x*5.9),3.65,point.z-heading.z*5.9);
   camera.lookAt(point.x+heading.x*2,1,point.z+heading.z*2);
   camera.fov=66;camera.updateProjectionMatrix();
+  for(const update of motion)update(t,dt);
   serviceCar.userData.update(t,dt,exitSpeed,0,{grounded:true});
   drawBayVehicle(serviceCar,0,0,0,()=>renderer.render(scene,camera),{x:point.x,z:point.z,yaw});
   return false;
  }
- function renderDelivery(camera,renderer,truck,pose){
+ function renderDelivery(camera,renderer,t,dt,truck,pose){
   camera.position.set(.7,4.55,bay.z+8.8);
   camera.lookAt(bay.x+4,.95,bay.z);
   camera.fov=62;camera.updateProjectionMatrix();
+  for(const update of motion)update(t,dt);
   drawBayVehicle(serviceCar,pose.carOffset,.34*pose.lift,.158*pose.lift,()=>{
    drawBayVehicle(truck,pose.truckOffset,0,0,()=>renderer.render(scene,camera));
   });
  }
- const api={compose:null,onWalkerBump:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+ const api={compose:null,onWalkerBump:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,shotImpact,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
   restorePose(pose){
    if(!pose)return;
    const {x:X,y:Y,z:Z,yaw:heading,pitch:look}=pose;
@@ -499,6 +567,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    const s=Math.sin(yaw),c=Math.cos(yaw),ox=x,oz=z;
    function hitsGuest(X,Z,Y){
     for(const guest of guests){
+     if(!guest.hp)continue;
      const {person}=guest,position=person.position;
      if(!person.visible||Math.abs(person.rotation.x)>1||Math.abs(position.y-Y)>.95||
         !walkerBlocks(x,z,X,Z,position,.63))continue;
@@ -518,7 +587,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
     const a=walkHeight(X,z);if(a!==null&&!hitsGuest(X,z,a)){x=X;y=a}
     const b=walkHeight(x,Z);if(b!==null&&!hitsGuest(x,Z,b)){z=Z;y=b}
    }
-   if(!weapon&&deathAge===null){
+   if((!weapon||!layout.store&&!bay)&&deathAge===null){
     // Walking at the door of a walk-in venue opens it.
     if(api.compose&&dir&&nearExit()&&Math.sign(dir)*Math.cos(yaw)<-.6)openExit();
     openTime=Math.max(0,openTime-dt);

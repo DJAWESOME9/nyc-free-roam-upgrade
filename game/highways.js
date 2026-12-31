@@ -48,9 +48,13 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
     M.quad(section[3],prev[3],prev[2],section[2],0x55585b,-104,3,lane);
     for(const n of [0,3]){
      const a=prev[n],b=section[n];
-     const bqeTurn=name==='Brooklyn–Queens Expressway'&&n===0&&[714,1224].some(z=>Math.abs(p.z-z)<13);
+     const midpointZ=(a[2]+b[2])/2;
+     const bqeTurn=name==='Brooklyn–Queens Expressway'&&n===0&&[714,1224].some(z=>Math.abs(midpointZ-z)<19);
+     const bridgeMouth=name==='Manhattan bridge approach'&&p.x<samples[0].x+20;
+     const bridgeSeam=name==='Manhattan bridge approach'&&p.x>samples.at(-1).x-18;
      const merge=name==='West Side Highway'&&n===0&&[-3271,-2849,-722].some(z=>Math.abs(p.z-z)<24);
-     const fork=name==='GWB interchange'&&((progress<.07&&n===(points[2][2]<-3060?3:0))||progress>.95);
+     const fork=name==='GWB interchange'&&((progress<.14&&Math.abs(p.z+3060)<16&&
+      n===(points[2][2]<-3060?3:0))||progress>.95);
      const offset=Math.abs((a[0]+b[0])/2-junctionX);
      const outer=name===connector&&n===(points.at(-1)[0]>junctionX?3:0);
      // Suppress only the edges inside the shared fork and merge pavement.
@@ -60,7 +64,7 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
      if(gap){
       const inset=q=>[q[0]+(n===0?-1:1)*d.z/l*.55,q[1]+.06,q[2]+(n===0?1:-1)*d.x/l*.55];
       M.quad(a,b,inset(b),inset(a),i%2?0xffb51b:0x252528,-6);
-     }else if(!bqeTurn&&!merge&&!fork&&!junction)wall(a,b,distance<24);
+     }else if(!bqeTurn&&!bridgeMouth&&!bridgeSeam&&!merge&&!fork&&!junction)wall(a,b,distance<24);
     }
     segments.push({a:samples[i-1],b:p,width,name,gap,regional});
    }
@@ -100,7 +104,7 @@ function buildHighways(M,rampPaths,colliders,rails,scene,flush){
  }
  route('Brooklyn–Queens Expressway',[[1694,.03,1530],[1694,14,1428],[1694,16,1224],[1694,16,714],[1694,14,306],[1694,.03,102]]);
  for(const [z,x] of [[714,616],[1224,462]]){
- route('Manhattan bridge approach',[[x-154,.03,z],[x-100,5,z],[x,16,z]]);
+ route('Manhattan bridge approach',[[x-154,.03,z],[x-100,5,z],[x,16,z]],10);
  }
  for(const t of hudsonTunnels){
  const holland=t.name==='Holland Tunnel';
@@ -255,7 +259,7 @@ function highwayTrafficRoutes(paths,bridges){
   const inner=lane(through,2),outer=lane(through,5.7);
   add(inner.map((pt,i)=>pt.lerp(outer[i],clamp(.5-dir*(pt.x+3234)/60,0,1))));
  }
- for(const name of ['Route 4 · Bayonne','Jersey City exit','Macombs Dam Bridge','Third Avenue Bridge',...islandSpans.map(span=>span.name),'West Side Highway','Brooklyn–Queens Expressway','Manhattan bridge approach']){
+ for(const name of ['Route 4 · Bayonne','Jersey City exit','Macombs Dam Bridge','Third Avenue Bridge',...islandSpans.map(span=>span.name),'West Side Highway','Brooklyn–Queens Expressway']){
   for(const points of named(name))both(points);
  }
  // Join each approach across its street-level exit so NPCs travel the entire corridor.

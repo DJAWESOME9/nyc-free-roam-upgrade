@@ -944,7 +944,7 @@ function freeLife(ctx){
   else for(const code of ctx.keys)if(!['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))ctx.keys.delete(code);
   dragX=dragY=0;wheel.close();
   if(on){
-   viewRig.visible=windowRig.visible=false;held=queued=false;burst=0;
+   viewRig.visible=windowRig.visible=false;held=queued=false;burst=0;motion=null;
    ctx.rideButton.hidden=gear.hidden=ammo.hidden=fire.hidden=reload.hidden=cross.hidden=route.hidden=arrest.hidden=true;
    $('rise').hidden=true;$('groundActions').hidden=true;
   }else{
@@ -956,19 +956,6 @@ function freeLife(ctx){
   getaway(){const car=ctx.getaway();findCar(car);return car},findGetaway:findCar,
   city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3,2,false),playerLine:sound.playerLine,voice:sound.say,fareVoice:sound.fareVoice,pickpocketVoice:sound.pickpocketVoice,trainPickpocket:ctx.trainPickpocket,react:sound.react,
   crash:soft=>{soft?sound.hit(.7):(sound.blast())},
-  fireIndoor(){
-   const i=data.gear;
-   if(!firearms.includes(i)||!data.mag[i]){say('Reload · '+controls.name('KeyR'));return false}
-   data.mag[i]--;save();ctx.worldGunshot(p,.65,i);multiplayer.fireSound(i);
-   return true;
-  },
-  reloadIndoor(){
-   const i=data.gear;
-   if(!firearms.includes(i))return;
-   const rounds=Math.min(data.reserve[i]||0,gearList[i][2]-(data.mag[i]||0));
-   if(rounds<=0)return;
-   data.mag[i]=(data.mag[i]||0)+rounds;data.reserve[i]-=rounds;save();
-  },
   secureGear(gear){
    const items=new Map();
    for(const [i,rounds,weapon] of gear){
@@ -1013,7 +1000,7 @@ function freeLife(ctx){
  });
  const indoorAimPose={draw:1};
  function inRepairShop(){return inside?.kind==='Garage'}
- function canDrawIndoors(){return !!room?.store||inRepairShop()&&!shopDriving&&!bayUnload}
+ function canDrawIndoors(){return !!room&&!jail&&!shopDriving&&!bayUnload}
  function indoorGunDrawn(){return canDrawIndoors()&&firearms.includes(data.gear)}
  function toggleIndoorGun(){
   if(indoorGunDrawn())selectGear(0);
@@ -1545,34 +1532,45 @@ function freeLife(ctx){
   }
   if(!inside)return false;
   if(deathAge!==null&&room){
+   cross.hidden=fire.hidden=reload.hidden=true;
    room.render(camera,renderer,t,dt,0,0,0,0,0,false,null,models[0],p.crouch,deathAge,deathHeading);
    return true;
   }
   if(bayUnload){
+   cross.hidden=fire.hidden=reload.hidden=true;
    towStep(dt);
-   if(bayUnload){room.renderDelivery(camera,renderer,tow.truck,bayUnload.pose);return true}
+   if(bayUnload){room.renderDelivery(camera,renderer,t,dt,tow.truck,bayUnload.pose);return true}
    if(!inside)return false;
   }
   if(shopDriving){
+   cross.hidden=fire.hidden=reload.hidden=true;
    if(room.driveOut(camera,renderer,t,dt,dir))leave();
    return true;
   }
   projectiles(dt,t);
   heists.tick();heists.tickLock(dt);
   const picking=heists.picking;
+  const armed=indoorGunDrawn()&&!room.exiting;
+  const ready=armed&&!menu&&!p.paused&&!picking&&!heists.grabbed&&!wheel.active;
+  fire.hidden=reload.hidden=!ready;
+  cross.hidden=!ready||!!loading;
+  const label='Fire · '+controls.name('KeyG');
+  if(fire.textContent!==label)fire.textContent=label;
+  if(ready)stepReload(dt);
   if(heists.indoors){
-   room.render(camera,renderer,t,dt,heists.grabbed||picking?0:dir,heists.grabbed||picking?0:strafe,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),heists.weapon,models[0],p.crouch);
-   dragX=dragY=0;heists.updateRoom(dt);return true;
+   room.render(camera,renderer,t,dt,heists.grabbed||picking?0:dir,heists.grabbed||picking?0:strafe,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),armed?(heists.weapon||indoorAimPose):null,models[0],p.crouch);
+   dragX=dragY=0;
+   stepIndoorFire(t,ready);heists.updateRoom(dt);return true;
   }
   if(jail>0){jail=Math.max(0,jail-dt);bar.firstChild.textContent='In custody · '+Math.ceil(jail)+'s';if(!jail){leave();say('Released from custody')} }
   if(p.wanted){
    bar.firstChild.textContent='Police searching outside';
   }
-  const armed=indoorGunDrawn()&&!room.exiting;
   const crossed=room?.render(camera,renderer,t,dt,picking?0:dir,picking?0:strafe,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),armed?indoorAimPose:null,models[0],p.crouch);
   if(crossed?.floor!==undefined){if(!jail)rideTo(crossed.floor);return true}
   if(crossed&&!jail){leave(true);return true}
-  heists.aimAtCashier(dt,armed&&!menu&&!p.paused);
+  stepIndoorFire(t,ready);
+  heists.aimAtCashier(dt,ready);
   liftButtons();
   if(room&&!jail&&!p.wanted){
    const level=inside.kind==='Mall'?'L'+(room.level+1)+' · ':floor?'Floor '+floor+' · ':'';
@@ -1773,6 +1771,7 @@ function freeLife(ctx){
  const tracer=new T.Mesh(new T.BoxGeometry(.016,.016,1),new T.MeshBasicMaterial({color:0xffd389,transparent:true,opacity:.8,depthWrite:false}));
  tracer.visible=false;windowRig.add(tracer);
  windowRig.name='Window weapon';windowRig.visible=false;
+ windowHand.name='Window weapon hand';
  windowRig.add(windowArm,windowHand);scene.add(windowRig);
  windowHand.scale.setScalar(1.08);
  windowFlash.scale.set(1.6,1.6,3);
@@ -1848,6 +1847,7 @@ function freeLife(ctx){
   const last=list.includes(data.lastGun)?data.lastGun:list[0];
   const i=step===0||at<0?last:list[(at+step+list.length)%list.length];
   if(i!==data.gear)animateGear(i);
+  else if(loading)loading=0;
   else say('Open Gear to add another gun');
  }
  // Side profiles use the same silhouettes in Gear and the quick selector.
@@ -1954,6 +1954,44 @@ function freeLife(ctx){
   const i=data.gear;
   if(!motion&&!loading&&data.reserve[i]&&data.mag[i]<gearList[i][2]){loading=reloadDuration();burst=0}
  }
+ function stepReload(dt){
+  const i=data.gear;
+  if(loading>0&&(loading=Math.max(0,loading-dt))===0){
+   const n=Math.min(data.reserve[i],gearList[i][2]-data.mag[i]);data.mag[i]+=n;data.reserve[i]-=n;save();wheel.refresh(i);
+  }
+ }
+ function stepIndoorFire(t,ready){
+  if(ready&&!loading&&t>=nextShot&&(queued||held||ctx.down('KeyG'))){
+   const i=data.gear;
+   if(!data.mag[i]){
+    reloadNow();
+    if(!loading)say('Out of ammo · Phone → Gear');
+    nextShot=t+.5;
+   }else{
+    const [,,,rate,range]=gearList[i];
+    nextShot=t+rate;
+    data.mag[i]--;save();
+    ctx.worldGunshot(p,.65,i);multiplayer.fireSound(i);
+    if(heists.hitCashier())confirmHit(t);
+    else{
+     const impact=room.shotImpact(camera,range,t,officerDamage[i],heists.run?.store?.response);
+     if(impact?.person){
+      if(impact.down)p.reportMurder();
+      else p.reportCrime(18,false,null,false,0,pursuit.citations.shooting);
+      confirmHit(t);
+     }else if(impact)ctx.worldBulletImpact(impact.point,'wall',officerDamage[i]);
+    }
+    const hand=i===9&&leftShot?-1:1;
+    for(const weapon of weapons){
+     weapon.flash.visible=!weapon.firstPerson&&weapon.side===hand;
+     if(weapon.side===hand)weapon.fired=t;
+    }
+    if(i===9)leftShot=!leftShot;
+   }
+  }
+  for(const weapon of weapons)if(!ready||t-weapon.fired>.052)weapon.flash.visible=false;
+  queued=false;
+ }
  // A thrown grenade belongs to the world until its fuse expires.
  const grenades=[],rounds=[],grenadePool=[];
  let throwAt=-Infinity,hitUntil=0;
@@ -1982,6 +2020,13 @@ function freeLife(ctx){
   }else p.reportCrime(25,false,null,false,0,pursuit.citations.assault);
   confirmHit(t);
  }
+ life.hitPedestrian=(point,t,dir,power)=>{
+  const person=life.footTargets.find(({x,y,z,ped})=>!ped.impact&&
+   (x-point.x)**2+(z-point.z)**2<(.34*(ped.sz||1))**2&&point.y>=y&&point.y<=y+1.86*(ped.sz||1));
+  if(!person)return false;
+  strike(person,point,dir,power,t);
+  return true;
+ };
  function throwGrenade(t,dir){
   const model=grenadePool.pop()||carriedModel(8);
   model.name='Thrown grenade';model.visible=false;model.scale.setScalar(1.42);scene.add(model);
@@ -2144,8 +2189,7 @@ function freeLife(ctx){
      else{fx.blast(v.x,v.y,v.z);sound.blast()}
      break;
     }
-    const person=life.footTargets.find(o=>!o.ped.impact&&(o.x-v.x)**2+(o.z-v.z)**2<.34**2&&v.y>=o.y&&v.y<=o.y+1.86*(o.ped.sz||1));
-    if(person){strike(person,v,r.dir,power,t);break}
+    if(life.hitPedestrian(v,t,r.dir,power))break;
     hit=false;
    }
    if(surface){
@@ -2326,9 +2370,7 @@ function freeLife(ctx){
   const i=data.gear;p.scope=foot&&i===7&&!loading&&!motion;
   cross.hidden=!canFire||!i||!!loading||!!motion;
   intimidate(dt,t,!cross.hidden&&!wheel.active&&!p.restrained&&firearms.includes(i)&&(!driving||!!windowGun));
-  if(loading>0&&(loading=Math.max(0,loading-dt))===0){
-   const n=Math.min(data.reserve[i],gearList[i][2]-data.mag[i]);data.mag[i]+=n;data.reserve[i]-=n;save();wheel.refresh(i);
-  }
+  stepReload(dt);
 
   if(canFire&&!wheel.active&&!p.restrained){
    if(queued||i&&(burst||held||ctx.down('KeyG')))shoot(t);
@@ -2373,8 +2415,15 @@ function freeLife(ctx){
    return true;
   }
   if(trip){if(k==='KeyC')trip.view=(trip.view+1)%3;if(!p.lifeMode&&(k==='KeyE'||k==='Escape'))alight(true);return true}
+  if(inside&&!heists.picking&&!heists.grabbed&&(k==='KeyG'||k==='KeyR')){
+   if(indoorGunDrawn()&&!room.exiting&&!wheel.active){
+    if(k==='KeyR')reloadNow();
+    else if(!loading){queued=true;ctx.keys.add(k)}
+   }
+   return true;
+  }
   if(heists.keyPress(k))return true;
-  if(canDrawIndoors()&&(k==='KeyZ'||k==='KeyQ')){
+  if(canDrawIndoors()&&(k==='KeyZ'||k==='KeyQ'&&!room.aboard())){
    if(k==='KeyQ')choose();else toggleIndoorGun();
    return true;
   }

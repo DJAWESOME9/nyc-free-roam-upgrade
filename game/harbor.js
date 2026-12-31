@@ -144,7 +144,6 @@ function createHarbor(scene,ferry) {
   const guards=ferryStops.map(stop=>{
     const guard=createWalker(0,0,false,uniform);
     guard.name='Ferry security';
-    guard.position.set(stop.x+(stop.hudson?0:3),.21,stop.z+(stop.hudson?3:0));
     group.add(guard);
     return guard;
   });
@@ -268,11 +267,13 @@ function createHarbor(scene,ferry) {
   mat.forceSinglePass=true;
   const ripples=new T.Mesh(wake,mat);ripples.frustumCulled=false;ripples.renderOrder=7;group.add(ripples);
   const dummy=new T.Object3D(),p={},q={};
-  function update(time,viewer) {
+  function update(time,viewer,dt=0) {
     commuters.begin();
     for(const stop of ferryStops){
-      const towardLane=stop.hudson?0:PI/2;
-      guards[stop.i].rotation.y=towardLane+(ferry.guardWatching(stop,time)?0:PI);
+      const state=ferry.guardAt(stop),guard=guards[stop.i];
+      guard.position.set(state.x,.21,state.z);
+      guard.rotation.y=state.yaw;
+      if(viewer&&Math.hypot(viewer.x-state.x,viewer.z-state.z)<180)guard.userData.update(time,dt,state.speed);
     }
     mat.uniforms.elapsed.value=time;
     for(const f of ships) {

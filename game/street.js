@@ -36,15 +36,34 @@ function breakableMeshes(scene,mat,ground){
   vertexShader:mat.vertexShader.replace('W=position;N=normal;',
    'W=(modelMatrix*vec4(position,1.)).xyz;N=mat3(modelMatrix)*normal;')
  });
- const {topple,update}=knockdownDebris(scene,ground),props=[];
+ const {topple,update}=knockdownDebris(scene,ground),props=[],tiles=new Map();
  function add(x,base,z,w,d,h,breakSpeed,draw,u=1,v=0){
-  const M=new MeshBatch();
-  draw(M);
-  const mesh=M.finish(scene,material);
   base+=upland(x,z);
-  mesh.position.set(x,base,z);
+  const key=Math.floor(x/160)+','+Math.floor(z/160);
+  let tile=tiles.get(key);
+  if(!tile){tile={batch:new MeshBatch(),mesh:null};tiles.set(key,tile)}
+  const batch=tile.batch,vertexStart=batch.v.length,indexStart=batch.i.length;
+  draw(batch);
+  const vertexEnd=batch.v.length,indexEnd=batch.i.length;
+  for(let i=vertexStart;i<vertexEnd;i+=12){
+   batch.v[i]+=x;batch.v[i+1]+=base;batch.v[i+2]+=z;
+  }
   const ob={x,z,w:w/2,d:d/2,u,v,base,h:base+h,breakSpeed};
   ob.breakApart=(nx,nz,speed)=>{
+   const geometry=tile.mesh.geometry,vertices=geometry.attributes.position.data.array;
+   const indices=geometry.index,vertexOffset=vertexStart/12;
+   const piece=new MeshBatch();
+   piece.v=Array.from(vertices.subarray(vertexStart,vertexEnd));
+   piece.i=Array.from(indices.array.subarray(indexStart,indexEnd),i=>i-vertexOffset);
+   for(let i=0;i<piece.v.length;i+=12){
+    piece.v[i]-=x;piece.v[i+1]-=base;piece.v[i+2]-=z;
+   }
+   // Collapse the old faces without shifting the index ranges of neighboring props.
+   indices.array.fill(vertexOffset,indexStart,indexEnd);
+   indices.addUpdateRange(indexStart,indexEnd-indexStart);
+   indices.needsUpdate=true;
+   const mesh=piece.finish(scene,material);
+   mesh.position.set(x,base,z);
    ob.broken=true;
    ob.breakApart=null;
    topple(mesh,nx,nz,speed,()=>mesh.geometry.dispose());
@@ -52,7 +71,15 @@ function breakableMeshes(scene,mat,ground){
   props.push(ob);
   return ob;
  }
- return {add,props,update};
+ function finish(){
+  for(const tile of tiles.values()){
+   tile.mesh=tile.batch.finish(scene,mat);
+   tile.batch=null;
+   tile.mesh.geometry.index.setUsage(T.DynamicDrawUsage);
+  }
+  tiles.clear();
+ }
+ return {add,props,update,finish};
 }
 
 // New York street furniture. Each cluster is assembled once and reused at nearby crossings.

@@ -1,4 +1,30 @@
 module.exports=async(page,assert)=>{
+ const indoorGuests=await page.evaluate(()=>{
+  const {camera,renderer,models}=test;
+  return ['Café','Hotel','Hospital','Museum','Garage','Mall'].map(kind=>{
+   const name=kind==='Mall'?Object.keys(shoppingCenters)[0]:'Guest animation test';
+   const room=roomScene({name,kind,x:0,z:0},0,0);
+   try{
+    const guests=room.scene.children.filter(o=>o.sockets?.hips);
+    const step=(t,dir=0)=>room.render(camera,renderer,t,.05,dir,0,0,0,0,false,null,models[0]);
+    const poses=guests.map(o=>[o.position.z,o.sockets.hips.position.y]);
+    step(600,1);
+    const animated=guests.length>0&&guests.every((o,i)=>o.sockets.hips.position.y!==poses[i][1]);
+    const walker=guests.find((o,i)=>o.position.z!==poses[i][0]&&o.position.y===0&&
+      room.walkable(o.position.x,o.position.z+(o.rotation.y>1?1:-1)));
+    if(!walker)return {kind,animated,yielded:false};
+    const {x,z}=walker.position,direction=walker.rotation.y>1?1:-1;
+    room.restorePose({x,y:0,z:z+direction*.67,yaw:0,pitch:0});
+    if(room.location.x!==x||room.location.z!==z+direction*.67)return {kind,animated,yielded:false};
+    step(600.05);
+    return {kind,animated,yielded:(walker.position.z-z)*direction<0};
+   }finally{room.dispose()}
+  });
+ });
+ for(const {kind,animated,yielded} of indoorGuests){
+  assert(animated,kind+' guests animate on foot');
+  assert(yielded,kind+' guests turn away when the player blocks their route');
+ }
  const result=await page.evaluate(()=>{
   const {world,scene,city,doors,p,render}=test;
   const blocks=()=>scene.children.filter(a=>a.name==='Nearby block details');

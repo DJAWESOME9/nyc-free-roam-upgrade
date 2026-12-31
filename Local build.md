@@ -4,6 +4,12 @@
 
 Open **Play NYC.command** in Finder if the server has stopped. Keep its Terminal window open while playing. The server only listens on this Mac and serves the game folder. Local progress and controls are separate from the original hosted game. Use the same browser profile and address to keep local saves.
 
+## Mac app
+
+Open **NYC Free Roam** from the Dock or your Applications folder. The app starts the local server and opens Manhattan in a dedicated Chrome window. It uses the existing Chrome profile and the same local address as the original launcher, so saves and settings stay in place.
+
+To package newer workspace changes, run **Build NYC Mac App.command**. The installed app contains a snapshot of the game files. If the original Terminal server is already running, the app uses that server until it closes.
+
 ## Shared city multiplayer
 
 From this folder, run `node server/city.cjs` with Node.js 20 or newer. Open [Manhattan multiplayer](http://localhost:8737/?manhattan=1) and choose **Multiplayer → Connect** (hold Alt to show the cursor on desktop) with a blank code to create a city. Friends on your local network open `http://<host LAN IP>:8737/?manhattan=1` and enter the displayed code. Everyone needs to open the same map. Keep the host running for the session.

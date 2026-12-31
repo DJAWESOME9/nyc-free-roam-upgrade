@@ -25,7 +25,7 @@ function manhattanGroundMap(buildings){
 }
 function realCity(scene,renderer,atmos){
  const {names,roads,land,parks,buildings}=manhattanData;
- const {mat,bake}=cityMaterial(atmos),casters=[],elevations=new WeakMap();
+ const {mat,bake}=cityMaterial(atmos,2048),casters=[],elevations=new WeakMap();
  const shops=streetShops(scene,mat,'manhattan');
  mat.uniforms.groundMap.value=manhattanGroundMap(buildings);
  mat.uniforms.hasGroundMap.value=2;
@@ -95,7 +95,7 @@ function realCity(scene,renderer,atmos){
  }
  for(const [x,z,w] of buildings)chunk(x,z).push({x,z,w});
  const walks=[];
- const {add:breakable,props,update:updateDebris}=breakableMeshes(scene,mat,(x,z)=>onLand(x,z)?0:-3);
+ const {add:breakable,props,update:updateDebris,finish:finishProps}=breakableMeshes(scene,mat,(x,z)=>onLand(x,z)?0:-3);
  dressParks({parks,buildings,streets,closest,trees,breakable,add:(x,z,deco)=>chunk(x,z).push({deco})});
  for(const batch of chunks.values()){
   for(const r of batch){
@@ -193,6 +193,7 @@ function realCity(scene,renderer,atmos){
   }
   const mesh=M.finish(scene,mat);if(mesh)casters.push(mesh);
  }
+ finishProps();
  let shadowX=Infinity,shadowZ=Infinity,lastSun=new T.Vector3(0,-1,0);
  function shadows(t,p){
   const sun=atmos.uniforms.sunDir.value;
@@ -251,6 +252,20 @@ function realCity(scene,renderer,atmos){
   if(inside)return true;
   const p=closest(x,z);return !!p&&p.d<p.r.width/2+2;
  }
+ // The river needs frequent reflection updates only within view of the shore.
+ function nearWater(x,z,radius){
+  if(!onLand(x,z))return true;
+  const limit=radius*radius;
+  for(let row=Math.floor((z-radius)/100);row<=Math.floor((z+radius)/100);row++){
+   for(const [X,Z,U,V] of landRows.get(row)||[]){
+    if(x+radius<Math.min(X,U)||x-radius>Math.max(X,U))continue;
+    const dx=U-X,dz=V-Z;
+    const t=clamp(((x-X)*dx+(z-Z)*dz)/(dx*dx+dz*dz||1),0,1);
+    if((x-X-dx*t)**2+(z-Z-dz*t)**2<=limit)return true;
+   }
+  }
+  return false;
+ }
  function obstacle(x,z,radius=0){
   let h=-4;
   for(const b of objects.get(key(x,z))||[])if(Math.abs(b.x-x)<b.w+radius&&Math.abs(b.z-z)<b.d+radius){
@@ -295,7 +310,7 @@ function realCity(scene,renderer,atmos){
   }
   return 'pavement';
  }
- return {real:true,props,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
+ return {real:true,nearWater,props,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
   roads:walks,bridges:[],rampPaths:routes,updates:[updateDebris,shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
 }
 

@@ -788,9 +788,6 @@ function heistSystem(api){
  const stars=h=>Math.min(5,h.spec.stars+Number(!!h.prize)+Number(!!h.big)+Number(h.time<=0));
  const crew=()=>heistCrew.filter(c=>(api.data.crew||[]).includes(c.id));
  const escapeRange=h=>h.has.driver?60:75;
- const returnFire=document.createElement('button');
- returnFire.textContent='Fire';returnFire.hidden=true;returnFire.onclick=fireAtCashier;
- choices.insertBefore(returnFire,exit);
  const aim=make('div','cashierAim','');
  const lockPanel=make('section','storeLock','<b>Find the Click</b><p></p><div class="lockTrack" aria-hidden="true"><span></span><i></i></div><progress max="1" value="0" aria-label="Lock progress" hidden></progress><div class="lockButtons"><button>Left</button><button>Right</button><button>Set</button><button>Cancel</button></div>');
  const [lockTitle,lockStatus,track,lockProgress,lockButtons]=lockPanel.children;
@@ -1547,20 +1544,19 @@ function heistSystem(api){
   h.cashierFireAt=h.elapsed+1.45;h.cashierFlashUntil=h.elapsed+.09;
   cashierFlash.visible=true;api.gunshot(p);api.hurt(13,v);
  }
- function fireAtCashier(){
+ function hitCashier(){
   const h=run;
-  if(!h||h.phase!=='collect'||!h.store.cashierGun?.visible||h.cashierDown||h.response?.grabbed||p.paused||h.elapsed<(h.nextCounterShot||0))return;
-  h.nextCounterShot=h.elapsed+.3;
-  if(!api.fireIndoor())return;
+  if(!h||h.phase!=='collect'||!h.store.cashierGun?.visible||h.cashierDown)return false;
   const {store}=h;
-  if(!store.aimedAt(api.camera,store.clerk))return;
+  if(!store.aimedAt(api.camera,store.clerk))return false;
   h.cashierHits=(h.cashierHits||0)+1;
   h.cashierFireAt=h.elapsed+.95;
-  if(h.cashierHits<2){flash(h,'Cashier staggered');return}
+  if(h.cashierHits<2){flash(h,'Cashier staggered');return true}
   h.cashierDown=true;
   store.cashierFlash.visible=store.cashierGun.visible=store.clerk.userData.armed=false;
   store.down(store.clerk);
   flash(h,'Cashier down');
+  return true;
  }
  function cashierEscape(h,dt){
   const {store}=h,clerk=store.clerk,v=clerk.position;
@@ -1879,7 +1875,6 @@ function heistSystem(api){
   if(!h||h.phase==='escape')return;
   if(h.coop&&multiplayer.jobLost)return h.phase==='approach'?depart():finish(false);
   h.elapsed+=dt;updateCoinButton(coinButton);
-  returnFire.hidden=!h.store.cashierGun?.visible||!!h.response?.grabbed;
   if(h.phase==='approach'){
    const cashier=h.store.clerk.position,{x,z}=api.room.location;
    const dist=Math.hypot(cashier.x-x,cashier.z-z);
@@ -2010,14 +2005,12 @@ function heistSystem(api){
   if(code==='KeyE'&&interactDoor())return true;
   if(!run||run.phase==='escape')return false;
   if(run.response?.grabbed){if(code==='KeyG')run.store.response.resist();return true}
-  if(code==='KeyG'&&run.site.kind==='Arms')fireAtCashier();
-  else if(code==='KeyR'&&run.site.kind==='Arms')api.reloadIndoor();
-  else if(code==='KeyZ'&&run.phase==='approach')depart();
+  if(code==='KeyZ'&&run.phase==='approach')depart();
   else if(code==='KeyJ'){api.keys.add(code);act()}
   else if(code==='KeyT')nextLoot();
   else if(code==='KeyE'||code==='Escape')depart();
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {roomAction,interactDoor,tossCoin,updateCoinButton,tickLock,cancelLock,get picking(){return !!attempt},fareRadio,pickpocketRadio,snapshot,restore,sideSnapshot,restoreSide,truck,turf,tick:scoreTick,directory,missionDirectory,offer,plan,aimAtCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {roomAction,interactDoor,tossCoin,updateCoinButton,tickLock,cancelLock,get picking(){return !!attempt},fareRadio,pickpocketRadio,snapshot,restore,sideSnapshot,restoreSide,truck,turf,tick:scoreTick,directory,missionDirectory,offer,plan,aimAtCashier,hitCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
 }

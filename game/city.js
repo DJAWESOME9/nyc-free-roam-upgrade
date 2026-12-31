@@ -44,7 +44,7 @@ function createCity(scene,renderer,atmos) {
  const {mat,bake}=cityMaterial(atmos),shops=streetShops(scene,mat,'regional');
  const regional=buildRegionalBlocks(),midtown=buildMidtownBlocks();
  let M=new MeshBatch(),skipCollider=false;
- const {add:breakable,props,update:updateDebris}=breakableMeshes(scene,mat,ground);
+ const {add:breakable,props,update:updateDebris,finish:finishProps}=breakableMeshes(scene,mat,ground);
  const updates=[],groundPaths=[];
  function flush(batch=M){
   for(let n=0;n<batch.v.length;n+=12)batch.v[n+1]+=upland(batch.v[n],batch.v[n+2]);
@@ -55,13 +55,13 @@ function createCity(scene,renderer,atmos) {
  // geometry for view culling. Flush older tiles to bound build-time memory.
  const tiles=new Map();
  function cityTile(x,z){
-  const key=Math.floor(x/616)+','+Math.floor(z/510);
+  const key=Math.floor(x/308)+','+Math.floor(z/306);
   let batch=tiles.get(key);
   if(batch){
    tiles.delete(key);
    if(batch.v.length>420000)flush(batch);
   }else{
-   if(tiles.size===24){
+   if(tiles.size===48){
     const [oldest,oldBatch]=tiles.entries().next().value;
     flush(oldBatch);tiles.delete(oldest);
    }
@@ -624,6 +624,7 @@ function createCity(scene,renderer,atmos) {
  const shore=buildShore(M,blocks,flush,forest);
  mat.uniforms.groundMap.value=groundShade(colliders,trees,forest);
  mat.uniforms.hasGroundMap.value=1;
+ finishProps();
  foliage();
  bake(renderer,cast);
  for(const [x1,x2,z,kind] of [[462,1694,1224,'brooklyn'],[616,1694,714,'manhattan'],[616,1694,-2040,'queensboro'],[-1848,-616,-3060,'gwb']]){

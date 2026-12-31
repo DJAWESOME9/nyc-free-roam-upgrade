@@ -93,6 +93,7 @@ module.exports=async(page,assert)=>{
  const stages=await page.evaluate(()=>{
   const {world,p,render,renderer,models}=test,stages=[],truck=world.tow.truck,car=models[1];
   let sawRaisedCar=false,sawCarLowered=false;
+  let guestIdleHeight,guestAnimated=false;
   let maxMove=0,maxLift=0,boostDistance=0,prev=p.x,z=p.z;
   for(let j=0;j<6000&&world.tow;j++){
    const {phase,remaining}=world.tow;
@@ -104,6 +105,11 @@ module.exports=async(page,assert)=>{
      if(truck.parent===roomScene&&car.parent===roomScene){
       if(car.position.y>.3)sawRaisedCar=true;
       if(car.position.y<.02)sawCarLowered=true;
+      const height=roomScene.children.find(o=>o.sockets?.hips)?.sockets.hips.position.y;
+      if(height!==undefined){
+       guestIdleHeight??=height;
+       guestAnimated||=height!==guestIdleHeight;
+      }
      }
      draw.call(renderer,roomScene,camera);
     };
@@ -118,11 +124,12 @@ module.exports=async(page,assert)=>{
    maxLift=Math.max(maxLift,p.tilt);
    if(p.mode!==1||!p.disabled)throw Error('Lost disabled vehicle');
   }
-  return {stages,maxMove,maxLift,boostDistance,sawRaisedCar,sawCarLowered,removed:!truck.parent,paid:world.data.history.filter(a=>a[0]==='Tow truck').length};
+  return {stages,maxMove,maxLift,boostDistance,sawRaisedCar,sawCarLowered,guestAnimated,removed:!truck.parent,paid:world.data.history.filter(a=>a[0]==='Tow truck').length};
  });
  await page.keyboard.up('Space');console.log('Trip',stages);
  assert.deepEqual(stages.stages,process.env.REGIONAL?['Transport','Unloading']:process.env.RESUME?['Unloading']:['Dispatch','Backing up','Hooking up','Transport','Unloading']);
  assert(stages.sawRaisedCar&&stages.sawCarLowered);
+ assert(stages.guestAnimated,'Shop guests animate during tow unloading');
  assert(stages.removed&&stages.maxMove<=4.01&&stages.maxLift>.08&&stages.paid===1);
  const towed=await read();console.log('Towed',towed);assert(towed.disabled&&towed.shop===towed.interior+' · Repairs'&&towed.cash===fixed.cash-fare-2*Math.floor(stages.boostDistance/100));
  assert.equal(await page.evaluate(()=>test.world.room.here().name),'Service bay');
@@ -147,7 +154,13 @@ module.exports=async(page,assert)=>{
  await page.keyboard.down('Alt');
  await page.getByRole('button',{name:'Get in car'}).click();
  await page.keyboard.up('Alt');
- await page.evaluate(()=>{for(let i=0;i<40;i++)test.render(.05)});
+ assert(await page.evaluate(()=>{
+  const {world,render}=test;
+  const hips=world.room.scene.children.find(o=>o.sockets?.hips)?.sockets.hips;
+  const height=hips?.position.y;
+  for(let i=0;i<40;i++)render(.05);
+  return hips&&hips.position.y!==height;
+ }),'Shop guests animate while the player is in the car');
  assert.equal((await read()).interior,towed.interior);
  await page.keyboard.down('w');
  const droveOut=await page.evaluate(()=>{

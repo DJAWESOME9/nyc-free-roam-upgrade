@@ -1,9 +1,44 @@
 'use strict';
 const pedestrianYieldSpeed=4;
 
+function trafficActive(car,time){
+ return !car.onPursuit&&!(time<car.returnAt);
+}
+
+// Route distance can change during collision separation. Rebuild the order
+// from actual positions and exclude cars that have left the traffic stream.
+function trafficHeadways(cars,time,length,loop){
+ const active=cars.filter(car=>trafficActive(car,time)&&!car.routeFinished).sort((a,b)=>a.u-b.u);
+ return active.map((car,i)=>{
+  const next=active[i+1]||(loop?active[0]:null);
+  const before=active[i-1]||(loop?active.at(-1):null);
+  return {car,next,ahead:next?next.u-car.u+(i===active.length-1?length:0):Infinity,
+   back:before?car.u-before.u+(i===0?length:0):Infinity};
+ });
+}
+
+function finishTrafficRoute(car,nextU,length,time,exitVisible){
+ if(nextU<length&&(car.endWait===undefined||nextU<length-.01)){
+  car.u=nextU;car.endWait=undefined;return;
+ }
+ // Briefly hold at a visible exit. A camera watching the exit indefinitely
+ // must not turn it into a permanent red light.
+ if(exitVisible&&time-(car.endWait??=time)<2){
+  car.u=length-.001;car.speed=0;return;
+ }
+ car.routeFinished=true;car.endWait=undefined;
+}
+
+function restartTrafficRoute(car,cars,time,entryClear,speed){
+ if(!entryClear||cars.some(other=>other!==car&&!other.routeFinished&&trafficActive(other,time)&&other.u<8))return;
+ car.routeFinished=false;car.u=0;car.speed=speed;
+ car.body=null;car.bypass=null;
+}
+
 // Directed lane segments. Keep simulation local, and recycle only outside view.
 function manhattanTraffic(streets,random,makeCar){
  const links=new Map(),tiles=new Map(),cars=[];
+ const laneCenter=(r,lane)=>r.dir&&r.width<8?0:r.width/4*(lane?-1:1);
  const key=(x,z)=>x+','+z;
  function add(r,s){
   const x=s>0?r.x1:r.x2,z=s>0?r.z1:r.z2;
@@ -21,6 +56,7 @@ function manhattanTraffic(streets,random,makeCar){
  for(const batch of links.values())for(const e of batch){
   const out=links.get(e.end)||[];
   e.next=out.filter(a=>a.r!==e.r&&a.dx*e.dx+a.dz*e.dz>-.72);
+  e.opposite=out.find(a=>a.r===e.r);
   e.signal=out.some(a=>Math.abs(a.dx*e.dz-a.dz*e.dx)>.5);
  }
  let lastX=Infinity,lastZ=Infinity,nextSpawn=0,seeds=[];
@@ -33,9 +69,10 @@ function manhattanTraffic(streets,random,makeCar){
   }
   for(let k=0;k<35&&cars.length<155&&seeds.length;k++){
    const e=seeds[Math.floor(random()*seeds.length)],u=random()*(e.r.len-24)+12;
-   const x=e.x+e.dx*u,z=e.z+e.dz*u,d=Math.hypot(x-px,z-pz);
+   const offset=laneCenter(e.r,0);
+   const x=e.x+e.dx*u-e.dz*offset,z=e.z+e.dz*u+e.dx*offset,d=Math.hypot(x-px,z-pz);
    if(d<76||d>655||e.cars.size)continue;
-   const car=Object.assign(makeCar(),{e,u,x,z,speed:9,top:9+random()*5,lane:0,yaw:Math.atan2(e.dx,-e.dz),wait:0,offset:0});
+   const car=Object.assign(makeCar(),{e,u,x,z,speed:9,top:9+random()*5,lane:0,yaw:Math.atan2(e.dx,-e.dz),wait:0,offset});
    e.cars.add(car);cars.push(car);
   }
  }
@@ -46,8 +83,7 @@ function manhattanTraffic(streets,random,makeCar){
    if(c.onPursuit||c.returnAt||d2>800**2||c.wait>3&&d2>190**2&&!inCamera?.(c.x,.9,c.z,3)){e.cars.delete(c);cars.splice(i,1);continue}
    if(c.jacking)continue;
    const multi=e.r.dir&&e.r.width>=8;
-   const center=e.r.dir?0:Math.min(2.1,e.r.width*.23);
-   const lane=multi?1.65:0;
+   const lane=laneCenter(e.r,0);
    const red=e.signal&&(Math.abs(e.dx)>Math.abs(e.dz))===(t%20<10);
    // Hold at the stop line even when a time step lands exactly on it.
    const stop=Math.min(7,e.r.len*.4);
@@ -61,16 +97,16 @@ function manhattanTraffic(streets,random,makeCar){
    }
    const exit=remaining>=stop-.001?c.exit:null;
    let right=Infinity,left=Infinity,pass=false,pedestrianGap=Infinity;
-   let behindStopped=null;
+   let behindStopped=null,rightRearClear=true,leftRearClear=true;
    function avoid(x,z,clearance=5.8,speed=0,onFoot=false,stopped=false){
-    // A driver already going around a stopped car no longer queues for it.
-    if(stopped&&c.around){
-     if((x-c.x)*e.dx+(z-c.z)*e.dz>-7)c.passing=true;
-     return;
-    }
     if(stopped){
      const along=(x-c.x)*e.dx+(z-c.z)*e.dz,side=(z-c.z)*e.dx-(x-c.x)*e.dz;
-     if(along>0&&along<clearance+3.5&&Math.abs(side)<2.24)behindStopped=side+c.offset+(c.drift||0);
+     const lateral=side+c.offset+(c.drift||0);
+     if(c.around&&Math.abs(lateral-c.around.offset)>=2.24&&along>-7&&along<16){
+      c.passing=true;
+      if(Math.abs(side)>=2.24)return;
+     }
+     if(along>0&&along<clearance+3.5&&Math.abs(side)<2.24)behindStopped=lateral;
     }
     function limitGap(distance){
      if(onFoot)pedestrianGap=Math.min(pedestrianGap,distance);
@@ -84,14 +120,20 @@ function manhattanTraffic(streets,random,makeCar){
     const dx=x-c.x,dz=z-c.z,along=dx*e.dx+dz*e.dz;
     if(along>=35||along<=-Math.max(clearance+1,5+(speed-c.speed)*1.45))return;
     const lateral=dz*e.dx-dx*e.dz;
-    if(along>0&&Math.abs(lateral)<2.24)limitGap(along-clearance);
+    if(along>0&&Math.abs(lateral)<2.3)limitGap(along-clearance);
     if(!multi)return;
     const across=lateral+c.offset+(c.drift||0);
-    if(Math.abs(across-lane)<2.3){
+    const rightLane=Math.abs(across-lane)<2.3,leftLane=Math.abs(across+lane)<2.3;
+    if(along<=0){
+     if(rightLane)rightRearClear=false;
+     if(leftLane)leftRearClear=false;
+     return;
+    }
+    if(rightLane){
      right=Math.min(right,along-clearance);
      if(along>0&&along-clearance<28&&speed<c.top-1)pass=true;
     }
-    if(Math.abs(across+lane)<2.3)left=Math.min(left,along-clearance);
+    if(leftLane)left=Math.min(left,along-clearance);
    }
    c.passing=false;
    if(Math.abs(py)<2.5&&player?.mode!==2)avoid(px,pz,5.8,0,player?.mode===0,player?.mode===1&&Math.abs(player.speed||0)<1);
@@ -103,20 +145,21 @@ function manhattanTraffic(streets,random,makeCar){
     Math.abs(towAcross-lane)<2.2&&Number.isFinite(towHeading)&&Math.sin(towHeading)*e.dx-Math.cos(towHeading)*e.dz>.8;
    if(truck&&Math.abs(truck.y??0)<2.5)avoid(truck.x,truck.z,8);
    if(parked&&Math.abs(parked.y??0)<2.5)avoid(parked.x,parked.z,5.8,0,false,true);
-   if(d2<250**2)for(const w of player?.wrecks||[])if(Math.abs(w.y)<2)avoid(w.x,w.z);
+   if(d2<250**2)for(const w of player?.wrecks||[])if(Math.abs(w.y)<2)avoid(w.x,w.z,5.8,0,false,true);
    function yieldTo(unit){
     if(!unit||Math.abs(unit.y??0)>2.5||Math.hypot(unit.x-c.x,unit.z-c.z)>=28)return;
     avoid(unit.x,unit.z);
     if((unit.x-c.x)*e.dx+(unit.z-c.z)*e.dz<0)gap=Math.min(gap,4);
    }
    yieldTo(player?.ambulance);yieldTo(player?.responder);
-   for(const a of e.cars)if(a!==c)avoid(a.x,a.z,5.8,a.speed);
-   if(c.exit)for(const a of c.exit.cars)avoid(a.x,a.z,5.8,a.speed);
+   for(const a of e.cars)if(a!==c)avoid(a.x,a.z,5.8,a.speed,false,a.disabled||a.driverLeft||a.damageParts?.flat);
+   if(c.around&&e.opposite)for(const a of e.opposite.cars)avoid(a.x,a.z,6);
+   if(c.exit)for(const a of c.exit.cars)avoid(a.x,a.z,5.8,a.speed,false,a.disabled||a.driverLeft||a.damageParts?.flat);
    // Keep the passing lane until the rear bumper has cleared the hazard.
-   if(!c.damageParts?.flat&&!c.disabled){
+   if(!c.damageParts?.flat&&!c.disabled&&!c.driverLeft){
     if(!multi)c.lane=0;
-    else if(c.lane&&!clearTowLane&&right>12&&(left<12||right===Infinity))c.lane=0;
-    else if(!c.lane&&remaining>18&&left>12&&(clearTowLane||pass&&left>right+6))c.lane=1;
+    else if(c.lane&&!clearTowLane&&right>12&&rightRearClear&&(!pass||left<12))c.lane=0;
+    else if(!c.lane&&remaining>18&&left>12&&leftRearClear&&(clearTowLane||pass&&left>right+6))c.lane=1;
    }
    // The two lanes converge at the junction. Let the vehicle in front clear.
    if(multi&&remaining<22)for(const a of e.cars){
@@ -126,10 +169,24 @@ function manhattanTraffic(streets,random,makeCar){
    if(c.towYield)gap=0;
    // Stuck behind a stopped car on a green light: pull out and pass it.
    c.held=behindStopped!==null&&!red&&c.speed<1&&!c.disabled&&!c.damageParts?.flat?(c.held||0)+dt:0;
-   if(c.held>2.5){c.around={offset:behindStopped+(behindStopped<-.5?3.2:-3.2)};c.held=0}
+   if(!multi&&c.held>2.5&&!c.around&&remaining>stop+5){
+    const bound=e.r.width/2-1.1,preferred=behindStopped+(behindStopped<-.5?3.2:-3.2);
+    for(const candidate of [preferred,2*behindStopped-preferred]){
+     const offset=clamp(candidate,-bound,bound);
+     if(Math.abs(offset-behindStopped)<2.4)continue;
+     const occupied=[...e.cars,...(e.opposite?.cars||[])].some(a=>{
+      const ahead=(a.x-c.x)*e.dx+(a.z-c.z)*e.dz;
+      const side=(a.z-e.z)*e.dx-(a.x-e.x)*e.dz;
+      return a!==c&&ahead>-8&&ahead<(a.e===e?22:40)&&Math.abs(side-offset)<2.7;
+     });
+     if(!occupied){c.around={offset};break}
+    }
+    c.held=0;
+   }
    else if(c.around&&!c.passing)c.around=null;
    if(c.alert?.until<=t)c.alert=null;
-   const laneOffset=(center+(c.lane?-lane:lane))*Math.min(1,remaining/9,c.u/9);
+   const straight=c.exit&&c.exit.dx*e.dx+c.exit.dz*e.dz>.99;
+   const laneOffset=laneCenter(e.r,c.lane)*Math.min(1,straight?1:remaining/9,c.straightEntry?1:c.u/9);
    const dodge=clamp(laneOffset+(c.alert?.offset||0),-e.r.width/2+1.1,e.r.width/2-1.1);
    const offset=c.towYield?.offset??c.around?.offset??dodge;
    c.offset+=clamp((offset-c.offset)*(1-Math.exp(-dt*4)),-dt*3.4,dt*3.4);
@@ -144,6 +201,7 @@ function manhattanTraffic(streets,random,makeCar){
    c.wait=!e.next.length&&remaining<3.1?c.wait+dt:0;
    if(c.u>=e.r.len&&e.next.length){
     const next=c.exit||e.next[0];c.exit=null;
+    c.straightEntry=next.dx*e.dx+next.dz*e.dz>.99;
     e.cars.delete(c);next.cars.add(c);c.e=next;c.u-=e.r.len;
    }
    const a=c.e,angle=Math.atan2(a.dx,-a.dz)-c.yaw;

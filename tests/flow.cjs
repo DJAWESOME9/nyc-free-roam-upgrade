@@ -4,7 +4,7 @@ module.exports=async(page,assert)=>{
   const driver={...p,mode:2,y:100,speed:0};
   const advance=(n,t)=>{for(let i=0;i<n;i++)life(.05,t+i*.05,p.x,p.z,driver)};
   advance(2,0);
-  const anchor=[...life.targets.values()].flat().find(a=>a.car.speed>6&&a.car.u>0);
+  const anchor=[...life.targets.values()].flat().find(a=>a.car.max<14&&a.car.speed>6&&a.car.u>0);
   if(anchor){p.x=anchor.x;p.z=anchor.z;advance(1,.1)}
   const cars=[...life.targets.values()].flat().map(a=>a.car).filter(c=>c.body&&c.body.road.len-c.u>40);
   const c=cars.sort((a,b)=>b.speed-a.speed)[0];

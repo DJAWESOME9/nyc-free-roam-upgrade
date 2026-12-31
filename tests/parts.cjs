@@ -28,10 +28,43 @@ module.exports=async(page,assert)=>{
   shot(0,.78,.5);const body=u.hp;
   for(let i=0;i<5;i++)shot(0,.71,-2.22);
   run(105);
-  return {intact,rolling,stopped,body,engine:[u.engineOut,u.speed,u.model.visible,u.hp],text:document.querySelector('#targetArmor').textContent};
+  const engine=[u.engineOut,u.speed,u.model.visible,u.hp],smokeStarted=u.smokeAt>0;
+  shot(0,.78,.5);run(4);
+  const burning=u.burnUntil>t;
+  run(130);
+  const exploded=!u.model.visible,armorHidden=document.querySelector('#targetArmor').hidden;
+  prepare();
+  const officer=r.exitCruiser(u,-1,t)||r.exitCruiser(u,1,t);
+  officer.phase='run';officer.sees=true;
+  p.mode=1;p.speed=4;
+  r.footPatrol(.1,t+=.1);
+  const slowPhase=officer.phase;
+  p.speed=12;
+  for(let i=0;i<8;i++)r.footPatrol(.1,t+=.1);
+  const fastPhase=officer.phase;
+  officer.phase='run';
+  r.missileHit(officer.model.position.clone().add(new THREE.Vector3(0,1.2,0)),t,true,true,false,20);
+  r.footPatrol(.1,t+=.1);
+  const stagger=officer.hp===24&&Math.abs(officer.model.rotation.z)>.02;
+  r.enable(false);r.enable(true);
+  Object.assign(p,{mode:0,speed:0,wanted:4});
+  const [advance,cover,reserve]=r.units;
+  for(const [i,car] of [advance,cover,reserve].entries()){
+   vehicleDamage.reset(car,car.model);
+   Object.assign(car,{x:p.x,z:p.z+12+i*5,y:p.y,yaw:0,speed:0,sees:true,disabledUntil:0});
+   car.model.position.set(car.x,car.y,car.z);car.model.rotation.y=0;car.model.visible=true;
+  }
+  for(const car of [advance,cover,reserve])r.drive(car,.03,t);
+  r.footPatrol(.03,t+=1);
+  r.footPatrol(.1,t+=.1);
+  const roles=[!advance.driver?.cover&&advance.driver?.phase==='run',
+   cover.driver?.cover&&cover.driver.door.visible&&Math.abs(cover.driver.door.rotation.y)>.5&&cover.driver.gun.visible,
+   !reserve.parked&&!reserve.driver?.phase];
+  return {intact,rolling,stopped,body,engine,burning,exploded,smokeStarted,slowPhase,fastPhase,stagger,armorHidden,roles};
  });
  console.log(result);
  assert.deepEqual(result.intact,[100,1,1]);assert(result.rolling>0&&result.rolling<14);
  assert(result.stopped[0]===0&&result.stopped[1]&&result.stopped[2]>.05);
- assert.equal(result.body,90);assert.deepEqual(result.engine,[true,0,true,40]);assert.equal(result.text,'');
+ assert.equal(result.body,90);assert.deepEqual(result.engine,[true,0,true,40]);assert(result.armorHidden);assert(result.smokeStarted);assert(result.burning);assert(result.exploded);
+ assert.equal(result.slowPhase,'run');assert(['back','enter'].includes(result.fastPhase));assert(result.stagger);assert.deepEqual(result.roles,[true,true,true]);
 };

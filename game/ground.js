@@ -1752,7 +1752,7 @@
     function reset(car,model){
       model.getObjectByName('Impact marks')?.removeFromParent();
       model.rotation.z=0;
-      car.damageParts=null;car.engineOut=false;car.swerve=car.drift=0;
+      car.damageParts=null;car.engineOut=false;car.swerve=car.drift=0;car.burnUntil=car.smokeAt=0;
     }
     function hit(car,model,x,y,z,power,ems=false){
       const part=car.damageParts??={marks:[],body:car.hp??150,engine:ems?100:85,tires:new Set(),glass:new Set()};
@@ -1795,6 +1795,7 @@
           const pz=ems?(rearGlass?2.97:lateral?z:-2.65):clamp(z,-1.37,1.5);
           for(let j=-2;j<=2;j++)mark(px,y,pz,lateral?.07:.025,.31,lateral?.25:.12,0xc4ecf5,j*.75);
         }
+        else return 'Shattered pane';
         return 'Glass shattered';
       }
       const motor=z<(ems?-2.04:-1.22)&&y>.28&&y<(ems?1.41:.94);
@@ -2070,6 +2071,7 @@
     const flatPose=new T.Matrix4();
     function damagePart(car,x,y,z,power){
       update.lastHit=vehicleDamage.hit(car,null,x,y,z,power);
+      if(car.kind===PATROL)car.hp=car.damageParts.body;
       return car.damageParts.body<=0;
     }
     const pullingOver=new Set(),drivers=[];
@@ -2321,17 +2323,27 @@
         const t=clamp((x-x1)/span,0,steps),i=Math.min(steps-1,Math.floor(t));
         return deck[i]+(t-i)*(deck[i+1]-deck[i]);
       };
+      const approach=rampPaths.find(path=>path.name==='Manhattan bridge approach'&&
+        Math.abs(path.points.at(-1).x-x1)<.01&&Math.abs(path.points.at(-1).z-z)<.01)?.points;
+      const start=approach?.[0].x??x1,routeLength=x2-start;
+      const approachX=approach?.map(point=>point.x);
+      const routeSurface=x=>{
+        if(!approach||x>=x1)return surface(x);
+        const i=clamp(lower(approachX,x),1,approach.length-1);
+        const a=approach[i-1],b=approach[i];
+        return mix(a.y,b.y,clamp((x-a.x)/(b.x-a.x),0,1));
+      };
       const lanes=[];
       for(const sign of [-1,1])for(const offset of [2.45,7.35]){
-        const cars=[],count=Math.max(1,Math.round(len/(offset<5?218:171))),phase=random();
+        const cars=[],count=Math.max(1,Math.round(routeLength/(offset<5?218:171))),phase=random();
         for(let i=0;i<count;i++){
-          const u=(i+phase+.3*(random()-.5)+count)%count*len/count;
+          const u=(i+phase+.3*(random()-.5)+count)%count*routeLength/count;
           const f=random(),kind=f<.24?1:f<.5?2:0,speed=(offset<5?18.5:14.2)+random()*2.1;
           cars.push({u,speed,max:speed,kind,col:kind===1?taxiYellow:palette[Math.floor(random()*palette.length)]});
         }
         lanes.push({sign,line:z+sign*offset,cars,stops:[]});
       }
-      streets.push({horiz:true,start:x1,end:x2,len,at:z,cross:[],lanes,people:[],surface});
+      streets.push({horiz:true,start,end:x2,len:routeLength,at:z,cross:[],lanes,people:[],surface:routeSurface});
     }
     function lower(a,n){let l=0,h=a.length;while(l<h){const i=(l+h)>>1;if(a[i]<n)l=i+1;else h=i;}return l;}
     function matrix(x,y,z,horiz,dir,sz){
@@ -2395,7 +2407,7 @@
         // Critically damped return to the original lane after contact.
         const alert=b.car.alert;
         const dodge=alert?alert.offset*(b.road.horiz?sin(b.yaw):cos(b.yaw)):0;
-        const drift=b.car.towYield?.offset??(dodge+(b.car.drift||0)*(b.road.horiz?1:-1)*b.lane.sign);
+        const drift=b.car.towYield?.offset??b.car.bypass?.offset??(dodge+(b.car.drift||0)*(b.road.horiz?1:-1)*b.lane.sign);
         b.lateral+=(-5.7*b.lateral-8.2*(b.offset-drift))*dt;
         const steer=clamp(b.lateral*.117*(b.road.horiz?1:-1)*b.lane.sign,-.33,.33);
         b.spin+=((steer+(b.car.swerve||0)-b.angle)*14.6-b.spin*6.7)*dt;
@@ -2425,6 +2437,11 @@
         if(overlap<depth){
           const side=distance<0?-1:1;nx=x*side;nz=z*side;depth=overlap;
         }
+      }
+      if(!fixed&&a.road.horiz!==b.road.horiz){
+        // Give one approach priority until the cars clear the intersection.
+        const yielding=a.road.horiz?b:a;
+        yielding.car.contactYield=Math.max(yielding.car.contactYield||0,.45);
       }
       const amount=(depth+.025)*(fixed?1:.5);
       moveBody(a,nx*amount,nz*amount);
@@ -2477,7 +2494,20 @@
       car.onPursuit=false;
       if(!realNY)car.returnAt=Math.max(car.returnAt||0,time+18);
     };
+    const burningTraffic=[];
     function track(car,x,y,z,yaw){
+      const time=update.towTime,damage=car.damageParts;
+      if(damage&&(damage.engine<=45||damage.body<=35)){
+        if(damage.body<=35&&!car.burnUntil){
+          car.burnUntil=time+3;car.disabled=car.engineOut=true;
+        }
+        if(car.burnUntil&&time>=car.burnUntil){burningTraffic.push({car,x,y,z,yaw});return}
+        if(time>=(car.smokeAt??0)){
+          car.smokeAt=time+(car.burnUntil?.08:.28);
+          update.vehicleFX?.smoke(x+1.65*sin(yaw),y+.9,z-1.65*cos(yaw),
+            car.speed*sin(yaw),-car.speed*cos(yaw),!!car.burnUntil);
+        }
+      }
       const key=tile(x,z);
       if(!targets.has(key))targets.set(key,[]);
       const point=car.target??={car};
@@ -2544,15 +2574,24 @@
       for(const {path,length,cars,bounds,entry,end,open} of rampTraffic){
         // Distant traffic keeps its spacing and speed without sampling the 3D track.
         const far=bounds&&(px<bounds.min.x||px>bounds.max.x||pz<bounds.min.z||pz>bounds.max.z);
-        for(let i=0;i<cars.length;i++){
-          const car=cars[i],next=cars[(i+1)%cars.length];
+        for(const car of cars)if(car.routeFinished)
+          restartTrafficRoute(car,cars,time,!visibleEndpoint(entry.x,entry.y,entry.z,px,pz,1100),13);
+        for(const {car,ahead:gap} of trafficHeadways(cars,time,length,!open)){
           if(car.jacking)continue;
-          const gap=(next.u-car.u+length)%length;
           const t=car.u/length,point=far?null:path.getPointAt(t),forward=far?null:path.getTangentAt(t);
 
           const dx=far?Infinity:px-point.x,dz=far?0:pz-point.z,d2=dx*dx+dz*dz;
           const ahead=far?0:dx*forward.x+dz*forward.z;
-          const blocked=ahead>0&&ahead<16&&abs(py-point.y)<3&&abs(dx*forward.z-dz*forward.x)<2.3;
+          let clear=Math.max(0,gap-6);
+          if(point){
+            if(ahead>=0&&ahead<22&&abs(py-point.y)<3&&abs(dx*forward.z-dz*forward.x)<2.3)
+              clear=Math.min(clear,Math.max(0,ahead-6));
+            for(const hazard of hazards){
+              const hx=hazard.x-point.x,hz=hazard.z-point.z,distance=hx*forward.x+hz*forward.z;
+              if(distance>=0&&distance<22&&abs(hazard.y-point.y)<3&&abs(hx*forward.z-hz*forward.x)<2.65)
+                clear=Math.min(clear,Math.max(0,distance-hazard.clearance));
+            }
+          }
           const flat=car.damageParts?.flat;
           if(flat){
             vehicleDamage.step(car,dt,car.speed,wet);
@@ -2562,14 +2601,17 @@
             }
           }
           if(car.alert?.until<=time)car.alert=null;
-          const target=blocked||car.disabled||car.driverLeft||car.pullOver||flat?0:Math.min(car.alert?.speed??Infinity,path.corridor?22:13,Math.sqrt(10*Math.max(0,gap-7)));
+          const target=car.disabled||car.driverLeft||car.pullOver||flat?0:Math.min(car.alert?.speed??Infinity,path.corridor?22:13,Math.sqrt(10*clear));
           car.speed+=clamp(target-car.speed,-(flat?car.damageParts.drag:10)*dt,3*dt);
-          const nextU=car.u+Math.min(car.speed*dt,Math.max(0,gap-6));
-          if(open&&nextU>=length&&(visibleEndpoint(end.x,end.y,end.z,px,pz,1100)||
-             visibleEndpoint(entry.x,entry.y,entry.z,px,pz,1100))){
-            car.u=length-.001;car.speed=0;
-          }else car.u=nextU%length;
-          if(d2>1100**2||car.onPursuit||time<car.returnAt||!hasCamera&&!safeToShow(car,-dx,-dz,d2))continue;
+          const nextU=car.u+Math.min(car.speed*dt,clear);
+          if(open)finishTrafficRoute(car,nextU,length,time,
+            (nextU>=length||car.endWait!==undefined)&&visibleEndpoint(end.x,end.y,end.z,px,pz,1100));
+          else car.u=nextU%length;
+          if(car.routeFinished){
+            restartTrafficRoute(car,cars,time,!visibleEndpoint(entry.x,entry.y,entry.z,px,pz,1100),13);
+            continue;
+          }
+          if(d2>1100**2||!hasCamera&&!safeToShow(car,-dx,-dz,d2))continue;
           const [paint,trim]=pairFor(car,d2);
           if(paint.count>=paint.instanceMatrix.count)continue;
           track(car,point.x,point.y,point.z,Math.atan2(forward.x,-forward.z));
@@ -2620,9 +2662,9 @@
       return y>=0&&abs(y-height)<.6&&city.obstacle(x,z,.35)<=y+.25;
     }
     const walkerCars=new Map();
-    function addWalkerCar(car,y=car?.y,half=2.4,width=1.05){
+    function addWalkerCar(car,y=car?.y,half=2.4,width=1.05,yaw=car?.yaw??0){
       if(!car)return;
-      const {x,z,yaw=0}=car,key=tile(x,z);
+      const {x,z}=car,key=tile(x,z);
       if(!walkerCars.has(key))walkerCars.set(key,[]);
       walkerCars.get(key).push({x,y:y??0,z,c:cos(yaw),s:sin(yaw),half,width});
     }
@@ -2641,6 +2683,50 @@
     function previousFooting(p){
       const last=p.vehicleFooting,elapsed=update.towTime-last?.time;
       return last?.frame===frame-1&&elapsed>=0&&elapsed<=.11?last:null;
+    }
+    let previousDriver,driverContact;
+    function strikeWalker(ped,x,y,z,time){
+      if(!driverContact||ped.impact)return;
+      const {player,start,end,vx,vz}=driverContact;
+      const last=previousFooting(ped);
+      x=last?.x??x;z=last?.z??z;
+      if(abs(y-end.y)>1.25)return;
+      const {c,s,width,half}=parked;
+      const dx=x-start.x,dz=z-start.z,travelX=end.x-start.x,travelZ=end.z-start.z;
+      if(abs(dx)>half+abs(travelX)+.7||abs(dz)>half+abs(travelZ)+.7)return;
+      const side=dx*c+dz*s,front=dx*s-dz*c;
+      const sideTravel=travelX*c+travelZ*s,frontTravel=travelX*s-travelZ*c;
+      const bounds=(offset,travel,extent)=>{
+        if(abs(travel)<1e-6)return abs(offset)<=extent?[-Infinity,Infinity]:[Infinity,-Infinity];
+        const a=(offset-extent)/travel,b=(offset+extent)/travel;
+        return [Math.min(a,b),Math.max(a,b)];
+      };
+      const [sideIn,sideOut]=bounds(side,sideTravel,width+.28);
+      const [frontIn,frontOut]=bounds(front,frontTravel,half+.28);
+      const entry=Math.max(sideIn,frontIn);
+      if(entry>Math.min(1,sideOut,frontOut)||Math.min(sideOut,frontOut)<0)return;
+      const sideHit=entry>=0?sideIn>frontIn:width+.28-abs(side)<half+.28-abs(front);
+      const sign=Math.sign(sideHit?side:front);
+      const nx=sign*(sideHit?c:s),nz=sign*(sideHit?s:-c);
+      const strength=vx*nx+vz*nz;
+      if(strength<1.3)return;
+      const fall=strength>=5;
+      const shove=fall?Math.min(6,1+strength*.21):.6+strength*.18;
+      ped.panic=null;
+      ped.impact={vehicle:true,time,x,z,vx:nx*shove,vz:nz*shove,
+        up:fall?Math.min(3.2,(strength-5)*.16):0,fall,down:strength>=12,fatal:strength>=21};
+      update.onPedestrianHit?.(ped.impact.fatal);
+      if(ped.impact.down)medical.report(ped);
+      const drag=Math.min(.1,.035+strength*.003);
+      player.vx*=1-drag;player.vz*=1-drag;
+    }
+    function vehicleReaction(hit,age){
+      const flight=Math.min(age,hit.up/6);
+      const drift=flight+(1-Math.exp(-5*(age-flight)))/5;
+      const recover=hit.down?0:T.MathUtils.smoothstep(age,hit.fall?.9:.2,hit.fall?2.05:.78);
+      const tilt=(hit.fall?1.5:.42)*T.MathUtils.smoothstep(age,0,hit.fall?.33:.15)*(1-recover);
+      return {x:hit.x+hit.vx*drift,z:hit.z+hit.vz*drift,
+        lift:Math.max(0,hit.up*flight-6*flight*flight),tilt,recovered:recover===1};
     }
     function placeWalker(p,x,y,z,dt){
       const previous=previousFooting(p);
@@ -2799,10 +2885,26 @@
         }
         for(const guest of visit){
           const age=(time+guest.phase)%36;
+          const last=previousFooting(guest);
+          if(last)strikeWalker(guest,last.x,site.y,last.z,time);
           const hit=guest.impact;
           if(hit?.collected)continue;
           if(hit){
             const elapsed=time-hit.time,o=walkers[guest.kind];
+            if(hit.vehicle){
+              const pose=vehicleReaction(hit,elapsed);
+              if(pose.recovered){
+                guest.impact=null;
+                guest.vehicleFooting={x:pose.x,z:pose.z,time,frame,held:true};
+              }
+              if(o.count>=96)continue;
+              m.makeRotationY(Math.atan2(hit.vx,hit.vz)).scale(walkSize.setScalar(guest.sz))
+                .setPosition(pose.x,site.y+.02+pose.lift+.18*sin(pose.tilt),pose.z);
+              m.multiply(fallRotation.makeRotationX(pose.tilt));
+              lootTarget(hit,time,site.y);
+              o.geometry.attributes.swing.array[o.count]=0;o.setMatrixAt(o.count++,m);
+              continue;
+            }
             if(!hit.down&&elapsed>2.05){guest.impact=null;continue}
             if(o.count>=96)continue;
             const tilt=(hit.shot?T.MathUtils.smoothstep(elapsed,.06,hit.duration):Math.min(1,elapsed*5))*1.52*(hit.down?1:1-T.MathUtils.smoothstep(elapsed,.9,2.05));
@@ -2818,9 +2920,11 @@
             continue;
           }
           const along=clamp(Math.min((age-8)/6,(36-age)/6),0,1);
-          const lateral=sin(guest.phase*13)*3.4*along;
-          const x=site.x+site.u*(along*3.6-2.45)+site.v*lateral;
-          const z=site.z+site.v*(along*3.6-2.45)-site.u*lateral;
+          // Visitors linger beside the entrance, leaving the doorway clear.
+          const spread=sin(guest.phase*13);
+          const lateral=(spread<0?-1:1)*(1.85+abs(spread)*1.55*along);
+          const x=site.x+site.u*(along*2.75-1.6)+site.v*lateral;
+          const z=site.z+site.v*(along*2.75-1.6)-site.u*lateral;
           const dir=age>30?-1:1;
           if(age>=8)dodgeTraffic(guest,x,site.y,z,dir*site.u,dir*site.v,time);
           const panic=reaction(guest,time,dt);
@@ -2876,6 +2980,16 @@
       const speed=player?.mode===1&&player.grounded&&!player.crashed&&!player.ride?Math.hypot(player.vx,player.vz):0;
       approach=speed>=8?{car:player,dx:player.vx/speed,dz:player.vz/speed,speed,width:parked.width}:null;
       trafficShout=null;
+      const driver=player?.mode===1&&!player.towing?{x:px,y:py,z:pz,time}:null;
+      const driverSpeed=driver?Math.hypot(player.vx,player.vz):0;
+      driverContact=null;
+      if(driverSpeed>1.3){
+        const recent=previousDriver&&time>previousDriver.time&&time-previousDriver.time<=.11;
+        const nearby=recent&&Math.hypot(px-previousDriver.x,pz-previousDriver.z)<=driverSpeed*.11+.3;
+        const start=nearby?previousDriver:{x:px-player.vx*dt,z:pz-player.vz*dt};
+        driverContact={player,start,end:driver,vx:player.vx,vz:player.vz};
+      }
+      previousDriver=driver;
       parked.hit.x=px;parked.hit.y=py;parked.hit.z=pz;
       const atRest=hasPlayer&&(player.mode===0||player.crashed||abs(player.speed||0)<.28);
       frame++;
@@ -2883,7 +2997,7 @@
       wrecks.update(time,px,pz,nearby);
       if(player)player.wrecks=wrecks.active;
       if(player)medical.update(dt,time,player);
-      targets.clear();if(localTraffic)localTraffic(dt,px,py,pz,time,player,drawLocal,inCamera);else driveRamps(dt,px,py,pz,time,player?.weather==='Rain');
+      targets.clear();if(localTraffic)localTraffic(dt,px,py,pz,time,player,drawLocal,inCamera);
       hazards.length=0;
       if(!realNY){
         roadHazard(player?.towTruck,8);
@@ -2891,6 +3005,7 @@
         roadHazard(player?.responder,6);
         roadHazard(player?.parkedVehicle,6);
         for(const wreck of wrecks.active)roadHazard(wreck,6);
+        driveRamps(dt,px,py,pz,time,player?.weather==='Rain');
       }
       // Pedestrians step round the player's car while it stands still.
       const own=player?.mode===1?{x:px,y:py,z:pz,yaw:player.yaw,still:Math.hypot(player.vx,player.vz)<2}:
@@ -2922,6 +3037,8 @@
         const onRoad=hasPlayer&&abs(py-(r.surface?r.surface(px):upland(px,pz)))<2.1;
         const stopDistance=(r.horiz?extent(parked,1,0):extent(parked,0,1))+3.52;
         const clearWidth=(r.horiz?extent(parked,0,1):extent(parked,1,0))+1.22;
+        const laneTraffic=r.surface?r.lanes.flatMap(lane=>lane.cars.filter(car=>trafficActive(car,time)&&!car.routeFinished)
+          .map(car=>({lane,car,along:lane.sign===1?r.start+car.u:r.end-car.u,side:lane.line+(car.body?.offset||0)}))):[];
         for(const lane of r.lanes){
           const {sign,line,cars,stops}=lane,playerU=sign===1?playerAlong-r.start:r.end-playerAlong;
           laneBlocks.length=0;
@@ -2931,8 +3048,15 @@
             if(abs(h.y-(r.surface?r.surface(h.x):upland(h.x,h.z)))>=2.1)continue;
             laneBlocks.push(sign===1?along-r.start:r.end-along,side,h.clearance);
           }
-          for(let j=0;j<cars.length;j++){
-            const car=cars[j],b=car.body;
+          const entryAlong=sign===1?r.start:r.end,exitAlong=sign===1?r.end:r.start;
+          const endpointVisible=along=>{
+            const x=r.horiz?along:line,z=r.horiz?line:along;
+            return visibleEndpoint(x,r.surface?r.surface(x):upland(x,z),z,px,pz,reach);
+          };
+          for(const car of cars)if(car.routeFinished)
+            restartTrafficRoute(car,cars,time,!endpointVisible(entryAlong),car.max);
+          for(const {car,next,ahead,back} of trafficHeadways(cars,time,r.len,!hasCamera)){
+            let b=car.body;
             if(car.jacking)continue;
             if(car.alert?.until<=time)car.alert=null;
             const flat=car.damageParts?.flat;
@@ -2940,20 +3064,55 @@
             if(car.towYield&&(!player?.towTruck||Math.hypot(b.hit.x-player.towTruck.x,b.hit.z-player.towTruck.z)>18))car.towYield=null;
             if(b)settle(b,dt);
             const offset=b?b.offset:0;
-            const next=cars[(j+1)%cars.length];
-            const ahead=cars.length===1?r.len:(next.u-car.u+r.len)%r.len;
-            let gap=Math.max(0,ahead-6.42);
+            let gap=next&&r.surface&&abs((next.body?.offset||0)-offset)>=2.55?Infinity:Math.max(0,ahead-6.42);
+            let obstacle=null;
+            const along=sign===1?r.start+car.u:r.end-car.u;
+            for(const other of laneTraffic){
+              if(other.car===car||other.lane===lane&&!car.bypass&&other.car===next&&
+                !(other.car.disabled||other.car.driverLeft||other.car.damageParts?.flat))continue;
+              const distance=(other.along-along)*sign;
+              if(distance<0||distance>20||abs(other.side-line-offset)>=2.55)continue;
+              gap=Math.min(gap,Math.max(0,distance-6.42));
+              if(other.car.disabled||other.car.driverLeft||other.car.damageParts?.flat)obstacle=other;
+            }
             const playerGap=playerU-car.u;
             for(let k=0;k<laneBlocks.length;k+=3){
               const distance=laneBlocks[k]-car.u;
-              if(distance>=0&&distance<55&&abs(laneBlocks[k+1]-offset)<2.7)
+              if(distance>=0&&distance<55&&abs(laneBlocks[k+1]-offset)<2.7){
                 gap=Math.min(gap,Math.max(0,distance-laneBlocks[k+2]));
+                if(distance<12)obstacle={along:along+sign*distance};
+              }
             }
             const playerStop=onRoad&&abs(line+offset-playerAcross)<clearWidth&&playerGap>=0&&playerGap<58
               ?Math.max(0,playerGap-stopDistance):Infinity;
             if(player?.mode!==0)gap=Math.min(gap,playerStop);
             if(red){
               const i=lower(stops,car.u-.02);if(i<stops.length)gap=Math.min(gap,Math.max(0,stops[i]-car.u));
+            }
+            if(r.surface){
+              const laneClear=targetLine=>!laneTraffic.some(unit=>unit.car!==car&&
+                (abs(unit.side-targetLine)<2.8||unit.car.bypass&&abs(unit.lane.line+unit.car.bypass.offset-targetLine)<2.8)&&
+                abs(unit.along-along)<24)&&
+                !hazards.some(h=>abs(h.z-targetLine)<2.8&&abs(h.x-along)<24&&abs(h.y-r.surface(h.x))<2.1)&&
+                !(onRoad&&abs(playerAcross-targetLine)<clearWidth&&abs(playerAlong-along)<24);
+              const passed=car.bypass?.leader
+                ?!trafficActive(car.bypass.leader,time)||car.bypass.leader.routeFinished||car.u-car.bypass.leader.u>14
+                :car.bypass&&(along-car.bypass.until)*sign>=0;
+              if(passed&&laneClear(line))car.bypass=null;
+              const slower=next&&ahead>0&&ahead<24&&next.speed<car.max-2;
+              const stopped=obstacle&&gap<1&&car.speed<1;
+              if(!car.bypass&&(slower||stopped)&&r.len-car.u>36&&!car.disabled&&!car.driverLeft&&!flat){
+                const clear=r.lanes.find(other=>other!==lane&&other.sign===sign&&laneClear(other.line));
+                if(clear){
+                  car.bypass={offset:clear.line-line,until:obstacle?obstacle.along+sign*14:along,
+                    leader:stopped?null:next};
+                  b??=makeBody(car,r,lane);
+                }
+              }
+            }
+            if(car.contactYield>0){
+              car.contactYield-=dt;
+              gap=0;
             }
             const inertial=b&&b.brake>0;
             if(!inertial){
@@ -2966,26 +3125,19 @@
               const max=inertial?Math.max(0,ahead-4.81):gap;
               if(travel>max){travel=max;if(dt>0)car.speed=travel/dt;}
             }else{
-              const before=cars[(j+cars.length-1)%cars.length];
-              const back=cars.length===1?r.len:(car.u-before.u+r.len)%r.len;
               const limit=Math.min(Math.max(0,back-4.81),car.u);
               if(travel < -limit){travel=-limit;car.speed=0;}
             }
             const nextU=car.u+travel;
-            if(hasCamera&&nextU>=r.len){
-              const x=r.horiz?(sign===1?r.end:r.start):line+offset;
-              const z=r.horiz?line+offset:(sign===1?r.end:r.start);
-              const entryX=r.horiz?(sign===1?r.start:r.end):x;
-              const entryZ=r.horiz?z:(sign===1?r.start:r.end);
-              const y=r.surface?r.surface(x):upland(x,z);
-              const entryY=r.surface?r.surface(entryX):upland(entryX,entryZ);
-              if(visibleEndpoint(x,y,z,px,pz,reach)||visibleEndpoint(entryX,entryY,entryZ,px,pz,reach)){
-                travel=Math.max(0,r.len-car.u-.001);car.speed=0;
-              }
+            if(hasCamera)finishTrafficRoute(car,nextU,r.len,time,
+              (nextU>=r.len||car.endWait!==undefined)&&endpointVisible(exitAlong));
+            else car.u=(nextU+r.len)%r.len;
+            if(car.routeFinished){
+              restartTrafficRoute(car,cars,time,!endpointVisible(entryAlong),car.max);
+              continue;
             }
-            car.u=(car.u+travel+r.len)%r.len;
-            const along=sign===1?r.start+car.u:r.end-car.u;
-            const x=r.horiz?along:line+offset,z=r.horiz?line+offset:along;
+            const position=sign===1?r.start+car.u:r.end-car.u;
+            const x=r.horiz?position:line+offset,z=r.horiz?line+offset:position;
             const d2=(px-x)**2+(pz-z)**2;
             if(d2>reach*reach||car.onPursuit||time<car.returnAt||!hasCamera&&!safeToShow(car,x-px,z-pz,d2))continue;
             if(d2<bodyRange*bodyRange){
@@ -3009,7 +3161,7 @@
       walkerCars.clear();
       for(const cars of targets.values())for(const car of cars)addWalkerCar(car,car.y-.88);
       addWalkerCar(own);
-      addWalkerCar(player?.towTruck,player?.towTruck?.y,3.9,1.35);
+      addWalkerCar(player?.towTruck,player?.towTruck?.y,3.16,1.24,player?.towHeading);
       addWalkerCar(player?.ambulance,player?.ambulance?.y,3.2,1.25);
       addWalkerCar(player?.responder);
       for(const wreck of wrecks.active)addWalkerCar(wreck);
@@ -3039,6 +3191,7 @@
           const horizontal=crossing?!r.horiz:r.horiz,facing=crossing||walkDir;
           const last=previousFooting(p);
           const footX=last?.held?last.x:x,footZ=last?.held?last.z:z;
+          strikeWalker(p,footX,upland(footX,footZ),footZ,time);
           dodgeTraffic(p,footX,upland(footX,footZ),footZ,horizontal?facing:0,horizontal?0:facing,time);
           const panic=reaction(p,time,dt);
           if(panic){
@@ -3050,7 +3203,15 @@
           if(!hit&&!panic?.bump){goRound(p,x,z,crossing?!r.horiz:r.horiz);x+=p.ox;z+=p.oz}
           if(panic?.bump)p.ox=p.oz=0;
           let lift=0,tilt=0;
-          if(hit){
+          if(hit?.vehicle){
+            const pose=vehicleReaction(hit,time-hit.time);
+            ({x,z,lift,tilt}=pose);
+            if(pose.recovered){
+              p.dir=walkDir;p.u=clamp((r.horiz?x:z)-r.start,0,r.len)-p.dir*time*p.speed;
+              p.line=r.horiz?z:x;p.impact=null;p.diverted=true;
+              p.vehicleFooting={x,z,time,frame:frame-1,held:false};
+            }
+          }else if(hit){
             const age=time-hit.time,flight=Math.min(age,2*hit.up/12);
             const drift=flight+(1-Math.exp(-4*Math.max(0,age-flight)))/4;
             x=hit.x+hit.vx*drift;z=hit.z+hit.vz*drift;
@@ -3066,20 +3227,6 @@
             }
           }
           if((px-x)**2+(pz-z)**2>(walkRange+4)**2)continue;
-          const impactX=last?.x??x,impactZ=last?.z??z;
-          if(!hit&&player&&!player.towing&&player.mode===1&&Math.abs(py-upland(impactX,impactZ))<1.7){
-            const speed=Math.hypot(player.vx,player.vz),dx=impactX-px,dz=impactZ-pz;
-            const side=dx*parked.c+dz*parked.s,front=dx*parked.s-dz*parked.c;
-            if(speed>1&&abs(side)<parked.width+.35&&abs(front)<parked.half+.35){
-
-              const launch=speed>6,transfer=launch?.55:.2;
-              p.impact={time,x:impactX,z:impactZ,vx:player.vx*transfer,vz:player.vz*transfer,
-                up:launch?Math.min(11,2+speed*.23):0,down:launch&&speed>=12,fatal:launch&&speed>=21};
-              update.onPedestrianHit?.();
-              if(p.impact.down)medical.report(p);
-              player.vx*=.87;player.vz*=.87;
-            }
-          }
           let held=false;
           if(!p.impact){
             const position=placeWalker(p,x,upland(x,z),z,dt);
@@ -3107,7 +3254,7 @@
           const step=held?0:panic?(panic.run?1.7*sin(time*13):panic.walkAway?.77*sin(time*8):0):idle?0:sin(p.phase+time*p.speed*5.65);
           matrix(x,upland(x,z)+y+lift+.18*Math.sin(tilt)+.028*step*step,z,crossing?!r.horiz:r.horiz,crossing||walkDir,p.sz);
           if(panic?.fx!=null)m.makeRotationY(Math.atan2(-panic.fx,-panic.fz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+.03*step*step,z);
-          if(hit?.shot)m.makeRotationY(Math.atan2(hit.vx,hit.vz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+lift+.18*sin(tilt),z);
+          if(hit?.shot||hit?.vehicle)m.makeRotationY(Math.atan2(hit.vx,hit.vz)).scale(walkSize.setScalar(p.sz)).setPosition(x,upland(x,z)+y+lift+.18*sin(tilt),z);
           if(panic)o.geometry.attributes.flinch.array[o.count]=panicPose(panic,time);
           if(hit?.shot)o.geometry.attributes.flinch.array[o.count]=reactionPose(hit,time-hit.time);
           if(tilt)m.multiply(fallRotation.makeRotationX(tilt));
@@ -3120,6 +3267,16 @@
           o.setMatrixAt(o.count++,m);
         }
       }
+      for(const {car,x,y,z,yaw} of burningTraffic){
+        update.vehicleFX?.explode(x,y,z);
+        wrecks.destroy(x,y,z,yaw,car.kind,time);
+        car.returnAt=time+24;car.damageParts=null;car.burnUntil=car.smokeAt=0;
+        car.disabled=car.engineOut=car.driverLeft=false;car.drift=car.swerve=0;
+        if(car.maxHP)car.hp=car.maxHP;
+        const index=nearby.findIndex(body=>body.car===car);
+        if(index>=0)nearby.splice(index,1);
+      }
+      burningTraffic.length=0;
       driverStep(dt,time,player);
       if(trafficShout)update.onTrafficDodge?.(trafficShout,time);
       for(const b of batches){
@@ -3162,7 +3319,7 @@
             if(bullet){
               update.onTrafficHit();
               const prior=o.car.damageParts;
-              const body=prior?.body??150,engine=prior?.engine??85;
+              const body=prior?.body??o.car.hp??150,engine=prior?.engine??85;
               const tires=prior?.tires.size??0,glass=prior?.glass.size??0;
               if(!damagePart(o.car,lx,h,lz,power)){
                 const parts=o.car.damageParts;
@@ -3171,9 +3328,14 @@
                 if(damage>0)alertDriver(o.car,{x:o.x,y:o.y-.88,z:o.z,yaw:o.yaw},v,t,.9,true);
                 return 'damaged';
               }
-              o.car.damageParts=null;o.car.engineOut=false;o.car.drift=o.car.swerve=0;o.car.disabled=false;update.lastHit='Vehicle destroyed';
+              o.car.damageParts=null;o.car.burnUntil=o.car.smokeAt=0;o.car.engineOut=false;o.car.drift=o.car.swerve=0;o.car.disabled=false;
+              if(o.car.maxHP)o.car.hp=o.car.maxHP;update.lastHit='Vehicle destroyed';
             }else if(o.car.kind===PATROL){
-              if(update.onPatrolHit(o.car,t,bullet))return 'damaged';
+              if(update.onPatrolHit(o.car,t,bullet)){
+                const damage=o.car.damageParts??={engine:85,marks:[],tires:new Set(),glass:new Set()};
+                damage.body=o.car.hp;
+                return 'damaged';
+              }
               o.car.hp=o.car.maxHP;
             }else update.onTrafficHit();
             wrecks.destroy(o.x,o.y-.88,o.z,o.yaw,o.car.kind,t);

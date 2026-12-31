@@ -2,7 +2,7 @@
 function bulletSurface(part){
   if(part==='Tire punctured')return 'rubber';
   if(part==='Glass shattered')return 'glass';
-  if(part==='Medic hit'||part==='Officer hit')return null;
+  if(part==='Medic hit'||part==='Officer hit'||part==='Shattered pane')return null;
   return 'metal';
 }
 // Web Audio effects and two local ambience loops start on user input.
@@ -752,8 +752,13 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     if(on&&ctx&&bus)accent('triangle',1420,730,.075,.075,0,.004);
   }
   function smashGlass(){if(on&&ctx&&bus)glassTick(.83)}
+  let ferryGuardSource;
   function ferryGuard(line,origin,listener){
-    return playVoice('ferry-guard',line*4,4,Math.hypot(listener.x-origin.x,listener.z-origin.z),undefined,origin,listener);
+    if(line>0&&voice&&voice===ferryGuardSource){voice.stop();voice=null}
+    const played=playVoice('ferry-guard',line*4,4,Math.hypot(listener.x-origin.x,listener.z-origin.z),
+      ()=>{ferryGuardSource=null},origin,listener);
+    if(played)ferryGuardSource=voice;
+    return played;
   }
   return {ferryGuard,walkerLine,lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

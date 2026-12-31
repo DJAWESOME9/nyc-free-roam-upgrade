@@ -188,7 +188,8 @@ function boot(){
   p.crashed=true;
   crash({...p,water:false});
  }
- const pursuit=createPursuit(scene,city,p,life,hurt,shootDown,(strength,origin)=>worldGunshot(origin,strength,strength>=.3?2:undefined,false),worldLine,origin=>sound.policeRadio(origin,audioListener()),policeVehicle,()=>doors);
+ life.vehicleFX={smoke:fx.engineSmoke,spark:fx.spark,glass:fx.glass,explode:(...args)=>{fx.blast(...args);sound.blast()}};
+ const pursuit=createPursuit(scene,city,p,life,hurt,shootDown,(strength,origin)=>worldGunshot(origin,strength,strength>=.3?2:undefined,false),worldLine,origin=>sound.policeRadio(origin,audioListener()),policeVehicle,()=>doors,life.vehicleFX);
  life.onPedestrianHit=fatal=>fatal?p.reportMurder():p.reportCrime(22,false,null,false,0,pursuit.citations.collision);
  life.driverLine=worldLine;
  life.onWalkerBump=walkerBump;
@@ -262,7 +263,7 @@ function boot(){
  }
  function impact(hit){
   const {x,y,z,vx,vy,vz,strength,localX,localZ,glassShock,other,impactSpeed,slide}=hit;
-  life.collisionDamage(other,strength);
+  life.collisionDamage(other,strength);life.onCruiserCollision(hit,t);
   if(impactSpeed>=6){
    const confirmed=pursuit.reportPatrolCollision(other);
    streetIncident(hit,'crash',Math.min(1,impactSpeed/34),!confirmed);
@@ -308,6 +309,7 @@ function boot(){
   }
   const r=nearbyRide();if(!r)return;
   if(r.berth){
+   if(ferry.isPursuing())return notifyPlayer('Get away from the ferry guard first');
    if(!world.shopPay(ferryFare,'Ferry fare'))return;
    clear();ferry.start(r,t,p);return;
   }
@@ -1030,12 +1032,39 @@ function boot(){
   return p.mode===n;
  }
  ui=makeInterface(city,p,{pursuit,setPlayMode:on=>world.setPlayMode(on),toggleChase:()=>world.toggleChase(),cityClock,setTime,display,setDisplay,clear,mode,practiceMode,reset,travel,visit,clearGPS:()=>world.clearGPS(),recover,paintHelicopter,get helicopterPaint(){return helicopterPaint},sound:()=>sound.toggle(p),wake:()=>sound.wake(),volume:()=>sound.volume(p)});
+ let resolutionStep=0,basePixelRatio=1;
+ let frameSampleTime=0,frameSampleCount=0,stableSamples=0;
+ const resolutionScales=[1,.9,.8,.7];
+ function resetFrameSample(){
+  frameSampleTime=frameSampleCount=stableSamples=0;
+ }
+ function tuneResolution(elapsed){
+  frameSampleTime+=elapsed;
+  frameSampleCount++;
+  if(frameSampleTime<1250||frameSampleCount<4)return;
+  const average=frameSampleTime/frameSampleCount;
+  const target=1000/(display.fps||60);
+  frameSampleTime=frameSampleCount=0;
+  let step=resolutionStep;
+  if(average>target*1.3){
+   step=Math.min(step+1,resolutionScales.length-1);
+   stableSamples=0;
+  }else if(step&&average<=target*1.08){
+   if(++stableSamples>=6){step--;stableSamples=0}
+  }else stableSamples=0;
+  if(step!==resolutionStep){
+   resolutionStep=step;
+   renderer.setPixelRatio(basePixelRatio*resolutionScales[step]);
+  }
+ }
  function size(){
   let w=innerWidth,h=innerHeight;if(p.mode==2&&p.x==start.x&&p.z==start.z&&p.yaw==start.yaw&&!drag){p.view=openingHeading();p.orbit=p.view-p.yaw}camera.aspect=w/h;camera.updateProjectionMatrix();
   const scale={high:1,medium:.78,low:.55}[display.quality];
   atmosphere.uniforms.cloudSteps.value={high:10,medium:6,low:0}[display.quality];
   atmosphere.setReflectionScale(scale);
-  renderer.setPixelRatio(scale*Math.min(devicePixelRatio||1,1.65,Math.sqrt(2650000/(w*h))));renderer.setSize(w,h,false);first=true;ui.update(t,true)
+  resolutionStep=0;resetFrameSample();
+  basePixelRatio=scale*Math.min(devicePixelRatio||1,1.65,Math.sqrt(2650000/(w*h)));
+  renderer.setPixelRatio(basePixelRatio);renderer.setSize(w,h,false);first=true;ui.update(t,true)
  }
  size();addEventListener('resize',size);
  function press(e,code){
@@ -1760,17 +1789,20 @@ function boot(){
   }
  }
  const mirror=$('rearView'),mirrorContext=mirror.getContext('2d',{alpha:false});
- const rearCamera=new T.PerspectiveCamera(31,4,.15,17500);
+ const rearCamera=new T.PerspectiveCamera(31,4,.15,2400);
  let mirrorTime=-1,mirrorVehicle=null,reflectionDeferred=false;
  function mirrorDue(active){
   mirror.hidden=!!p.towing||p.mode===0||p.crashed||!!p.ride;
   if(mirror.hidden){mirrorVehicle=null;return false}
-  return mirrorVehicle!==active||t-mirrorTime>=1/(display.quality==='low'?10:20);
+  const rate=display.quality==='high'?20:display.quality==='medium'?15:10;
+  return mirrorVehicle!==active||t-mirrorTime>=1/rate;
  }
  function rearView(active){
   mirrorVehicle=active;mirrorTime=t;
   const car=p.mode===1;
   rearCamera.position.set(p.x,p.y+(car?1.55:2.4),p.z);
+  const far=Math.min(camera.far,2400+Math.max(0,p.clearance-30)*12);
+  if(rearCamera.far!==far){rearCamera.far=far;rearCamera.updateProjectionMatrix()}
   rearCamera.rotation.set((car?-0.075:-.13)-p.tilt,PI-p.yaw,-p.roll,'YXZ');
   // Copy a small rear-facing pass before the main camera clears the frame.
   const scale=renderer.getPixelRatio(),w=Math.min(384,canvas.width,canvas.height*4),h=Math.floor(w/4);
@@ -1811,6 +1843,12 @@ function boot(){
   pocketView.visible=true;
  }
  let prevT=0;
+ let reflectionX=Infinity,reflectionZ=Infinity,nearReflectionWater=true;
+ const reflectionRates={high:26,medium:14,low:7},inlandReflectionRates={high:7,medium:6,low:4};
+ function reflectionRate(){
+  const rates=city.nearWater&&camera.position.y<35&&!nearReflectionWater?inlandReflectionRates:reflectionRates;
+  return rates[display.quality];
+ }
  let previousRide;
  function render(dt){
   flashDamage();
@@ -1887,14 +1925,17 @@ function boot(){
   p.eyeDrop=p.mode===0?.44*p.crouch+.67*(p.stagger||0)+.9*fall:0;
   if(p.mode===0&&!transfer)world.blockDoor(p);
   if(p.towing)world.towStep(dt);
-  if(!realNY&&!p.paused&&!p.ride&&!ride&&p.mode===0&&p.health&&!p.crashed&&!p.restrained&&!p.knockdown&&
-    !transfer&&!bodyLoot&&!p.towing&&!world.busy&&!world.onHeist){
-   const terminal=ferry.nearby(p,t),crossing=ferry.walkGangway(terminal,t,p);
+  if(!realNY){
+   const onFoot=!p.paused&&!p.ride&&!ride&&p.mode===0&&p.health&&!p.crashed&&!p.restrained&&!p.knockdown&&
+    !transfer&&!bodyLoot&&!p.towing&&!world.busy&&!world.onHeist;
+   const patrol=ferry.stepGuards(dt,t,p,onFoot);
+   const terminal=onFoot?ferry.nearby(p,t):null;
+   const crossing=ferry.walkGangway(terminal,t,p);
    if(crossing?.board){clear();ferry.start(terminal,t,p)}
-   if(crossing?.caught)notifyPlayer('The ferry guard caught you and denied boarding');
-   if(crossing?.line!=null){
-    const origin={x:terminal.x+(terminal.hudson?0:3),y:1.8,z:terminal.z+(terminal.hudson?3:0)};
-    sound.ferryGuard(crossing.line,origin,audioListener());
+   const event=patrol||crossing;
+   if(event?.message)notifyPlayer(event.message);
+   if(event?.line!=null){
+    sound.ferryGuard(event.line,{x:event.guard.x,y:1.8,z:event.guard.z},audioListener());
    }
   }
   if(!realNY&&ferry.update(t,p))restart();
@@ -1954,7 +1995,7 @@ function boot(){
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
-  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t,world.inside?.kind==='Garage'?(world.atShop()||world.inside):p.mode===1&&p.stolen?world.atShop():null);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t,camera.position);weather(dt,p,display.quality);
+  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t,world.inside?.kind==='Garage'?(world.atShop()||world.inside):p.mode===1&&p.stolen?world.atShop():null);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t,camera.position,dt);weather(dt,p,display.quality);
   // A fixed pedestrian near plane loses centimetre-scale road layers at altitude.
   // Keep the nearest part of the aircraft in view when zoomed or pushed by walls.
   const near=p.mode===2&&!p.crashed?clamp(Math.min(p.clearance*.02,camera.position.distanceTo(p)*.42),.19,8):.19;
@@ -1972,7 +2013,12 @@ function boot(){
   const forceReflection=first||timeChanged;
   const mirrorActive=models[p.mode],updateMirror=mirrorDue(mirrorActive);
   let drewReflection=false;
-  if(forceReflection||t-prevT>1/({high:26,medium:14,low:7}[display.quality])){
+  const {x:eyeX,z:eyeZ}=camera.position;
+  if(city.nearWater&&(forceReflection||(eyeX-reflectionX)**2+(eyeZ-reflectionZ)**2>32**2)){
+   reflectionX=eyeX;reflectionZ=eyeZ;
+   nearReflectionWater=city.nearWater(eyeX,eyeZ,280);
+  }
+  if(forceReflection||t-prevT>1/reflectionRate()){
    // Give an overdue reflection the next frame even when the mirror is due again.
    if(updateMirror&&!forceReflection&&!reflectionDeferred)reflectionDeferred=true;
    else{
@@ -2010,7 +2056,9 @@ function boot(){
    if(now+.4<nextFrame)return;
    nextFrame=now+interval-((Math.max(0,now-nextFrame))%interval);
   }else nextFrame=now;
-  let dt=clamp((now-lastFrame)*.001,0,.09);lastFrame=now;
+  const elapsed=now-lastFrame,dt=clamp(elapsed*.001,0,.09);lastFrame=now;
+  if(document.hidden||p.paused||first)resetFrameSample();
+  else tuneResolution(elapsed);
   if(!document.hidden){
    if(!p.paused)render(dt);
    else if(first)render(0);
@@ -2033,7 +2081,10 @@ function boot(){
  if(mouse.desktop&&!notice)notifyPlayer('Mouse to look · Hold Alt for cursor');
  render(0);$('startup').hidden=true;ui.firstPlay();lastFrame=performance.now();requestAnimationFrame(frame);
  addEventListener('pagehide',savePosition);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)savePosition()});
+ document.addEventListener('visibilitychange',()=>{
+  resetFrameSample();lastFrame=performance.now();
+  if(document.hidden)savePosition();
+ });
 }
 function reportBoot(err){console.error(err);$('startupText').textContent='Couldn’t start the 3D view. '+(err.message||err)+' Try a browser with WebGL enabled.';$('startup').hidden=false}
 requestAnimationFrame(()=>requestAnimationFrame(()=>{try{boot()}catch(err){reportBoot(err)}}));

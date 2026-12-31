@@ -123,34 +123,53 @@ function towService(scene,city,p,quote,resume,life){
   const mesh=new T.Mesh(shape,materials.get(key));
   mesh.position.set(x,y,z);mesh.scale.set(w,h,d);truck.add(mesh);return mesh;
  }
- part(dark,0,.61,0,2.18,.48,5.85);
- part(yellow,0,1.02,-1.43,2.25,.72,3.12);
- part(glass,0,1.86,-1.12,2.13,1.05,1.92);
- part(yellow,0,2.4,-1.12,2.28,.14,2.06);
- part(dark,0,2.54,-1.05,1.84,.14,.42);
- part(dark,0,.97,-3.01,1.2,.58,.08);
- part(chrome,0,.59,-3.07,2.32,.22,.21);
- part(dark,0,.94,1.43,2.25,.27,2.79);
- for(let k=0;k<4;k++)part(chrome,0,.78+.11*k,-3.07,1.13,.036,.045);
+ // Taper the upper panels and rake the windshield back from the hood.
+ const cabShell=cube.clone(),vertices=cabShell.attributes.position;
+ for(let i=0;i<vertices.count;i++){
+  if(vertices.getY(i)<0)continue;
+  const front=vertices.getZ(i)<0;
+  vertices.setXYZ(i,vertices.getX(i)*.87,vertices.getY(i),front?-.25:.46);
+ }
+ cabShell.computeVertexNormals();
+ part(dark,0,.64,.08,1.84,.34,5.66);
+ part(yellow,0,1.07,-1.39,2.13,.65,3.05);
+ part(yellow,0,1.14,-2.43,2.19,.53,1.23,false,cabShell);
+ part(dark,0,1.79,-1.05,2.04,.92,1.99,false,cabShell);
+ part(glass,0,1.78,-1.06,2.07,.77,2.01,false,cabShell);
+ part(yellow,0,2.24,-.86,1.83,.13,1.48);
+ part(dark,0,1.05,-3.01,1.24,.4,.1);
+ part(chrome,0,.73,-3.06,2.2,.17,.2);
+ part(dark,0,.94,1.43,2.12,.23,2.79);
+ for(let k=0;k<4;k++)part(chrome,0,.91+.09*k,-3.075,1.15,.024,.036);
+ part(dark,0,2.35,-.84,1.34,.07,.31);
  for(const s of [-1,1]){
-  for(const z of [-2.03,-.22])part(yellow,1.04*s,1.9,z,.12,.98,.14);
-  part(dark,1.21*s,1.95,-1.81,.22,.36,.17);
-  part(0xfff6db,.85*s,1.08,-3.03,.43,.24,.09,true);
-  part(0xff3125,.91*s,.89,2.86,.33,.16,.12,true);
-  part(yellow,.98*s,1.22,1.42,.39,.55,2.75);
-  part(dark,1.18*s,1.22,1.42,.03,.18,2.74);
-  for(let i=0;i<7;i++)part(0xffedbf,1.2*s,1.22,.21+.39*i,.035,.19,.12).rotation.x=-.48;
-  lamps.push(part(0xffb310,.58*s,2.69,-1.05,.64,.2,.36,true));
-  part(yellow,.54*s,1.87,1.26,.18,.18,2.77).rotation.x=-.57;
-  part(chrome,.54*s,1.77,2.1,.11,1.58,.11);
+  const pillar=part(yellow,.96*s,1.8,-1.78,.085,.92,.115);
+  pillar.rotation.x=.5;pillar.rotation.z=.14*s;
+  part(yellow,.97*s,1.79,-.12,.1,.9,.17).rotation.z=.14*s;
+  part(dark,1.15*s,1.82,-1.73,.29,.07,.09);
+  part(dark,1.28*s,1.86,-1.73,.13,.24,.19);
+  part(dark,1.075*s,1.18,-.59,.025,.05,.21);
+  part(0xfff6db,.85*s,1.08,-3.002,.43,.16,.085,true);
+  part(0xff3125,.91*s,.91,2.86,.33,.12,.1,true);
+  part(yellow,.94*s,1.17,1.33,.33,.37,2.61,false,cabShell);
+  part(dark,1.11*s,1.18,1.24,.028,.063,1.86);
+  for(let i=0;i<5;i++)part(0xffedbf,1.125*s,1.16,2.06+.14*i,.02,.09,.065).rotation.x=-.48;
+  lamps.push(part(0xffb310,.39*s,2.42,-.84,.48,.11,.27,true));
+  part(yellow,.48*s,1.76,1.25,.15,.16,2.67).rotation.x=-.54;
+  part(chrome,.48*s,1.53,1.98,.087,1.04,.087).rotation.x=-.32;
   for(const z of [-2.13,1.73,2.44]){
    const wheel=part(0x16191e,1.03*s,.465,z,1,1,1,false,tire);
    wheels.push(wheel);
-   part(chrome,1.13*s,.465,z,.55,.56,.56,false,tire);
-   const spoke=part(dark,.205*s,0,0,.018,.34,.075);wheel.add(spoke);
+   part(0x72828c,1.17*s,.465,z,.22,.61,.61,false,tire);
+   part(chrome,1.2*s,.465,z,.2,.29,.29,false,tire);
+   for(let i=0;i<6;i++){
+    const angle=i*Math.PI/3;
+    const lug=part(dark,.193*s,Math.cos(angle)*.19,Math.sin(angle)*.19,.024,.046,.046);
+    wheel.add(lug);
+   }
   }
  }
- part(yellow,0,2.61,2.42,1.47,.21,.26);
+ part(yellow,0,2.48,2.4,1.19,.15,.21);
  const boom=part(dark,0,.3,3.53,.28,.22,1.7);
  const fork=part(yellow,0,.16,4.2,2.27,.14,.22);
  const cable=part(dark,0,0,0,.044,.044,1);
@@ -295,10 +314,21 @@ function towService(scene,city,p,quote,resume,life){
    const gap=clearance(to,after,half,width,a,ped);
    if(gap>.5)continue;
    const prior=clearance(from,before,half,width,a,ped);
-   if(gap>=prior-.00001)continue;
-   if(ped&&!a.ped.impact&&!a.ped.panic){
-    const side=(a.x-from.x)*Math.cos(after)+(a.z-from.z)*Math.sin(after)<0?-1:1;
-    a.ped.panic={x:a.x,z:a.z,fromX:a.x-side*Math.cos(after),fromZ:a.z-side*Math.sin(after),
+   const toward=dx*(a.x-from.x)+dz*(a.z-from.z)>0;
+   if(gap>=prior-.00001&&!(ped&&gap<=0&&toward&&gap<=prior+.00001))continue;
+   if(ped&&!a.ped.impact&&!(a.ped.panic?.until>=life.towTime)){
+    const x=Math.cos(after),z=Math.sin(after);
+    const preferred=(a.x-from.x)*x+(a.z-from.z)*z<0?-1:1;
+    function escapeRoom(side){
+     for(let d=.5;d<=3;d+=.5){
+      const px=a.x+side*x*d,pz=a.z+side*z*d;
+      const y=city.ground(px,pz,a.y);
+      if(Math.abs(y-a.y)>.75||city.obstacle(px,pz,.35)>y+.25)return d-.5;
+     }
+     return 3;
+    }
+    const side=escapeRoom(preferred)>=escapeRoom(-preferred)?preferred:-preferred;
+    a.ped.panic={x:a.x,z:a.z,fromX:a.x-side*x,fromZ:a.z-side*z,
      start:life.towTime,until:life.towTime+1.45,run:true};
    }
    if(!ped)yieldLane(a,from,after);
@@ -434,7 +464,7 @@ function towService(scene,city,p,quote,resume,life){
   cable.rotation.x=Math.atan2(2.6-fork.position.y,forkZ-2.42);
  }
  function dispose(){
-  truck.removeFromParent();cube.dispose();tire.dispose();
+  truck.removeFromParent();cube.dispose();tire.dispose();cabShell.dispose();
   for(const m of materials.values())m.dispose();
  }
  update(0,false);

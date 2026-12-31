@@ -9,7 +9,7 @@ function medicalResponse(scene,city,wrecks){
  function report(ped){
   const hit=ped.impact;
   if(!hit||cases.has(ped))return;
-  const slide=ped.speed||hit.shot?hit.up/6+.25:0;
+  const slide=hit.vehicle?hit.up/6+.2:ped.speed||hit.shot?hit.up/6+.25:0;
   cases.set(ped,{ped,hit,x:hit.x+hit.vx*slide,z:hit.z+hit.vz*slide});
  }
  function build(){
