@@ -276,7 +276,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  }
 
  const hud=document.createElement('div');hud.id='skateHud';
- hud.style.cssText='position:fixed;left:50%;top:104px;transform:translateX(-50%);display:none;text-align:center;z-index:6;width:max-content;max-width:92vw;pointer-events:none;font:800 15px/1.35 system-ui,sans-serif;color:#fff;text-shadow:0 2px 6px #000';
+ hud.style.cssText='position:fixed;left:50%;top:'+ (matchMedia('(pointer:coarse)').matches?104:136) +'px;transform:translateX(-50%);display:none;text-align:center;z-index:6;width:max-content;max-width:92vw;pointer-events:none;font:800 15px/1.35 system-ui,sans-serif;color:#fff;text-shadow:0 2px 6px #000';
  const scoreLine=document.createElement('div'),comboLine=document.createElement('div'),note=document.createElement('div');
  comboLine.style.cssText='font-size:26px;color:#ffd35a';note.style.cssText='font-size:14px';
  hud.append(scoreLine,comboLine,note);
@@ -285,7 +285,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  button.onclick=()=>{button.blur();p.skate?dismount():mount()};
  // Phones have no J, K, X or Space, so tricks get their own buttons.
  const coarse=matchMedia('(pointer:coarse)').matches,pad=document.createElement('div');pad.id='skatePad';
- pad.style.cssText='position:fixed;left:50%;top:184px;transform:translateX(-50%);display:none;gap:6px;z-index:6;white-space:nowrap';
+ pad.style.cssText='position:fixed;left:50%;top:36dvh;transform:translateX(-50%);display:none;gap:6px;z-index:8;white-space:nowrap';
  for(const [label,code] of [['Ollie','Space'],['Kickflip','KeyJ'],['Shove-it','KeyK'],['Heelflip','KeyX']]){
   const b=document.createElement('button');b.type='button';b.textContent=label;
   b.style.cssText='pointer-events:auto;touch-action:none;background:#122738e6;color:#fff;border:1px solid #fff6;border-radius:12px;min-width:70px;min-height:46px;padding:0 8px;font:700 14px system-ui,sans-serif';
@@ -339,7 +339,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    const chest=model.sockets.chest;
    chest.getWorldQuaternion(packed);
    packed.multiply(q.setFromEuler(angles.set(-PI/2,0,.22)));
-   chest.localToWorld(pack.set(0,.24,.385));
+   chest.localToWorld(pack.set(0,.24,.46));
    const tuck=smooth(t,.74,1.17);
    if(a){
     const lift=smooth(t,.32,.79);
