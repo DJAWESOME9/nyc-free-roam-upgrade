@@ -72,12 +72,16 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  }
  const floorAt=(x,z,y)=>city.ground(x,z,y)+(rampAt(x,z)?.h||0);
 
- let audio,roll,rollGain,hiss,master;
+ // Every skate sound is made here. A few looping layers follow what the board is
+ // doing (speed, carving, grinding, air) and short hits mark each event.
+ let audio,hiss,master,voices=null,seam=0,kicked=false;
  const muted=()=>p.paused||document.hidden||document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on';
+ const levels={};
+ function hush(){for(const k in voices){const g=voices[k].gain.gain,t=audio.currentTime;g.cancelScheduledValues(t);g.value=0;levels[k]=0}}
  function syncAudio(audible){
   if(!master)return;
   master.gain.value=audible?1:0;
-  if(!audible)rollGain.gain.value=0;
+  if(!audible)hush();
  }
  function sound(){
   if(muted())return null;
@@ -87,19 +91,52 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
     audio=new Audio();master=audio.createGain();master.connect(audio.destination);
     hiss=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
     const d=hiss.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-    roll=audio.createBufferSource();roll.buffer=hiss;roll.loop=true;
-    const f=audio.createBiquadFilter();f.type='bandpass';f.frequency.value=480;f.Q.value=.7;
-    rollGain=audio.createGain();rollGain.gain.value=0;roll.connect(f);f.connect(rollGain);rollGain.connect(master);roll.start();
+    const layer=(type,hz,q)=>{
+     const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
+     source.buffer=hiss;source.loop=true;filter.type=type;filter.frequency.value=hz;filter.Q.value=q;gain.gain.value=0;
+     source.connect(filter);filter.connect(gain);gain.connect(master);source.start(0,Math.random());
+     return {filter,gain};
+    };
+    voices={roll:layer('bandpass',480,.7),carve:layer('bandpass',1900,1.6),grind:layer('bandpass',2900,7),wind:layer('lowpass',650,.5)};
    }
    if(audio.state==='suspended')audio.resume().catch(()=>{});
-  }catch{audio=null}
+  }catch{audio=null;voices=null}
   return audio;
  }
- function knock(freq,level=.5,length=.09){
+ function set(name,level,hz){
+  const v=voices[name],t=audio.currentTime;
+  levels[name]=level;v.gain.gain.setTargetAtTime(level,t,.04);
+  if(hz)v.filter.frequency.setTargetAtTime(hz,t,.05);
+ }
+ // One short filtered burst. `to` sweeps the pitch, `delay` places a second tap.
+ function knock(freq,level=.5,length=.09,delay=0,to=0,q=2){
   if(muted()||!sound())return;
-  const n=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain(),at=audio.currentTime;
-  n.buffer=hiss;f.type='bandpass';f.frequency.value=freq;f.Q.value=2;g.gain.setValueAtTime(level,at);g.gain.exponentialRampToValueAtTime(.001,at+length);
-  n.connect(f);f.connect(g);g.connect(master);n.start(at);n.stop(at+length+.02);
+  const n=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain(),at=audio.currentTime+delay;
+  n.buffer=hiss;f.type='bandpass';f.frequency.setValueAtTime(freq,at);f.Q.value=q;
+  if(to)f.frequency.exponentialRampToValueAtTime(to,at+length);
+  g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(level,at+(to?length*.45:.004));g.gain.exponentialRampToValueAtTime(.001,at+length);
+  n.connect(f);f.connect(g);g.connect(master);n.start(at,Math.random()*.4);n.stop(at+length+.02);
+ }
+ const flick={KeyJ:()=>knock(1400,.34,.24,0,4200),KeyK:()=>{knock(900,.3,.2,0,2100);knock(520,.25,.08,.12)},KeyX:()=>knock(4200,.32,.27,0,1300)};
+ function mix(dt){
+  if(muted()){if(voices)hush();return}
+  if(!sound())return;
+  const pace=min(1,speed/16),ground=!air&&!grind,moving=speed>.35;
+  // Wheels: louder and brighter with speed, hollow on a wooden kicker.
+  const wood=ground&&!!rampAt(p.x,p.z);
+  set('roll',ground&&moving?min(.075,.008+speed*.0045):0,(wood?230:300)+speed*(wood?14:30));
+  // Carving scrapes the urethane, harder the faster and tighter the turn.
+  set('carve',ground&&speed>2?min(.11,abs(lean)*pace*.17):0,1500+abs(lean)*900+speed*40);
+  set('grind',grind?.11+.035*sin(clock*47)+.02*sin(clock*71):0,2500+speed*90);
+  set('wind',air?.02+min(.05,abs(vy)*.006+abs(spin)*.008):0,420+speed*35+abs(vy)*60);
+  // Seams in the pavement clack front wheels then back, quicker as you go faster.
+  if(ground&&moving&&!wood){
+   seam+=speed*dt;
+   if(seam>3.4){seam=0;knock(720,.035+pace*.09,.035);knock(640,.025+pace*.07,.035,min(.12,.5/speed))}
+  }
+  // The rear foot scuffs the ground once per push.
+  if(ground&&stride>.28&&stride<.6){if(!kicked){kicked=true;knock(520,.2+(1-pace)*.12,.2,0,980,1)}}
+  else kicked=false;
  }
 
  // Skate run: five floating letters at every plaza. The first grab starts the clock.
@@ -148,50 +185,56 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  let grabbing=false,pending=null,landing=0,lean=0,stride=0,stepOff=null,stowed=false,stopOnLand=false;
  const smooth=T.MathUtils.smoothstep;
  let combo=[],points=0,chain=0,score=0,messageUntil=0,message='';
- const tricks={KeyJ:{name:'Kickflip',points:300,time:.37,axis:'z'},KeyK:{name:'Shove-it',points:250,time:.34,axis:'y'},KeyX:{name:'Heelflip',points:350,time:.4,axis:'z',back:true}};
+ const tricks={KeyJ:{code:'KeyJ',name:'Kickflip',points:300,time:.37,axis:'z'},KeyK:{code:'KeyK',name:'Shove-it',points:250,time:.34,axis:'y'},KeyX:{code:'KeyX',name:'Heelflip',points:350,time:.4,axis:'z',back:true}};
  const say=(text,seconds=2.5)=>{message=text;messageUntil=clock+seconds};
  const best=()=>world.data.skateBest||0;
 
  function mount(){
   if(p.skate||p.mode!==0||p.boat||p.paused||!p.health||p.crashed||p.ride||p.restrained||p.chute||p.knockdown||p.roofWalk||!p.grounded||locked())return false;
   p.skate=true;p.crouchOn=false;speed=4;vy=0;air=false;grind=null;trick=null;combo=[];points=chain=0;
-  board.visible=true;stepOff=null;stowed=false;pending=null;landing=lean=stride=0;stopOnLand=false;sound();
+  board.visible=true;stepOff=null;stowed=false;pending=null;landing=lean=stride=seam=0;stopOnLand=false;kicked=false;sound();knock(330,.4,.11);
   say('W push · A/D carve · Space ollie · J Kickflip · K Shove-it · X Heelflip · Shift grab in air',7);
   return true;
  }
  function leave(){
   if(!p.skate&&!stepOff)return;
   p.skate=false;stepOff=null;stopOnLand=false;pending=null;board.visible=false;endRun();for(const l of letters)l.o.visible=false;combo=[];points=chain=0;grind=null;air=false;
-  if(rollGain)rollGain.gain.value=0;
+  if(voices)hush();
  }
  function dismount(){
   if(stepOff)return;
   if(air){stopOnLand=true;return}
   bank();
+  if(voices)hush();
+  // Foot down, board up into the hand, then strapped to the pack.
+  knock(260,.3,.09,.08);knock(1100,.25,.07,.45);knock(2300,.16,.05,1.1);
   const x=p.x,z=p.z,y=p.y,yaw=p.yaw,sideX=cos(yaw),sideZ=sin(yaw);
   const side=[1,-1].find(d=>city.onLand(x+d*.46*sideX,z+d*.46*sideZ)&&city.obstacle(x+d*.46*sideX,z+d*.46*sideZ,.22)<=y+.35)||0;
   stepOff={t:0,x,z,y,yaw,sideX:side*sideX,sideZ:side*sideZ};
   p.vx=p.vz=p.vy=p.speed=speed=0;p.grounded=true;p.clearance=0;
   endRun();for(const l of letters)l.o.visible=false;
-  if(rollGain)rollGain.gain.value=0;
  }
  function addTrick(name,value){combo.push(name);points+=value;chain++}
  function bank(){
   if(!combo.length)return;
   const total=points*chain;score+=total;
   const record=total>best();
-  if(record){world.data.skateBest=total;world.save()}
+  if(record){world.data.skateBest=total;world.save();knock(2600,.2,.1,.1,0,12);knock(3900,.2,.16,.19,0,12)}
   say(combo.slice(-4).join(' + ')+' · +'+total.toLocaleString('en-US')+(record?' · New best!':''),3);
   combo=[];points=chain=0;
  }
  function bail(why){
-  combo=[];points=chain=0;knock(160,.8,.25);
+  combo=[];points=chain=0;
   leave();
+  // Body slam, then the loose board clattering away.
+  knock(150,.8,.28);[.14,.27,.36,.43].forEach((t,i)=>knock(1150-i*140,.38-i*.07,.07,t));
   p.y=city.ground(p.x,p.z,p.y);p.vx=p.vz=p.vy=0;p.speed=0;p.grounded=true;p.clearance=0;p.knockdown=1.6;
   say(why,2.5);
  }
  function pop(power){
-  air=true;airTime=0;spin=0;grab=0;grind=null;vy=power;knock(1500,.6);
+  air=true;airTime=0;spin=0;grab=0;grind=null;vy=power;
+  // Tail snap, then the nose clicking up.
+  knock(950,.55,.07);knock(2400,.28,.05,.045);
  }
  function land(y){
   const off=abs(wrap(spin));
@@ -201,7 +244,10 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(half){addTrick(half*180+'',half*200)}
   if(grab>.25)addTrick('Grab',round(grab*300));
   if(airTime>.9)addTrick('Big air',round(airTime*200));
-  air=false;vy=0;p.y=y;landing=1;knock(380,.6,.12);
+  const hard=min(1,abs(vy)/10+airTime*.25);
+  air=false;vy=0;p.y=y;landing=1;
+  // Both trucks hit, heavier the further you fell.
+  knock(380-hard*200,.3+hard*.5,.1+hard*.09);knock(900,.18+hard*.25,.07,.035);
   if(stopOnLand){stopOnLand=false;dismount()}
  }
 
@@ -249,17 +295,17 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    const remaining=(vy+Math.sqrt(vy*vy+28*max(0,p.y-ground)))/14;
    if(pending&&!trick){
     const next=tricks[pending];pending=null;
-    if(remaining>=.21)trick={...next,time:min(next.time,remaining-.045),t:0};
+    if(remaining>=.21){trick={...next,time:min(next.time,remaining-.045),t:0};flick[next.code]()}
    }
    if(trick){
     trick.t+=dt;
-    if(trick.t>=trick.time){addTrick(trick.name,trick.points);trick=null}
+    if(trick.t>=trick.time){addTrick(trick.name,trick.points);trick=null;knock(1700,.42,.05)}
    }
    if(vy<0&&speed>1.4)for(const r of rails){
     const u=(p.x-r.x)*r.dx+(p.z-r.z)*r.dz,v=-(p.x-r.x)*r.dz+(p.z-r.z)*r.dx,along=dx*r.dx+dz*r.dz;
     if(abs(u)<3.6&&abs(v)<.75&&abs(p.y-r.y)<.3&&abs(along)>.8&&!trick){
      air=false;grind={rail:r};p.y=r.y;p.x=r.x+r.dx*u;p.z=r.z+r.dz*u;p.yaw=atan2(r.dx*(along>0?1:-1),-r.dz*(along>0?1:-1));
-     addTrick('50-50 grind',250);knock(2600,.4,.2);break;
+     addTrick('50-50 grind',250);knock(3100,.55,.16,0,0,9);knock(420,.45,.09);break;
     }
    }
    if(air&&p.y<=ground){land(ground);if(!p.skate)return}
@@ -322,9 +368,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    // Coming to rest after a clean landing banks the combo.
    if(!air&&!grind&&!trick&&combo.length){airTime+=dt;if(airTime>2.2||speed<.5)bank()}
    if((air||grind)&&clock>=restUntil)messageUntil=0;
-   // Wheel sound is quiet at speed and silent when nearly stopped.
-   if(!muted()&&!audio)sound();
-   if(rollGain)rollGain.gain.value=muted()||air||speed<.35?0:min(.079,speed*.006)+(grind?.055:0);
+   mix(dt);
   }
   show(hud,p.skate||clock<messageUntil);
   show(pad,p.skate&&!stepOff&&coarse,'flex');
@@ -393,5 +437,5 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   camera.lookAt(p.x+sin(a)*2,base+1,p.z-cos(a)*2);
  }
  window.nycSkate=plazas;
- return {update,drive,key,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
+ return {update,drive,key,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get audio(){return {audio,master,levels}},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
 }
