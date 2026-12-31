@@ -83,15 +83,18 @@ function casinoSystem({p,city,scene,world,locked,clear}){
 
  // Sound effects are synthesized here and follow the game's sound button.
  let audio=null,master=null,hiss=null,played=0;
+ function syncAudio(audible){if(master)master.gain.value=audible&&!shade.hidden?.5:0}
  function voice(){
-  if(document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on')return null;
+  if(p.paused||document.hidden||shade.hidden||document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on')return null;
   try{
    if(!audio){
-    audio=new AudioContext();master=audio.createGain();master.gain.value=.5;master.connect(audio.destination);
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    audio=new Audio();master=audio.createGain();master.gain.value=.5;master.connect(audio.destination);
     hiss=audio.createBuffer(1,audio.sampleRate/4,audio.sampleRate);
     const data=hiss.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=random()*2-1;
    }
-   if(audio.state==='suspended')audio.resume();
+   syncAudio(true);
+   if(audio.state==='suspended')audio.resume().catch(()=>{});
   }catch{audio=null}
   return audio;
  }
@@ -305,7 +308,7 @@ function casinoSystem({p,city,scene,world,locked,clear}){
  }
  function close(){
   if(busy||hand&&!hand.done)return;
-  shade.hidden=true;hand=null;message='';clear();
+  shade.hidden=true;syncAudio(false);hand=null;message='';clear();
  }
  door.onclick=()=>{door.blur();open()};
  // Returns true when the casino has used the key.
@@ -319,11 +322,11 @@ function casinoSystem({p,city,scene,world,locked,clear}){
  }
  function update(t){
   // A hand or spin cannot outlive the player.
-  if(!shade.hidden&&(!p.health||p.crashed||p.restrained)){clearInterval(timer);busy=false;hand=null;shade.hidden=true}
+  if(!shade.hidden&&(!p.health||p.crashed||p.restrained)){clearInterval(timer);busy=false;hand=null;shade.hidden=true;syncAudio(false)}
   door.hidden=!shade.hidden||p.paused||!near();
   if(!door.hidden){const text=p.wanted?'Lose the police to get in':'E · Enter casino';if(door.textContent!==text)door.textContent=text}
   const step=floor(t*5);
   bulbs.forEach((b,i)=>b.material=(i+step)%3?bulbOn:bulbOff);
  }
- return {update,key,open,close,site,get active(){return !shade.hidden},get sound(){return {audio,master,played}}};
+ return {update,key,open,close,syncAudio,site,get active(){return !shade.hidden},get sound(){return {audio,master,played}}};
 }

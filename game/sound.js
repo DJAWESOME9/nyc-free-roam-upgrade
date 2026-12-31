@@ -14,7 +14,7 @@ function bulletSurface(part){
   const small=new Off(1,1,22050),decode=small.decodeAudioData.bind(small);
   Base.prototype.decodeAudioData=decode;
 })();
-function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
+function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activityVolume) {
   let ctx,master,bus,noise,wind,engine,exhaust,rotor,bladeRate,turbine,wash,
     skid,gravel,overrun,echoSend,on=false,audible=false;
   let lastTime=-1,oldSpeed=0,oldMode=-1,load=0,decel=0,gear=0,lastShift=-1;
@@ -322,6 +322,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   }
   function volume(p) {
     audible=!!(ctx&&on&&!p.paused&&!document.hidden);
+    activityVolume?.(audible);
     if(!ctx)return;
     for(const clip of [siren,streets,rain]){
       if(audible)clip.source.play().catch(()=>{});
