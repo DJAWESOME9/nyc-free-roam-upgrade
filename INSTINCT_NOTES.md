@@ -54,6 +54,10 @@ Main files: `game/heists.js`, `game/turf.js`, `game/armored.js`, `game/living.js
 
 - Crusher redesign (DJ: improve the truck graphics, Dec 30): `createMonster` in `game/ground.js`. Static parts are baked per material; front wheels steer, stacks flame under acceleration.
 
+- Car doors (DJ: "both doors blocked" when they aren't): `switchSeat` in `game/game.js` tests each vehicle's outline (`carAt`), skips flattened wrecks, tries other spots around the car and ignores traffic as a last resort.
+
+- Traffic jams (DJ: gridlock, Dec 30): a car stuck in one spot is recycled (`jammed` in `game/ground.js`, used by both maps), and a tow that waits on traffic clears it, then drives through (`clearJam` in `game/towing.js`).
+
 ## Working on next
 
 More GTA-style content.
@@ -101,3 +105,4 @@ Files likely to be touched: `game/heists.js`, a new file under `game/`, `game/li
 - Bounty hunter jobs (game/bounty.js): phone Bounties app; foot, car and boat targets; Manhattan only (DJ: add bounty hunter jobs, monster truck, skateboard, Dec 30).
 - Monster truck 'Crusher' (createMonster in game/ground.js, garageCars entry in leisure.js): skips traffic contact in physics.js; crush() in game.js wrecks what it rolls over (DJ, Dec 30).
 - Skateboard (game/skate.js): B on foot; ollie, flips, spins, grabs, rail grinds, three skate plazas near start; p.skate hooks in game.js; Manhattan only (DJ, Dec 30).
+- Dec 30 evening (branch phonemem): iPhone reload fix. City meshes packed by cityGeometry() in architecture.js (position stride 3, other attributes freed after upload on touch devices, so never read normal/tint/uv/surface arrays of city batches on the CPU). Touch devices also get 2048 shadows, half-size street-sign atlas, 22 kHz decoded audio. Skateboard button moved off Boost/Jump. Keep these when editing.

@@ -234,7 +234,20 @@ function towService(scene,city,p,quote,resume,life){
    Math.abs(x*c-z*s)-1.13-width*ac-half*as,Math.abs(z*c+x*s)-2.55-half*ac-width*as);
  }
  const hazards=[];
- let oldYaw=startYaw,passCheckIn=0;
+ let oldYaw=startYaw,passCheckIn=0,jam=0,ghost=0;
+ // A tow must never deadlock. After a few seconds of waiting, the cars and wrecks
+ // around the rig are cleared away; if something still blocks it, drive through.
+ function clearJam(){
+  const until=life.towTime+30;
+  for(const a of hazards){
+   if(Math.min(Math.hypot(a.x-truck.position.x,a.z-truck.position.z),Math.hypot(a.x-p.x,a.z-p.z))>14)continue;
+   if(a.car){a.car.returnAt=until;a.car.towYield=null;a.car.speed=0}
+   else if(a.wreck&&a.model){
+    const i=life.wrecks.active.indexOf(a);
+    if(i>=0){a.model.removeFromParent();life.wrecks.active.splice(i,1)}
+   }
+  }
+ }
  // Ask a stopped driver to make space. Check the whole lateral move before
  // committing, and keep the lane clear until the load has passed.
  function yieldLane(a,from,yaw){
@@ -348,6 +361,7 @@ function towService(scene,city,p,quote,resume,life){
    if(p.ambulance)hazards.push(p.ambulance);
   }
   passCheckIn-=dt;
+  if(ghost>0){ghost-=dt;hazards.length=0}
   if(dt>0&&phase==='Transport'&&hazards.length&&!pass&&passCheckIn<=0){
    pass=planPass();
    passCheckIn=.15;
@@ -359,6 +373,11 @@ function towService(scene,city,p,quote,resume,life){
    if(state.waiting)break;
   }
   if(pass&&travel>=pass.end)pass=null;
+  if(dt>0){
+   jam=state.waiting?jam+dt:Math.max(0,jam-dt*.25);
+   if(jam>4)clearJam();
+   if(jam>7){ghost=3;jam=0}
+  }
   return false;
  }
  function move(dt,fast){

@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const test=require('node:test');
 const T=require('../game/three.min.js');
 
-const context=vm.createContext({T,upland:()=>0});
+const context=vm.createContext({T,Int8Array,Uint8Array,upland:()=>0});
 for(const file of ['architecture.js','street.js']){
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../game',file),'utf8'),context);
 }

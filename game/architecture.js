@@ -208,7 +208,7 @@ function retailAtlas(){
  }
  const tex=new T.CanvasTexture(c);tex.anisotropy=4;return tex;
 }
-function cityMaterial(atmos,shadowSize=4096){
+function cityMaterial(atmos,shadowSize=phone?2048:4096){
  const depth=new T.DepthTexture(shadowSize,shadowSize,T.UnsignedIntType);
  const shadowRT=new T.WebGLRenderTarget(shadowSize,shadowSize,{depthTexture:depth,depthBuffer:true,minFilter:T.NearestFilter,magFilter:T.NearestFilter});
  const matrix=new T.Matrix4(),L=new T.Vector3(-.88,.74,.55).normalize();
@@ -679,6 +679,34 @@ function cityMaterial(atmos,shadowSize=4096){
 }
 const colorTable=new Map();
 function channels(c){if(Array.isArray(c))return c;if(!colorTable.has(c)){let v=typeof c==='string'?parseInt(c.replace('#',''),16):c;colorTable.set(c,[(v>>16)/255,(v>>8&255)/255,(v&255)/255])}return colorTable.get(c)}
+// Phones reload the tab when the city takes too much memory.
+const phone=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
+function uploaded(){this.array=null}
+// Positions stay readable for building damage. The rest is packed smaller, and
+// phones drop their copy once the graphics chip has it.
+function cityGeometry(v,indices,keepAttributes=false){
+ const n=v.length/12,pos=new Float32Array(n*3),rest=new Float32Array(n*3),normal=new Int8Array(n*4);
+ let plain=true;
+ for(let i=0;i<n;i++)for(let k=8;k<11;k++){const c=v[i*12+k];if(!(c>=0&&c<=1))plain=false}
+ const tint=plain?new Uint8Array(n*4):new Float32Array(n*4);
+ for(let i=0,o=0;i<n;i++,o+=12){
+  for(let k=0;k<3;k++){
+   pos[i*3+k]=v[o+k];normal[i*4+k]=Math.round(v[o+3+k]*127);
+   tint[i*4+k]=plain?Math.round(v[o+8+k]*255):v[o+8+k];
+  }
+  rest[i*3]=v[o+6];rest[i*3+1]=v[o+7];rest[i*3+2]=v[o+11];
+ }
+ const g=new T.BufferGeometry(),P=new T.InterleavedBuffer(pos,3),R=new T.InterleavedBuffer(rest,3),
+  N=new T.InterleavedBuffer(normal,4),C=new T.InterleavedBuffer(tint,4);
+ g.setAttribute('position',new T.InterleavedBufferAttribute(P,3,0));
+ g.setAttribute('normal',new T.InterleavedBufferAttribute(N,3,0,true));
+ g.setAttribute('uv',new T.InterleavedBufferAttribute(R,2,0));
+ g.setAttribute('tint',new T.InterleavedBufferAttribute(C,3,0,plain));
+ g.setAttribute('surface',new T.InterleavedBufferAttribute(R,1,2));
+ g.setIndex(indices);g.computeBoundingSphere();g.userData.cityBatch=true;
+ if(phone&&!keepAttributes)for(const b of [R,N,C])b.onUpload(uploaded);
+ return g;
+}
 class MeshBatch{
  constructor(){this.v=[];this.i=[]}
  triangle(a,b,c,col){
@@ -712,11 +740,9 @@ class MeshBatch{
    if(rt>0)this.quad(v2,v1,[x,b+h,z],[x,b+h,z],c,-1,1,1,[0,1,0]);
   }
  }
- finish(scene,mat){
+ finish(scene,mat,keepAttributes=false){
   if(!this.v.length)return;
-  let g=new T.BufferGeometry(),buf=new T.InterleavedBuffer(new Float32Array(this.v),12);
-  for(let [name,n,a] of [['position',3,0],['normal',3,3],['uv',2,6],['tint',3,8],['surface',1,11]])g.setAttribute(name,new T.InterleavedBufferAttribute(buf,n,a));
-  g.setIndex(this.i);g.computeBoundingSphere();let m=new T.Mesh(g,mat);scene.add(m);
+  const g=cityGeometry(this.v,this.i,keepAttributes);let m=new T.Mesh(g,mat);scene.add(m);
   if(this.signFrames){m.userData.signFrames=this.signFrames;this.signFrames=null}
   this.v=[];this.i=[];return m;
  }

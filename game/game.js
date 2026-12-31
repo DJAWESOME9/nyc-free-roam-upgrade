@@ -2,6 +2,8 @@
 function boot(){
  const canvas=$('game'),renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xa4ccde);
+ // Phones drop their copy of the city after upload, so a lost context needs a reload.
+ if(matchMedia('(pointer:coarse)').matches)canvas.addEventListener('webglcontextrestored',()=>location.reload());
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(51,innerWidth/innerHeight,.19,17500);
  const atmosphere=makeAtmosphere(scene,renderer,camera),city=(realNY?realCity:createCity)(scene,renderer,atmosphere);
  const weather=weatherSystem(scene,camera,atmosphere);
@@ -380,6 +382,15 @@ function boot(){
   }else if(!road&&!city.onLand(x,z))return null;
   return y;
  }
+ // Is another vehicle standing on this spot? Uses the car's own outline, so traffic in
+ // the next lane and wrecks the monster truck has flattened don't count.
+ function carAt(x,z){
+  return life.nearby.some(a=>{
+   if(a.wreck&&a.model?.scale.y<.6)return false;
+   const dx=x-a.x,dz=z-a.z,c=Math.cos(a.yaw||0),s=Math.sin(a.yaw||0);
+   return Math.abs(dx*c+dz*s)<1.15&&Math.abs(dx*s-dz*c)<2.4;
+  });
+ }
  function switchSeat(enter,forcedSide=0){
   if(p.towing)return;
   if(transfer||p.restrained||p.crashed||!p.health||p.ride||world.job&&!forcedSide)return;
@@ -392,10 +403,21 @@ function boot(){
   const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
   const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
   const preferred=enter&&((p.x-car.x)*c+(p.z-car.z)*s)>0?1:-1;
-  for(const side of forcedSide?[forcedSide]:[preferred,-preferred]){
-   const x=car.x+side*1.94*c,z=car.z+side*1.94*s;
-   if(!allowed(x,z,.38)||city.obstacle((x+car.x)/2,(z+car.z)/2,.32)>car.y+.15||seatFooting(x,z,car.y)===null||
-      life.nearby.some(a=>Math.hypot(a.x-x,a.z-z)<1.55))continue;
+  // Try the doors, then other spots around the car, then the doors again ignoring
+  // traffic. Only walls and drops on every side can keep the driver in.
+  const sides=forcedSide?[forcedSide]:[preferred,-preferred];
+  const tries=sides.map(side=>[side,0,true]);
+  if(!forcedSide)for(const [lat,along] of [[2.7,0],[1.94,-1.9],[1.94,1.9],[2.7,-1.9],[2.7,1.9],[0,-3.9],[0,3.9]])
+   for(const side of lat?sides:[preferred])tries.push([lat?side*lat/1.94:0,along,true]);
+  if(!forcedSide)tries.push(...sides.map(side=>[side,0,false]));
+  // Getting back in always works from where the player is standing.
+  if(enter)tries.push([preferred,null,false]);
+  for(const [reach,along,traffic] of tries){
+   const here=along===null;
+   const x=here?p.x:car.x+reach*1.94*c+(along?along*s:0),z=here?p.z:car.z+reach*1.94*s-(along?along*c:0);
+   const side=reach<0?-1:reach>0?1:preferred;
+   if(!here&&(!allowed(x,z,.38)||city.obstacle((x+car.x)/2,(z+car.z)/2,.32)>car.y+.15||seatFooting(x,z,car.y)===null||
+      traffic&&carAt(x,z)))continue;
    if(!enter){
     world.rememberCar();parkedCar=car;
     Object.assign(p,{mode:0,x,z,close:false,orbit:0,pitch:0,view:car.yaw});
@@ -412,8 +434,7 @@ function boot(){
   const side=(officer.x-p.x)*c+(officer.z-p.z)*s>0?1:-1;
   for(const door of [side,-side]){
    const x=p.x+door*1.94*c,z=p.z+door*1.94*s;
-   if(allowed(x,z,.38)&&seatFooting(x,z,p.y)!==null&&
-      !life.nearby.some(a=>Math.hypot(a.x-x,a.z-z)<1.55))return door;
+   if(allowed(x,z,.38)&&seatFooting(x,z,p.y)!==null&&!carAt(x,z))return door;
   }
   return side;
  };

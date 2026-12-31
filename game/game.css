@@ -754,3 +754,6 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 #storeLock button:focus-visible{outline:2px solid #ffcc76}
 #heist .cctvStatus{display:block;margin-top:7px;color:#fbca84;font:650 11px DM,Arial,sans-serif;letter-spacing:.07em}
 #heist .cctvStatus[hidden]{display:none}
+/* Keep the skateboard button clear of Boost and Jump on phones. */
+@media(pointer:coarse){#skateBtn{left:22px;right:auto!important;bottom:222px!important;min-height:44px}}
+@media(pointer:coarse) and (orientation:landscape){#skateBtn{left:126px;bottom:30px!important}}

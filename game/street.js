@@ -50,14 +50,16 @@ function breakableMeshes(scene,mat,ground){
   }
   const ob={x,z,w:w/2,d:d/2,u,v,base,h:base+h,breakSpeed};
   ob.breakApart=(nx,nz,speed)=>{
-   const geometry=tile.mesh.geometry,vertices=geometry.attributes.position.data.array;
+   const geometry=tile.mesh.geometry;
+   const {position,normal,uv,tint,surface}=geometry.attributes;
    const indices=geometry.index,vertexOffset=vertexStart/12;
    const piece=new MeshBatch();
-   piece.v=Array.from(vertices.subarray(vertexStart,vertexEnd));
-   piece.i=Array.from(indices.array.subarray(indexStart,indexEnd),i=>i-vertexOffset);
-   for(let i=0;i<piece.v.length;i+=12){
-    piece.v[i]-=x;piece.v[i+1]-=base;piece.v[i+2]-=z;
+   for(let i=vertexOffset;i<vertexEnd/12;i++){
+    piece.v.push(position.getX(i)-x,position.getY(i)-base,position.getZ(i)-z,
+     normal.getX(i),normal.getY(i),normal.getZ(i),uv.getX(i),uv.getY(i),
+     tint.getX(i),tint.getY(i),tint.getZ(i),surface.getX(i));
    }
+   piece.i=Array.from(indices.array.subarray(indexStart,indexEnd),i=>i-vertexOffset);
    // Collapse the old faces without shifting the index ranges of neighboring props.
    indices.array.fill(vertexOffset,indexStart,indexEnd);
    indices.addUpdateRange(indexStart,indexEnd-indexStart);
@@ -73,7 +75,7 @@ function breakableMeshes(scene,mat,ground){
  }
  function finish(){
   for(const tile of tiles.values()){
-   tile.mesh=tile.batch.finish(scene,mat);
+   tile.mesh=tile.batch.finish(scene,mat,true);
    tile.batch=null;
    tile.mesh.geometry.index.setUsage(T.DynamicDrawUsage);
   }
@@ -374,7 +376,7 @@ function createStreet(scene, city, nightT, garbageSound) {
     const ave=i===-2&&j>=-5&&j<=-3?'7 Av':j>=4?(lower[i+6]||'Broadway'):(avenues[i+6]||'5 Av');
     return [ave,j>=0?downtown[j]||'South St':number+' St'];
   }
-  const cv=document.createElement('canvas');const size=realNY?4096:2048;cv.width=cv.height=size;const g=cv.getContext('2d');
+  const cv=document.createElement('canvas');const size=realNY?4096:2048,shrink=matchMedia('(pointer:coarse)').matches?size/2048:1;cv.width=cv.height=size/shrink;const g=cv.getContext('2d');g.scale(1/shrink,1/shrink);
   const tiles=new Map();
   function label(name) {
     if(tiles.has(name))return tiles.get(name);

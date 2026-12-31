@@ -156,6 +156,17 @@
     return car;
   }
   // Monster truck: a lifted pickup shell over an open chassis on four giant tyres.
+  // Has a car been stuck in one spot far longer than a red light? Off screen it is
+  // recycled sooner, on screen only after a long wait.
+  function jammed(car,x,z,time,seen){
+    let a=car.anchor;
+    if(!a||time-a.last>1||(x-a.x)**2+(z-a.z)**2>9)a=car.anchor={x,z,since:time,last:time};
+    a.last=time;
+    if(car.disabled||car.driverLeft||car.pullOver||car.jacking||car.damageParts?.flat)return false;
+    const held=time-a.since;
+    return held>35||held>18&&!seen;
+  }
+  root.trafficJammed=jammed;
   function createMonster(style){
     const paintColor=garageCars[style].color;
     const car=group(),body=group(),wheels=[],pivots=[];car.add(body);
@@ -3140,6 +3151,9 @@
             const x=r.horiz?position:line+offset,z=r.horiz?line+offset:position;
             const d2=(px-x)**2+(pz-z)**2;
             if(d2>reach*reach||car.onPursuit||time<car.returnAt||!hasCamera&&!safeToShow(car,x-px,z-pz,d2))continue;
+            if(dt>0&&jammed(car,x,z,time,!hasCamera||inCamera(x,.9,z,3))){
+              car.returnAt=time+20;car.towYield=null;car.body=null;car.anchor=null;car.speed=0;continue;
+            }
             if(d2<bodyRange*bodyRange){
               const local=b||makeBody(car,r,lane);align(local);contacts.push(local);
             }else drawCar(r,lane,car,x,z,d2,b?.angle||0);
