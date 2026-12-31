@@ -1,6 +1,11 @@
 'use strict';
 const pedestrianYieldSpeed=4;
 
+function trafficSteer(offset,target,dt,travel){
+ const limit=Math.min(dt*3.4,Math.abs(travel)*.65);
+ return Math.max(-limit,Math.min(limit,(target-offset)*(1-Math.exp(-dt*4))));
+}
+
 function trafficActive(car,time){
  return !car.onPursuit&&!(time<car.returnAt);
 }
@@ -32,7 +37,7 @@ function finishTrafficRoute(car,nextU,length,time,exitVisible){
 function restartTrafficRoute(car,cars,time,entryClear,speed){
  if(!entryClear||cars.some(other=>other!==car&&!other.routeFinished&&trafficActive(other,time)&&other.u<8))return;
  car.routeFinished=false;car.u=0;car.speed=speed;
- car.body=null;car.bypass=null;
+ car.body=null;car.bypass=null;car.backingOut=false;
 }
 
 // Directed lane segments. Keep simulation local, and recycle only outside view.
@@ -97,7 +102,7 @@ function manhattanTraffic(streets,random,makeCar){
    }
    const exit=remaining>=stop-.001?c.exit:null;
    let right=Infinity,left=Infinity,pass=false,pedestrianGap=Infinity;
-   let behindStopped=null,rightRearClear=true,leftRearClear=true;
+   let behindStopped=null,rearRoom=Infinity,rightRearClear=true,leftRearClear=true;
    function avoid(x,z,clearance=5.8,speed=0,onFoot=false,stopped=false){
     if(stopped){
      const along=(x-c.x)*e.dx+(z-c.z)*e.dz,side=(z-c.z)*e.dx-(x-c.x)*e.dz;
@@ -106,7 +111,7 @@ function manhattanTraffic(streets,random,makeCar){
       c.passing=true;
       if(Math.abs(side)>=2.24)return;
      }
-     if(along>0&&along<clearance+3.5&&Math.abs(side)<2.24)behindStopped=lateral;
+     if(along>0&&along<clearance+8&&Math.abs(side)<2.24)behindStopped=lateral;
     }
     function limitGap(distance){
      if(onFoot)pedestrianGap=Math.min(pedestrianGap,distance);
@@ -120,6 +125,7 @@ function manhattanTraffic(streets,random,makeCar){
     const dx=x-c.x,dz=z-c.z,along=dx*e.dx+dz*e.dz;
     if(along>=35||along<=-Math.max(clearance+1,5+(speed-c.speed)*1.45))return;
     const lateral=dz*e.dx-dx*e.dz;
+    if(along<=0&&Math.abs(lateral)<3)rearRoom=Math.min(rearRoom,-along-clearance);
     if(along>0&&Math.abs(lateral)<2.3)limitGap(along-clearance);
     if(!multi)return;
     const across=lateral+c.offset+(c.drift||0);
@@ -166,7 +172,6 @@ function manhattanTraffic(streets,random,makeCar){
     if(a!==c&&(a.u>c.u||a.u===c.u&&c.lane>a.lane))gap=Math.min(gap,a.u-c.u-5.8);
    }
    if(c.towYield&&(!truck||Math.hypot(c.x-truck.x,c.z-truck.z)>18))c.towYield=null;
-   if(c.towYield)gap=0;
    // Stuck behind a stopped car on a green light: pull out and pass it.
    c.held=behindStopped!==null&&!red&&c.speed<1&&!c.disabled&&!c.damageParts?.flat?(c.held||0)+dt:0;
    if(!multi&&c.held>2.5&&!c.around&&remaining>stop+5){
@@ -189,22 +194,39 @@ function manhattanTraffic(streets,random,makeCar){
    const laneOffset=laneCenter(e.r,c.lane)*Math.min(1,straight?1:remaining/9,c.straightEntry?1:c.u/9);
    const dodge=clamp(laneOffset+(c.alert?.offset||0),-e.r.width/2+1.1,e.r.width/2-1.1);
    const offset=c.towYield?.offset??c.around?.offset??dodge;
-   c.offset+=clamp((offset-c.offset)*(1-Math.exp(-dt*4)),-dt*3.4,dt*3.4);
    const flat=c.damageParts?.flat;
    if(flat)vehicleDamage.step(c,dt,c.speed,player?.weather==='Rain');
    // Brake for pedestrians, but let a fast car carry momentum into foot contact.
    const brakingGap=Math.min(gap,pedestrianGap);
-   const target=flat||c.disabled||c.driverLeft||c.pullOver?0:Math.min(c.alert?.speed??Infinity,c.around?(Math.abs(c.offset-c.around.offset)>.9?1.2:5):c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
+   const steering=Math.abs(offset-c.offset)>.12;
+   const yielding=c.towYield||c.alert?.speed===0;
+   const canDrive=!flat&&!c.disabled&&!c.driverLeft&&!c.pullOver;
+   const target=!canDrive?0:Math.min(yielding?(steering?2:0):c.alert?.speed??Infinity,c.around?5:c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
    c.speed+=clamp(target-c.speed,-dt*(flat?c.damageParts.drag:10),dt*3.4);
    if(c.speed<=pedestrianYieldSpeed)gap=brakingGap;
-   c.u+=Math.min(dt*c.speed,Math.max(0,gap));
+   let travel=Math.min(dt*c.speed,Math.max(0,gap));
+   // A stopped driver can back up to steer around a blockage before the stop line.
+   const backingRoom=3;
+   const clearOfSignal=!red||remaining>stop+backingRoom;
+   c.backingOut=steering&&behindStopped!==null&&(c.around||multi&&c.lane)&&
+    clearOfSignal&&canDrive&&!yielding&&pedestrianGap>0&&rearRoom>0&&(c.backingOut?gap<backingRoom:gap<.02);
+   if(c.backingOut){
+    travel=-Math.min(dt*1.8,c.u,rearRoom);
+    c.speed=0;
+   }
+   const shift=trafficSteer(c.offset,offset,dt,travel);
+   c.offset+=shift;
+   c.u+=travel;
    c.wait=!e.next.length&&remaining<3.1?c.wait+dt:0;
    if(c.u>=e.r.len&&e.next.length){
     const next=c.exit||e.next[0];c.exit=null;
     c.straightEntry=next.dx*e.dx+next.dz*e.dz>.99;
     e.cars.delete(c);next.cars.add(c);c.e=next;c.u-=e.r.len;
    }
-   const a=c.e,angle=Math.atan2(a.dx,-a.dz)-c.yaw;
+   const steer=travel===0?0:Math.atan2(shift*Math.sign(travel),Math.abs(travel));
+   c.vx=dt>0?(e.dx*travel-e.dz*shift)/dt:0;
+   c.vz=dt>0?(e.dz*travel+e.dx*shift)/dt:0;
+   const a=c.e,angle=Math.atan2(a.dx,-a.dz)+steer-c.yaw;
    c.yaw+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*7));
    const lateral=c.offset+(c.drift||0);
    c.x=a.x+a.dx*c.u-a.dz*lateral;c.z=a.z+a.dz*c.u+a.dx*lateral;

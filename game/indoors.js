@@ -212,7 +212,7 @@ function fitStoreAlley(scene,city,place,spec){
 }
 // Build only the room being visited. Static furnishings share geometry by finish.
 function roomScene(place,floor,style,top=0,serviceCar=null){
- const scene=new T.Scene(),walls=[],directory=[],motion=[],guests=[],batches=new Map(),signs=new Map();
+ const scene=new T.Scene(),walls=[],directory=[],motion=[],guests=[],registers=[],batches=new Map(),signs=new Map();
  const color=new T.Color(),matrix=new T.Object3D(),random=seeded(371+Math.round(Math.abs(place.x*17+place.z*7)));
  const mall=place.kind==='Mall'&&shoppingCenters[place.name];
  const white=0xf8f5eb,ink=0x202936,brass=0xc39352,wood=0x91583a;
@@ -334,7 +334,34 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    for(let i=0;i<items;i++)box(x+((i+.5)/items-.5)*width,y+.55*j+.21,z,width/items*.74,.16+.29*random(),depth*.73,colors[Math.floor(random()*6)]);
   }
  }
- const kit={scene,walls,wall:block,box,orb,drum,beam,sign,stop,guest,plant,chair,table,shelf,random,motion,white,ink,brass,wood,fit:!!place.embed&&!floor,upper:floor>0&&!mall};
+ function checkout(x,y,z,side,cashierX,floorY,uniform){
+  const cashier=guest(cashierX,floorY,z,0,side*PI/2,['','','STAFF',uniform,0x1b2534,0xffdc85,'apron']);
+  cashier.name='Store clerk';
+  const drawer=new T.Mesh(new T.BoxGeometry(.46,.13,.62),new T.MeshStandardMaterial({color:ink}));
+  drawer.position.set(x,y+.065,z);scene.add(drawer);
+  box(x-.13*side,y+.13,z,.18,.035,.52,0x65727a);
+  box(x+.12*side,y+.13,z,.18,.29,.48,ink);
+  box(x+.017*side,y+.24,z,.028,.15,.37,0x8ac4b5,false,1);
+  const phone=new T.Mesh(new T.BoxGeometry(.067,.125,.018),drawer.material);
+  phone.position.set(.015,.02,0);phone.visible=false;
+  cashier.sockets.hands[1].add(phone);
+  const ear=new T.Vector3();
+  let age=Infinity;
+  const setEmpty=empty=>drawer.position.x=x-(empty?.23:0)*side;
+  registers.push({id:registers.length,x,y:floorY,z,side,setEmpty,take(){setEmpty(true);age=0}});
+  motion.push((t,dt)=>{
+   if(age>=4.5)return;
+   age+=dt;
+   const duck=T.MathUtils.smoothstep(age,0,.25)*(1-.5*T.MathUtils.smoothstep(age,.45,1.1))*(1-T.MathUtils.smoothstep(age,4.1,4.5));
+   const call=T.MathUtils.smoothstep(age,.45,1.1)*(1-T.MathUtils.smoothstep(age,4.1,4.5));
+   phone.visible=cashier.visible&&call>.1&&Math.abs(cashier.rotation.x)<.5;
+   if(phone.visible||duck&&Math.abs(cashier.rotation.x)<.5){
+    cashier.userData.update(t,dt,0,0,{crouch:duck});
+    cashier.userData.reachFor(cashier.localToWorld(ear.set(-.13,1.6-.44*duck,.02)),1,call);
+   }
+  });
+ }
+ const kit={scene,walls,wall:block,box,orb,drum,beam,sign,stop,guest,checkout,plant,chair,table,shelf,random,motion,white,ink,brass,wood,fit:!!place.embed&&!floor,upper:floor>0&&!mall};
  const layout=mall?shoppingHall(kit,mall,place):buildingRooms(kit,place,floor,style,serviceCar);
  const D=layout.depth,door=layout.store?.response.door||roomDoor(kit,D,!!layout.bay);
  const elevator=top>0&&!mall&&!layout.store&&!['Airport','Station','Observation deck'].includes(place.kind)?roomLift(kit,D,floor,top):null;
@@ -547,7 +574,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    drawBayVehicle(truck,pose.truckOffset,0,0,()=>renderer.render(scene,camera));
   });
  }
- const api={compose:null,onWalkerBump:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,go,here,arrive,nearExit,openExit,preview,blocksSound,shotImpact,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+ const api={compose:null,onWalkerBump:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,registers,go,here,arrive,nearExit,openExit,preview,blocksSound,shotImpact,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
   restorePose(pose){
    if(!pose)return;
    const {x:X,y:Y,z:Z,yaw:heading,pitch:look}=pose;
@@ -557,8 +584,8 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    x=X;y=h;z=Z;yaw=heading;pitch=clamp(look,-.98,.98);
    forward=side=0;
   },
-  render(camera,renderer,t,dt,dir,strafe,turn,drag,lift,run=false,weapon=null,avatar,crouch=0,deathAge=null,deathHeading=yaw){
-   if(deathAge!==null)forward=side=0;
+  render(camera,renderer,t,dt,dir,strafe,turn,drag,lift,run=false,weapon=null,avatar,crouch=0,deathAge=null,deathHeading=yaw,registerGrab=null){
+   if(deathAge!==null||registerGrab)forward=side=0;
    yaw+=turn*dt*2.06+drag;pitch=clamp(pitch+lift,-.98,.98);
    const speed=(crouch>.05?2.75*(1-.53*crouch):run?8.25:2.75)/Math.max(1,Math.hypot(dir,strafe));
    const blend=1-Math.exp(-dt*(dir||strafe?12:17));
@@ -626,6 +653,12 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    avatar.userData.aimPitch=pitch;avatar.userData.aimYaw=0;
    avatar.userData.lower=weapon?1-weapon.draw:1;avatar.userData.loadPose=avatar.userData.reach=0;
    avatar.userData.update(t,dt,v,0,{sideSpeed:dx*c+dz*s,turnInput:turn,footHeight,crouch});
+   if(registerGrab){
+    const {register,elapsed}=registerGrab;
+    avatar.rotation.y=-Math.atan2(register.x-x,z-register.z);
+    const bend=.65*T.MathUtils.smoothstep(elapsed,0,.22)*(1-T.MathUtils.smoothstep(elapsed,.63,.85));
+    avatar.userData.lootPose(bend,Math.sin(elapsed*17)*bend);
+   }
    if(deathAge!==null)avatar.userData.collapse(deathAge,y,yaw,.42,deathHeading,
     (X,Z)=>walkHeight(X,Z)!==null);
    avatar.visible=true;

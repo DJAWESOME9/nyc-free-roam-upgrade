@@ -20,7 +20,12 @@ module.exports=async(page,assert)=>{
   prepare();
   shot(.9,1.2,0,false);
   if(u.damageParts)throw Error('Aim probe applied damage');
-  shot(.9,1.2,0);shot(.94,.34,-1.42);shot(.94,.34,-1.42);
+  shot(.9,1.2,0);
+  const crack=Array.from(u.damageParts.panes.values())[0];
+  const initialCrack=crack.level;
+  shot(.9,1.2,0);const expandedCrack=crack.level;
+  shot(.9,1.2,0);const brokenPane=crack.level===1;
+  shot(.94,.34,-1.42);shot(.94,.34,-1.42);
   const intact=[u.hp,u.damageParts.glass.size,u.damageParts.tires.size];
   run(10);const rolling=u.speed;
   run(100);const stopped=[u.speed,u.model.visible,u.x-p.x];
@@ -29,9 +34,10 @@ module.exports=async(page,assert)=>{
   for(let i=0;i<5;i++)shot(0,.71,-2.22);
   run(105);
   const engine=[u.engineOut,u.speed,u.model.visible,u.hp],smokeStarted=u.smokeAt>0;
-  shot(0,.78,.5);run(4);
-  const burning=u.burnUntil>t;
-  run(130);
+  const hissing=u.heat?.fireAt>t&&!u.burnUntil;
+  shot(0,.78,.5);run(84);
+  const burning=u.burnUntil>t&&u.model.visible;
+  run(216);
   const exploded=!u.model.visible,armorHidden=document.querySelector('#targetArmor').hidden;
   prepare();
   const officer=r.exitCruiser(u,-1,t)||r.exitCruiser(u,1,t);
@@ -60,11 +66,36 @@ module.exports=async(page,assert)=>{
   const roles=[!advance.driver?.cover&&advance.driver?.phase==='run',
    cover.driver?.cover&&cover.driver.door.visible&&Math.abs(cover.driver.door.rotation.y)>.5&&cover.driver.gun.visible,
    !reserve.parked&&!reserve.driver?.phase];
-  return {intact,rolling,stopped,body,engine,burning,exploded,smokeStarted,slowPhase,fastPhase,stagger,armorHidden,roles};
+  return {initialCrack,expandedCrack,brokenPane,intact,rolling,stopped,body,engine,hissing,burning,exploded,smokeStarted,slowPhase,fastPhase,stagger,armorHidden,roles};
  });
  console.log(result);
+ assert(result.initialCrack>0&&result.expandedCrack>result.initialCrack&&result.brokenPane);
  assert.deepEqual(result.intact,[100,1,1]);assert(result.rolling>0&&result.rolling<14);
  assert(result.stopped[0]===0&&result.stopped[1]&&result.stopped[2]>.05);
- assert.equal(result.body,90);assert.deepEqual(result.engine,[true,0,true,40]);assert(result.armorHidden);assert(result.smokeStarted);assert(result.burning);assert(result.exploded);
+ assert.equal(result.body,90);assert.deepEqual(result.engine,[true,0,true,40]);assert(result.armorHidden);assert(result.smokeStarted);assert(result.hissing);assert(result.burning);assert(result.exploded);
  assert.equal(result.slowPhase,'run');assert(['back','enter'].includes(result.fastPhase));assert(result.stagger);assert.deepEqual(result.roles,[true,true,true]);
+ const player=await page.evaluate(()=>{
+  const {p,mode,render,life,renderer,models}=test;
+  renderer.render=()=>{};
+  mode(1,true);
+  const events=[],fx=life.vehicleFX;
+  fx.hiss=()=>events.push('hiss');
+  fx.smoke=(x,y,z,vx,vz,stage)=>events.push(stage);
+  const tick=seconds=>{for(let i=0;i<Math.round(seconds*20);i++)render(.05)};
+  Object.assign(p,{police:false,health:100,damage:.9,crashDamage:{engine:.91,fl:0,fr:0,rl:0,rr:0}});
+  const baseline=life.wrecks.active.length;
+  tick(1);
+  const warning=events.includes('hiss')&&events.includes('steam')&&!events.includes('fire')&&p.disabled;
+  mode(0);tick(1.3);
+  const exited=p.mode===0&&test.parked?.heat?.fireAt!=null&&models[1].visible;
+  tick(3.5);
+  const fire=events.includes('fire')&&life.wrecks.active.length===baseline&&models[1].visible;
+  tick(5);
+  const wreck=life.wrecks.active.at(-1);
+  return {warning,exited,fire,explosion:life.wrecks.active.length===baseline+1&&!test.parked&&!models[1].visible,
+   wreckParts:wreck?.model.children.length||0};
+ });
+ console.log('Player vehicle warning, exit, and blast',player);
+ assert(player.warning&&player.exited&&player.fire&&player.explosion&&player.wreckParts>10);
+
 };

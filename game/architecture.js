@@ -630,13 +630,15 @@ function cityMaterial(atmos,shadowSize=phone?2048:4096){
     float wet=pow(1.-clamp(V.y,0.,1.),3.)*(.32+.55*patchiness);
     float stripe=pow(max(.0,cos(W.x*.48+W.z*.29+patchiness*.55)),12.);
     vec3 sky=mix(vec3(.40,.52,.62),vec3(.035,.065,.12),nightT);
-    c=mix(c*.63,sky,wet)+wet*stripe*nightT*vec3(.52,.31,.13);
+    c=mix(c,mix(c*.63,sky,wet)+wet*stripe*nightT*vec3(.52,.31,.13),weather.x);
    }
    float sunward=pow(max(0.,dot(-V,sunDir)),5.);
    vec3 fog=mix(vec3(.64,.742,.838),vec3(1.,.794,.597),sunward*.84);
+   fog=mix(fog,vec3(.53,.59,.66),weather.x);
+   fog=mix(fog,vec3(.70,.75,.79),weather.y);
    fog=mix(fog,vec3(.012,.019,.042),nightT);
    float fd=dist*max(.00015,.000258-W.y*.00000012);
-   fd*=1.+weather.x*3.+weather.y*10.;
+   fd*=1.+weather.x*2.1+weather.y*5.7;
    float f=1.-exp(-fd*(fd+.28));
    f=max(f,nightT*.72*smoothstep(650.,2100.,dist));
    c=mix(c,fog,f);

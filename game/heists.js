@@ -1059,7 +1059,8 @@ function heistSystem(api){
   3:s=>({a:scoreDoor(s.bank),text:'Hit '+scoreDoor(s.bank)?.name+'. Draw on the cashier when you are ready.'})
  };
  // Car orders: jack the body style Vince asks for and drive it to his garage before the clock runs out.
- let boost=null,race=null;
+ const orderCooldown=5*60*1000,dropoffRadius=30;
+ let boost=null,race=null,orderVince=null;
  const turf=turfSystem({clearSave:()=>api.clearActivitySave('side'),p,city:api.city,scene:api.scene,life:api.life,road:api.road,say:api.say,hurt:api.hurt,gunshot:api.gunshot,ammo:api.ammo,
   mark:a=>api.mark(a),clearGPS:()=>api.clearGPS(),radio:(who,line)=>radio(who,line),result:(...a)=>result(...a),
   win(pay,bodies){
@@ -1084,10 +1085,10 @@ function heistSystem(api){
   pay(amount){if(!p.lifeMode)api.data.lootTotal=(api.data.lootTotal||0)+amount;earn(amount,'Story bonus')},
   // Each chapter starts the same job the phone would.
   start:{
-   car(){if(api.job)return busy();endRace();return startBoost(true)},
+   car(){if(api.job)return busy();return startBoost(true)},
    race(){if(api.job)return busy();startRace()},
-   turf(){if(api.job)return busy();if(!api.arm())return false;endRace();boost=null;truck.cancel();turf.start()},
-   truck(){if(api.job)return busy();if(!api.arm())return false;endRace();boost=null;turf.cancel();truck.start()},
+   turf(){if(api.job)return busy();if(!api.arm())return false;endRace();endBoost();truck.cancel();turf.start()},
+   truck(){if(api.job)return busy();if(!api.arm())return false;endRace();endBoost();turf.cancel();truck.start()},
    score(){if(api.job)return busy();if(score())return api.mark(steps[score().step](score()).a);startScore()},
    bounty(){if(api.job)return busy();api.openApp('Bounties')},
    crusher(){if(api.job)return busy();api.openApp('Garage')},
@@ -1119,7 +1120,7 @@ function heistSystem(api){
   }
   if(points.length<3)return api.say('No room for a race here · Move closer to the middle of town');
   const limit=Math.round(18+length/13);
-  boost=null;race={points,next:0,limit,left:limit,started:false};
+  endBoost();race={points,next:0,limit,left:limit,started:false};
   radio('DEZ','One lap. You’ve got '+limit+' seconds. The clock starts when you roll.');
   // On foot, your car is brought round to the curb.
   if(p.mode===0){if(api.inside)api.mark(points[0]);api.getaway();radio('DEZ','Car’s at the curb. You’ve got '+limit+' seconds for the lap. Clock starts when you roll.')}
@@ -1145,30 +1146,88 @@ function heistSystem(api){
   earn(pay,'Street race');
   result(true,gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],['Target',r.limit+'s']],'Your take '+money(pay));
  }
- const orderType=b=>b.anyCar?'Any car':b.suv?'SUV':'Sedan';
+ const orderType=b=>b.anyCar?'Any stolen car':b.suv?'Stolen SUV':'Stolen sedan or taxi';
+ const orderRequest=b=>b.anyCar?'a stolen car':b.suv?'a stolen SUV':'a stolen sedan or taxi';
+ const orderWait=()=>Math.max(0,Math.ceil(((api.data.nextCarOrder||0)-Date.now())/1000));
+ const orderTime=seconds=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+ function checkOrderMessage(){
+  if(!api.data.nextCarOrder||orderWait())return;
+  delete api.data.nextCarOrder;
+  const body='I’ve got another car order ready. Check Missions when you’re free.';
+  api.message('Vince',body,'Missions');
+  if(radioBox.hidden)radio('TEXT FROM VINCE',body);
+  else api.say('New text from Vince · Car order ready');
+ }
+ function endBoost(){
+  if(!boost)return;
+  api.clearActivitySave('side');boost=null;api.clearGPS();goal.hidden=true;
+  if(orderVince)orderVince.visible=false;
+ }
+ function placeOrderVince(){
+  const a=boost.to;
+  const at=[2.8,-2.8,0].map(offset=>({x:a.x+a.v*offset,z:a.z-a.u*offset}))
+   .find(({x,z})=>api.city.onLand(x,z)&&api.city.obstacle(x,z,.5)<a.y+.1)||a;
+  if(!orderVince){
+   orderVince=createWalker(3,0,true);orderVince.name='Vince · Car order';api.scene.add(orderVince);
+  }
+  orderVince.position.set(at.x,a.y,at.z);orderVince.visible=false;
+ }
  function startBoost(anyCar=false){
+  if(boost){api.mark(boost.to);return false}
+  const wait=orderWait();
+  if(wait){api.say('Vince has another order in '+orderTime(wait));return false}
   const garages=doors.filter(a=>a.kind==='Garage'&&distance(a)>500).sort((a,b)=>distance(a)-distance(b));
   if(!garages.length){api.say('No buyer on this map');return false}
   const to=garages[Math.floor(Math.random()*Math.min(3,garages.length))],far=distance(to),suv=!anyCar&&Math.random()<.5;
+  endRace();truck.cancel();turf.cancel();fares.cancel();
   boost={to,anyCar,suv,pay:Math.round((2500+far*3)/50)*50,left:Math.round(90+far/9)};
-  radio('VINCE','I need '+(anyCar?'any car':suv?'an SUV':'a sedan')+' at '+to.name+'. Scratches come out of your pay.');
+  placeOrderVince();
+  radio('VINCE','I need '+(anyCar?'a stolen car':suv?'an SUV':'a sedan')+' at '+to.name+'. Park and come talk to me.');
   api.mark(to);
+ }
+ function matchesOrder(b){
+  if(!p.stolen||p.stolen===-1)return false;
+  return b.anyCar||p.carStyle===(b.suv?2:5);
+ }
+ const atDropoff=(b,car)=>Math.hypot(car.x-b.to.x,car.z-b.to.z)<=dropoffRadius&&Math.abs(car.y-b.to.y)<3;
+ function orderInteraction(){
+  if(!boost||boost.left<=0||run||api.job||api.inside||p.mode!==0||!p.grounded||p.changingSeat||p.boat||p.skate||
+     distance(orderVince.position)>2.5||Math.abs(p.y-orderVince.position.y)>1.4)return;
+  return ['Talk to Vince',finishBoost,controls.name('KeyE')];
+ }
+ function finishBoost(){
+  if(!orderInteraction())return;
+  const b=boost,car=p.parkedVehicle;
+  if(p.wanted)return radio('VINCE','Lose the police first.');
+  if(!matchesOrder(b)||!car||!atDropoff(b,car))return radio('VINCE','Park '+orderRequest(b)+' near the garage first.');
+  const cut=Math.round(b.pay*Math.min(1,car.damage||0)),net=b.pay-cut;
+  if(!api.handoverCar(car))return;
+  endBoost();
+  const d=api.data;
+  d.nextCarOrder=Date.now()+orderCooldown;
+  d.orders=(d.orders||0)+1;
+  if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+net;
+  earn(net,'Car order · '+b.to.name);save();
+  radio('VINCE','I’ll take it from here. I’ll text you when I have another order.');
+  result(true,'ORDER PASSED',b.to.name+' · '+(cut?'A few scratches':'Not a mark on it'),[['Price',money(b.pay)],['Damage',(cut?'−':'')+money(cut)]],'Your take '+money(net));
  }
  function boostTick(dt){
   const b=boost,driving=p.mode===1&&!p.ride&&!multiplayer.ride&&!p.changingSeat&&!p.crashed;
-  const right=b.anyCar?!garageCars[p.carStyle||0].bike:(b.suv?p.stolen===2:p.stolen===0||p.stolen===1);
   b.left-=dt;
   if(b.left<=0||!p.health){
-   api.clearActivitySave('side');boost=null;api.clearGPS();result(false,'ORDER LOST','Vince found another driver',[['Order',orderType(b)]],'$0');return;
+   endBoost();result(false,'ORDER LOST','Vince found another driver',[['Order',orderType(b)]],'$0');return;
   }
-  const near=distance(b.to),time=Math.floor(b.left/60)+':'+String(Math.floor(b.left%60)).padStart(2,'0');
-  put(goal.firstChild,'CAR ORDER · '+time+' · '+money(b.pay));
-  put(goal.children[1],!right||!driving?(b.anyCar?'Drive any car to ':'Jack '+(b.suv?'an SUV':'a sedan or taxi')+' and take it to ')+b.to.name+'.':near>30?'Deliver to '+b.to.name+' · '+gpsDistance(near)+(p.wanted?' · Lose the police first':''):p.wanted?'Lose the police first':'Stop the car to hand it over.');
-  if(!right||!driving||near>30||p.wanted||Math.abs(p.speed)>2)return;
-  const cut=Math.round(b.pay*Math.min(1,p.damage||0)),net=b.pay-cut;
-  api.clearActivitySave('side');boost=null;if(p.stolen!=null)p.stolen=-1;api.clearGPS();earn(net,'Car order · '+b.to.name);
-  const d=api.data;d.orders=(d.orders||0)+1;if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+net;save();
-  result(true,'ORDER PASSED',b.to.name+' · '+(cut?'A few scratches':'Not a mark on it'),[['Price',money(b.pay)],['Damage',(cut?'−':'')+money(cut)]],'Your take '+money(net));
+  const near=distance(b.to),car=driving?p:p.parkedVehicle;
+  orderVince.visible=!api.inside&&near<110;
+  if(orderVince.visible){
+   const at=orderVince.position;
+   orderVince.rotation.y=-Math.atan2(p.x-at.x,at.z-p.z);
+   orderVince.userData.update(-b.left,dt);
+  }
+  put(goal.firstChild,'CAR ORDER · '+orderTime(Math.ceil(b.left))+' · '+money(b.pay));
+  put(goal.children[1],!matchesOrder(b)?'Bring Vince '+orderRequest(b)+' at '+b.to.name+'.':
+   !car||!atDropoff(b,car)?'Deliver to '+b.to.name+' · '+gpsDistance(near):
+   p.wanted?'Lose the police first':driving?'Park, get out and talk to Vince outside the garage.':'Talk to Vince outside the garage.');
  }
  const nearest=(type,from)=>doors.filter(a=>a.kind===type).sort((a,b)=>Math.hypot(from.x-a.x,from.z-a.z)-Math.hypot(from.x-b.x,from.z-b.z))[0];
  function startScore(){
@@ -1239,7 +1298,7 @@ function heistSystem(api){
   if(s)row('Call it off','Step '+s.step+' of 3 in progress','Cancel',()=>{delete api.data.score;save();goal.hidden=true;close()});
   else row('Call Vince','Case a bank, get the gear, take four times the vault money','Start',()=>{close();startScore()});
   if(truck.active)row('Let the truck go','Call off the armored truck job','Cancel',()=>{truck.cancel();goal.hidden=true;close()});
-  else row('Armored truck','Run down a cash truck and crack it open · Up to '+money(20000),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.cancel();truck.start()});
+  else row('Armored truck','Run down a cash truck and crack it open · Up to '+money(20000),'Start',()=>{if(!api.arm())return;close();endRace();endBoost();turf.cancel();truck.start()});
  }
  function missionDirectory(){
   const d=api.data;
@@ -1274,11 +1333,15 @@ function heistSystem(api){
     });
   }
   if(turf.active)row('Back off the corner','Leave the Harbor Kings for later','Cancel',()=>{turf.cancel();goal.hidden=true;close()});
-  else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();boost=null;turf.start()});
+  else row('Turf war','Take a corner back from the Harbor Kings · Pays '+money(7500),'Start',()=>{if(!api.arm())return;close();endRace();endBoost();turf.start()});
   if(fares.active)row('Go off duty','Stop taking fares','Stop',()=>{fares.cancel();goal.hidden=true;close()});
-  else row('Fares','Pick people up and race them across town · Tips and streak bonuses'+(d.fares?' · '+d.fares+' driven':''),'Start',()=>{close();endRace();boost=null;turf.cancel();truck.cancel();fares.start()});
-  if(boost)row('Cancel the car order','Order · '+orderType(boost),'Cancel',()=>{boost=null;api.clearGPS();goal.hidden=true;close()});
-  else row('Car order','Jack the car Vince wants and deliver it against the clock','Start',()=>{close();endRace();startBoost()});
+  else row('Fares','Pick people up and race them across town · Tips and streak bonuses'+(d.fares?' · '+d.fares+' driven':''),'Start',()=>{close();endRace();endBoost();turf.cancel();truck.cancel();fares.start()});
+  const wait=orderWait();
+  if(boost)row('Cancel the car order','Order · '+orderType(boost),'Cancel',()=>{endBoost();close()});
+  else row('Car order',wait?'Vince has another order in '+orderTime(wait):'Bring Vince a stolen car and hand it over in person',wait?'Waiting':'Start',()=>{
+   if(orderWait()){api.say('Vince has another order in '+orderTime(orderWait()));return}
+   close();startBoost();
+  });
   if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
   else row('Street race','Dez sets a lap of the blocks · Gold pays '+money(5000)+(d.raceBest?' · Best '+d.raceBest.toFixed(1)+'s':''),'Start',()=>{close();startRace()});
   specialHeists(d);
@@ -1685,7 +1748,7 @@ function heistSystem(api){
    race=saved.race;api.mark(race.points[race.next]);showBeams();
   }else if(saved.boost){
    const to=doors.find(a=>a.b&&key(a)===saved.boost.to);
-   if(to){boost={...saved.boost,to};api.mark(to)}
+   if(to){boost={...saved.boost,to};placeOrderVince();api.mark(to)}
   }
  }
  function snapshot(){
@@ -2012,5 +2075,5 @@ function heistSystem(api){
   else if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code))api.keys.add(code);
   return true;
  }
- return {roomAction,interactDoor,tossCoin,updateCoinButton,tickLock,cancelLock,get picking(){return !!attempt},fareRadio,pickpocketRadio,snapshot,restore,sideSnapshot,restoreSide,truck,turf,tick:scoreTick,directory,missionDirectory,offer,plan,aimAtCashier,hitCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
+ return {orderInteraction,checkOrderMessage,endBoost,roomAction,interactDoor,tossCoin,updateCoinButton,tickLock,cancelLock,get picking(){return !!attempt},fareRadio,pickpocketRadio,snapshot,restore,sideSnapshot,restoreSide,truck,turf,tick:scoreTick,directory,missionDirectory,offer,plan,aimAtCashier,hitCashier,get weapon(){return run?.weapon},updateRoom,street,keyPress,finish,get run(){return run},get active(){return !!run},get grabbed(){return !!run?.response?.grabbed},get indoors(){return !!run&&run.phase!=='escape'}};
 }

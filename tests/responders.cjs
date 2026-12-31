@@ -1,7 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const T=require('../game/three.min.js'),clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
 const ctx=vm.createContext({T,THREE:T,window:{},clamp,PI:Math.PI,mix:(a,b,f)=>a+(b-a)*f,upland:()=>0,
- document:{createElement(){return {getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){},fillText(){}})}}},
+ document:{createElement(){return {getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},closePath(){},fill(){}})}}},
  cityLabel:()=>{},employers:{},navigationNetwork:()=>dest=>start=>[start,{x:300,y:0,z:0},dest]});
 for(const name of ['ground','medical','wrecks'])vm.runInContext(fs.readFileSync(__dirname+'/../game/'+name+'.js','utf8'),ctx);
 Object.assign(ctx,ctx.window);
@@ -16,7 +16,7 @@ console.log('Patrol body, markings, shared geometry and separate flash banks pas
 function setup(){
  const scene=new T.Scene(),city={ground:()=>0,venues:[{kind:'Hospital',x:600,y:0,z:0}]};
  const wrecks=ctx.wreckYard(scene,[]),med=ctx.medicalResponse(scene,city,wrecks);
- const p={x:0,y:0,z:0,reports:0,reportCrime(){this.reports++}};
+ const p={x:0,y:0,z:0,reports:0,reportCrime(){this.reports++},reportMurder(){this.reports++}};
  const ped={impact:{x:0,z:0,time:0,vx:0,vz:0,up:1.5,down:true}};
  med.report(ped);let t=0;
  const step=()=>{t+=.05;med.update(.05,t,p)};
@@ -50,13 +50,18 @@ function setup(){
  console.log('Paramedic hit, incident report and persistent fall passed');
 }
 {
- const {van,med,p,wrecks,time}=setup();
+ const {van,med,p,wrecks,time,step}=setup();
+ p.x=van.position.x-10;
  const aim=van.position.clone();aim.y+=1.6;
  assert(med.hit(aim,time(),false,true));assert.equal(van.userData.hp,120);
  for(let i=0;i<5;i++)assert.equal(med.hit(aim,time(),true,true,20),'damaged');
- assert.equal(med.hit(aim,time(),true,true,20),true);
- assert(!van.visible&&p.reports===6&&!p.ambulance);
- assert.equal(wrecks.active.length,1);assert(wrecks.blocks(aim));
+ assert.equal(med.hit(aim,time(),true,true,20),'damaged');
+ assert(van.visible&&p.reports===6&&!wrecks.active.length);
+ for(let i=0;i<95;i++)step();
+ assert(van.visible&&!wrecks.active.length);
+ for(let i=0;i<110;i++)step();
+ assert(!van.visible&&!p.ambulance);
+ assert.equal(wrecks.active.length,1);assert(wrecks.blocks(van.position.clone().add(new T.Vector3(0,1.6,0))));
  console.log('Ambulance damage, reporting and persistent full-size wreck passed');
 }
 {
@@ -104,8 +109,11 @@ console.log('Ambulance faces forward on eight headings, bends, gradients and dep
  p.x=van.position.x;
  const shoot=(x,y,z,apply=true)=>med.hit(van.localToWorld(new T.Vector3(x,y,z)),time(),apply,true,20);
  shoot(1.01,1.8,-2,false);assert(!van.getObjectByName('Impact marks'));
+ shoot(1.01,1.8,-2);assert.equal(med.lastHit,'Glass cracked');
+ const pane=van.getObjectByName('Cracked glass'),width=pane.scale.x;
+ shoot(1.01,1.8,-2);assert(pane.scale.x>width);
  shoot(1.01,1.8,-2);assert.equal(med.lastHit,'Glass shattered');
- shoot(.5,2,2.95);assert.equal(med.lastHit,'Glass shattered');
+ shoot(.5,2,2.95);assert.equal(med.lastHit,'Glass cracked');
  shoot(1.1,.4,-2);assert.equal(med.lastHit,'Tire punctured');assert.equal(van.userData.hp,120);
  const origin=van.position.clone();
  for(let i=0;i<45;i++)step();

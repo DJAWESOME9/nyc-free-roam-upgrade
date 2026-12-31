@@ -145,3 +145,34 @@ for(const [speed,width] of [[13,2],[25,.4]]){
  assert(contact.damage>0&&contact.hits===1);
 }
 console.log('Vehicle damage requires a harder impact against small props.');
+
+function crashScenario({position,velocity,rails=[],nearby=[]}){
+ const p={x:position.x,y:0,z:position.z,mode:1,yaw:0,carStyle:0};
+ const hits=[];
+ const physics=ctx.createPhysics({
+  real:true,ground:()=>0,obstacle:()=>-4,highway:()=>null,crossing:()=>null,rails,
+  closest:()=>({d:0,r:{width:8}})
+ },p,{nearby},{impact:hit=>hits.push(hit)});
+ Object.assign(p,position,velocity);
+ for(let i=0;i<30&&!hits.length;i++)physics.step(1/120);
+ assert.equal(hits.length,1);
+ return {p,hit:hits[0]};
+}
+const rail={x:0,z:0,w:.16,d:12,h:.52,rail:true};
+const scrape=crashScenario({position:{x:1.17,z:0},velocity:{vx:-4,vz:-24,speed:24},rails:[rail]});
+assert(scrape.hit.profile.scrape>.2&&scrape.hit.strength===0&&scrape.hit.glassShock===0);
+assert(scrape.p.damage<.025&&scrape.p.crashDamage===null&&!scrape.p.flatTires);
+
+const corner=crashScenario({position:{x:1.17,z:0},velocity:{vx:-32,vz:0},rails:[{...rail,z:-1.42,d:.22}]});
+assert(corner.p.flatTires&&corner.p.tireMask===1&&corner.p.crashDamage.fl>corner.p.crashDamage.fr);
+assert.equal(corner.p.crashDamage.engine,0);
+
+const landing=crashScenario({position:{x:0,y:.15,z:0,grounded:false,roll:.26},velocity:{vy:-23}});
+assert(landing.hit.profile.landing&&landing.p.crashDamage.fl>landing.p.crashDamage.fr);
+assert.equal(landing.p.crashDamage.engine,0);
+
+const rearEnd=crashScenario({position:{x:0,z:4.7},velocity:{vz:-24,speed:24},nearby:[{x:0,y:0,z:0,yaw:0}]});
+const headOn=crashScenario({position:{x:0,z:4.7},velocity:{vz:-24,speed:24},nearby:[{x:0,y:0,z:0,yaw:Math.PI,vz:9}]});
+assert(rearEnd.hit.targetPoint.z>2&&headOn.hit.targetPoint.z>2);
+assert(headOn.hit.strength>rearEnd.hit.strength,'Oncoming traffic increases relative impact speed');
+console.log('Glancing scrapes, corner punctures, uneven landings and traffic contact points passed.');

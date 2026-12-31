@@ -120,7 +120,7 @@ const buildingFloorPlans={
 };
 function buildingRooms(k,place,floor,style,serviceCar){
  let bay=null;
- const {scene,box,wall,orb,drum,sign,beam,plant,guest,table,chair,shelf,stop,random,white,wood,brass,ink,motion}=k;
+ const {scene,box,wall,orb,drum,sign,beam,plant,guest,checkout,table,chair,shelf,stop,random,white,wood,brass,ink,motion}=k;
  if(!floor&&smallShops[place.kind])return smallShopFloor(k,place);
  const kind=place.kind,suite=kind==='Hotel'&&floor>0,home=kind==='Home'||suite;
  const lounges={'Café':['Reading nook','Window seating','Coffee bar','Reading nook'],Restaurant:['Private dining','Cocktail bar','Booths','Dining room'],Home:['Bedroom','Study','Living room','Bath']};
@@ -513,6 +513,7 @@ function buildingRooms(k,place,floor,style,serviceCar){
   }else if(/bar|Bar|Pastries|Tellers|desk|Reception|Ticket|Check|Checkout|Deli|Concessions|Desserts|Box office/.test(name)){
    B(1.1,0,0,1.49,1.04,U-2,wood,true);B(1.1,1.04,0,1.62,.14,U-1.81,white);
    const coffee=/Coffee bar|Pastries|café/.test(name);
+   const staffed=!robbery&&(retail||café||kind==='Restaurant')&&/Checkout|Coffee bar|Pastries|^Bar$|^Deli$/.test(name);
    const bar=!coffee&&/bar|Bar/.test(name);
    if(coffee){
     B(1.22,1.18,-1.7,.9,.68,1.54,0x9aadb3);
@@ -521,15 +522,16 @@ function buildingRooms(k,place,floor,style,serviceCar){
     B(1.1,1.18,1.35,1.34,.67,1.87,0x7ac3d7,false,2);
     for(let j=0;j<5;j++)O(1.04,1.29,.63+j*.33,.4,.19,.27,0xc18747);
    }else for(let n=-2;n<=2;n++){
-    B(1.04,1.19,n*1.09,.39,.42,.57,n%2?ink:accent);
-    if(bar)drum(origin-s*.5,0,z+n*1.12,.32,.78,accent,true);
+    if(n||!staffed)B(1.04,1.19,n*1.09,.39,.42,.57,n%2?ink:accent);
+    if(bar&&(n||!staffed))drum(origin-s*.5,0,z+n*1.12,.32,.78,accent,true);
    }
    if(bar)for(const h of [1.29,1.98]){
     B(half-.52,h,0,.66,.08,U-2,wood);
     for(let j=-5;j<=5;j++)drum(origin+s*(half-.57),h+.08,z+j*.49,.084,.31+(j*j%3)*.07,[0x4d7548,0xb0793c,0x665479][(j+6)%3]);
    }
    label(name.toUpperCase(),half-.33,2.74,0,5.5);
-   if(!home)guest(origin+s*2.33,0,z,0,s*PI/2);
+   if(staffed)checkout(origin+s*1.04,1.18,z,s,origin+s*2.33,0,accent);
+   else if(!home)guest(origin+s*2.33,0,z,0,s*PI/2);
   }else{
    for(const t of [-1,1])shelf(origin,0,z+t*(U*.31),half*1.48,1.14,9,/Library|Books|Records/.test(name)?5:3);
    if(/Showcases|Collection|Watches|Display/.test(name))B(0,0,0,1.3,1.55,2.91,0x72cced,true,2);

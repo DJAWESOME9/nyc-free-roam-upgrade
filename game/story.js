@@ -4,8 +4,8 @@
 // A chapter is passed when its job's success counter goes up, however the job was started.
 const storyChapters=[
  {title:'WELCOME TO THE CITY',who:'VINCE',job:'car',count:'orders',pay:2000,button:'Take order',
-  goal:'Bring Vince any car before the clock runs out.',
-  intro:'Heard you can drive. Prove it. Bring me any car, clean. Scratches come out of your pay.',
+  goal:'Bring Vince any stolen car and talk to him at the garage before time runs out.',
+  intro:'Heard you can drive. Everybody says they can drive. Prove it. Get me the car on the ticket, clean. Scratch it and it comes out of your end.',
   reply:'I’ll check it before I bring it in.',
   outro:'Not bad. Not a mark on it, almost. I made a call. Dez wants to see you behind a wheel.'},
  {title:'FAST MONEY',who:'DEZ',job:'race',count:'races',pay:3000,button:'Race',

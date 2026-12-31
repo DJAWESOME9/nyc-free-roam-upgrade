@@ -468,7 +468,7 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
    let clerk,phone,ear;
    function react(t,dt,duck,calling){
     if(!duck&&!calling){
-     clerk?.removeFromParent();clerk=null;
+     clerk?.removeFromParent();clerk=phone=ear=null;
      idle.visible=true;return;
     }
     if(!clerk){

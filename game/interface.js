@@ -38,6 +38,7 @@ function modeSelector(p,choose){
 }
 function makeInterface(city,p,actions){
  const mini=$('minimap'),map=mini.getContext('2d'),comp=$('compass'),cg=comp.getContext('2d');
+ const north=$('miniBtn').querySelector('.north'),northYaw=realNY?-29*PI/180:0;
  const atlas=document.createElement('canvas');atlas.width=5400;atlas.height=5610;let a=atlas.getContext('2d'),unit=.3;
  if(realNY){
   atlas.width=2400;atlas.height=5400;unit=.2;a.scale(unit,unit);a.translate(6000,13500);
@@ -123,6 +124,8 @@ function makeInterface(city,p,actions){
   if(p.mode!==2&&city.crossing(p.x,p.z,26))radius=950;
   if(p.police)radius=p.mode===2?590:320;
   map.fillStyle='#122c41';map.fillRect(0,0,420,420);
+  // Rotate the atlas and world markers around the player's position.
+  map.save();map.translate(210,210);map.rotate(-p.yaw);map.translate(-210,-210);
   map.drawImage(atlas,((realNY?6000:7000)+p.x-radius)*unit,((realNY?13500:12000)+p.z-radius)*unit,radius*2*unit,radius*2*unit,0,0,420,420);
   let ring=map.createRadialGradient(210,210,90,210,210,210);ring.addColorStop(0,'#121c2800');ring.addColorStop(1,'#000e1b68');map.fillStyle=ring;map.fillRect(0,0,420,420);
   if(!realNY)for(const mark of [...city.landmarks,{x:-880,z:2870}]){
@@ -165,12 +168,16 @@ function makeInterface(city,p,actions){
    let x=(b.x-p.x)*210/radius,y=(b.z-p.z)*210/radius;const k=Math.min(1,188/(Math.hypot(x,y)||1));x=210+x*k;y=210+y*k;
    map.beginPath();map.arc(x,y,b.boss?18:13,0,TAU);map.fillStyle=b.color||'#ff3b4f';map.fill();map.lineWidth=4;map.strokeStyle=b.boss?'#ffd24a':'#fff';map.stroke();
   }
+  map.restore();
+  const bearing=northYaw-p.yaw;
+  north.style.left=(50+39*Math.sin(bearing))+'%';
+  north.style.top=(50-39*Math.cos(bearing))+'%';
  }
  function compass(){
   let w=comp.clientWidth,h=44;
   if(comp.width!==Math.round(w*2)||comp.height!==88){comp.width=w*2;comp.height=88}
   cg.setTransform(2,0,0,2,0,0);cg.clearRect(0,0,w,h);
-  const head=p.view*180/PI+(realNY?29:0),spacing=Math.max(1.75,w/105),dirs=['N','NE','E','SE','S','SW','W','NW'];
+  const head=(p.view-northYaw)*180/PI,spacing=Math.max(1.75,w/105),dirs=['N','NE','E','SE','S','SW','W','NW'];
   for(let i=Math.floor((head-60)/5)*5;i<head+60;i+=5){
    const x=w/2+(i-head)*spacing,off=Math.abs(x-w/2)/(w/2);if(off>.99)continue;
    cg.globalAlpha=clamp((1-off)*3,0,1);let big=i%15==0;
@@ -214,7 +221,8 @@ function makeInterface(city,p,actions){
    else if(p.flatTires)state='Flat tires';
    else if(damage?.engine>.28)state='Engine damage';
    else if(damage&&Math.abs(damage.fl-damage.fr)>.24)state='Steering damage';
-   else if(p.damage>.03)state='Damaged';
+   else if(damage&&Math.max(damage.fl,damage.fr,damage.rl,damage.rr)>.24)state='Suspension damage';
+   else if(p.damage>0)state='Body damage';
    $('conditionText').textContent=state;
    $('conditionHint').textContent=(p.damage||p.flatTires)?(p.lifeMode?(p.disabled?'Tow / service':'Repair shop'):p.windowAim?controls.name('KeyZ')+' then '+controls.name('KeyR')+' to repair':controls.name('KeyR')+' to repair'):controls.name('Digit1')+' to exit';
    $('conditionBar').style.width=Math.max(3,(1-(p.damage||0))*100)+'%';
@@ -384,8 +392,7 @@ function makeInterface(city,p,actions){
    const weather=document.createElement('button');
    function syncWeather(){weather.textContent='Weather · '+(p.weather||'Clear')}
    weather.onclick=()=>{
-    const presets=['Clear','Rain','Fog'];
-    p.weather=presets[(presets.indexOf(p.weather||'Clear')+1)%3];syncWeather();
+    actions.nextWeather();syncWeather();
    };
    syncWeather();content.insertBefore(weather,$('reset'));
    content.insertBefore(worldSwitch(),$('reset'));

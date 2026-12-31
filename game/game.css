@@ -34,7 +34,7 @@ svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.85;strok
 #nav{position:absolute;left:var(--pad);bottom:calc(var(--pad)*.9);width:var(--map);display:flex;align-items:center;flex-direction:column;gap:12px}
 #miniBtn{position:relative;display:block;padding:0;width:var(--map);height:var(--map);border-radius:50%;box-shadow:0 4px 19px #040d1e60,0 0 0 3px #101d29b0,inset 0 0 0 1px #ffffff80;border:2px solid #ffffffc9;overflow:hidden}
 #minimap{height:100%;width:100%;display:block;border-radius:50%}
-.north{position:absolute;top:5px;left:50%;transform:translateX(-50%);font:800 12px DM;text-shadow:0 1px 4px #000;background:#101e2bda;border-radius:10px;width:19px;height:19px;line-height:19px}
+.north{position:absolute;top:11%;left:50%;transform:translate(-50%,-50%);font:800 12px DM;text-shadow:0 1px 4px #000;background:#101e2bda;border-radius:10px;width:19px;height:19px;line-height:19px}
 .mapOpen{position:absolute;inset:0;background:#101b2938;opacity:0;display:flex;align-items:center;justify-content:center;transition:opacity .18s}#miniBtn:hover .mapOpen{opacity:1}.mapOpen svg{width:50%;height:50%;stroke-width:1.15}
 #local{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:16px;font-weight:720;letter-spacing:.1px;text-shadow:0 1px 6px #050d19,0 2px 16px #050d1990}
 #local svg{width:17px;height:17px;color:var(--gold)}

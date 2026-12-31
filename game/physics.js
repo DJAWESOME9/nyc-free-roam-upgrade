@@ -315,22 +315,27 @@ function createPhysics(city,p,life,callbacks={}) {
     p.y=h;
   }
 
-  function damageRunningGear(x,z,strength,landing=false){
+  function damageRunningGear(x,z,strength,endWeight,landing=false){
     const old=p.crashDamage;
-    const wheelLoad=(side,axle)=>strength*(landing?.7:
+    const wheelLoad=(side,axle)=>strength*(landing?limit(.7+side*x*.35+axle*z*.24,.12,1.3):
       max(0,1-abs(x-side*.88)/1.16)*max(0,1-abs(z-axle*1.42)/1.38)*1.85);
     p.crashDamage={
-      engine:min(1,(old?.engine||0)+strength*max(0,(-z-.75)/1.55)*1.25),
+      engine:min(1,(old?.engine||0)+strength*max(0,(-z-.75)/1.55)*1.25*endWeight),
       fl:min(1,(old?.fl||0)+wheelLoad(-1,-1)),
       fr:min(1,(old?.fr||0)+wheelLoad(1,-1)),
       rl:min(1,(old?.rl||0)+wheelLoad(-1,1)),
       rr:min(1,(old?.rr||0)+wheelLoad(1,1))
     };
+    // A hard blow near a wheel can flatten that tire as well as bend the suspension.
+    if(!landing&&strength>=.34&&abs(x)>.7&&abs(abs(z)-1.42)<.62){
+      p.tireMask=(p.flatTires?p.tireMask||15:0)|((x<0?1:2)<<(z<0?0:2));
+      p.flatTires=true;
+    }
   }
 
-  // Contact normal points from the other body into the player. Only the
-  // closing component of relative velocity causes damage; sideswipes slide.
-  function impulse(nx,nz,other=null,contact=null,breakSpeed=0,impactKind,smallProp=false){
+  // Closing speed drives dents. Sliding along the side can scuff the paint.
+  function impulse(nx,nz,other=null,contact=null,surface=null,breaking=false){
+    const breakSpeed=breaking?surface.breakSpeed:0;
     const s=sin(p.yaw),c=cos(p.yaw);
     const right=-nx*c-nz*s,back=nx*s-nz*c;
     const bike=garageCars[p.carStyle||0]?.bike&&!p.workRig;
@@ -353,18 +358,26 @@ function createPhysics(city,p,life,callbacks={}) {
     p.vx+=jx;p.vz+=jz;
     spin=limit(spin+arm*j*.135,-2.75,2.75);
     if(other)other.kick?.(-jx*.9,-jz*.9);
-    // Light contact still transfers momentum and can knock over a prop.
-    if(hitDelay>0||closing<(smallProp?20:8)||p.disabled)return;
-    const severity=breakSpeed?min(6,closing*.22)*resistance:closing*(other?.685:1);
-    const strength=min(1-p.damage,(max(0,severity-1.6)/(p.armor?58:42))**1.44);
-    if(strength<.003)return;
-    p.damage=min(1,p.damage+strength);
+    if(hitDelay>0||p.disabled)return;
+    const slide=abs(tangential);
+    const smallProp=surface&&!other&&!surface.rail&&!buildings.has(surface)&&max(surface.w,surface.d)<.8;
+    const severity=breaking?min(6,closing*.22)*resistance:closing*(other ? .685 : surface?.rail ? .82 : 1);
+    const strength=closing>=(smallProp?20:8)?min(1-p.damage,(max(0,severity-1.6)/(p.armor?58:42))**1.44):0;
+    const scrape=!breaking&&!smallProp&&closing>=1.8&&abs(right)>.55?
+      limit((slide-1.35*closing)/27,0,.38):0;
+    if(strength<.003&&scrape<.035)return;
+    p.damage=min(1,p.damage+strength+scrape*.045);
     p.disabled=p.damage>=.999;
     if(p.disabled)p.damage=1;
-    damageRunningGear(localX,localZ,strength);
-    const glassShock=limit((severity-8)/29,0,1);
-    springV-=min(1.35,closing*.055);hitDelay=.115;
-    callbacks.impact?.({x:p.x+armX,y:p.y+.58,z:p.z+armZ,vx,vy:p.vy,vz,localX,localZ,strength,glassShock,other,impactKind,impactSpeed:closing,slide:abs(tangential)});
+    const endWeight=abs(back)/(abs(right)+abs(back));
+    if(strength>0){damageRunningGear(localX,localZ,strength,endWeight);springV-=min(1.35,closing*.055)}
+    const glassShock=limit((severity-8)/29,0,1)*((smallProp||surface?.rail) ? .45 : 1);
+    const height=Number.isFinite(surface?.h)?limit(surface.h-p.y-.12,.14,.65):.65;
+    const targetPoint=other&&contact?{x:p.x+contact.x,z:p.z+contact.z}:null;
+    hitDelay=.115;
+    callbacks.impact?.({x:p.x+armX,y:p.y+height,z:p.z+armZ,vx,vy:p.vy,vz,
+      localX,localZ,strength,glassShock,other,targetPoint,impactKind:surface?.impactKind,
+      impactSpeed:closing,slide,profile:{height,scrape,endWeight}});
   }
   // Separating-axis test for two oriented rectangles. The dynamic hull follows
   // the visible bumpers, even when the car is yawed sideways during a slide.
@@ -393,13 +406,18 @@ function createPhysics(city,p,life,callbacks={}) {
       return true;
     }
     if(!overlap(u,v)||!overlap(-v,u)||!overlap(c,s)||!overlap(-s,c))return;
-    const along=limit(dx*u+dz*v,-w,w),across=limit(dz*u-dx*v,-d,d);
-    const contact={x:along*u-across*v-dx,z:along*v+across*u-dz};
+    // Use the middle of the overlapping faces along the contact tangent.
+    const tx=-nz,tz=nx;
+    const center=-dx*tx-dz*tz;
+    const playerSpan=halfWidth*abs(c*tx+s*tz)+halfLength*abs(c*tz-s*tx);
+    const otherSpan=w*abs(u*tx+v*tz)+d*abs(u*tz-v*tx);
+    const tangent=(max(-playerSpan,center-otherSpan)+min(playerSpan,center+otherSpan))*.5;
     const closing=-nx*p.vx-nz*p.vz;
-    const smallProp=!traffic&&!ob.rail&&!buildings.has(ob)&&max(ob.w,ob.d)<.8;
+    const reach=halfWidth*abs(c*nx+s*nz)+halfLength*abs(c*nz-s*nx);
+    const contact={x:tx*tangent-nx*reach,z:tz*tangent-nz*reach};
     if(!traffic&&ob.breakSpeed&&closing>=ob.breakSpeed){
       ob.breakApart(nx,nz,closing);
-      impulse(nx,nz,null,contact,ob.breakSpeed,ob.impactKind,smallProp);
+      impulse(nx,nz,null,contact,ob,true);
       return;
     }
     // Never teleport a newly spawned vehicle a full car length just because a
@@ -407,7 +425,7 @@ function createPhysics(city,p,life,callbacks={}) {
     const correction=traffic?min(.17,depth*.61+.002):ob.rail?depth+.002:min(.7,depth+.002);
     p.x+=nx*correction;p.z+=nz*correction;
     if(!traffic&&!ob.breakSpeed&&buildings.has(ob))callbacks.building?.(ob,closing);
-    impulse(nx,nz,traffic&&!ob.wreck?ob:null,contact,0,ob.impactKind,smallProp);
+    impulse(nx,nz,traffic&&!ob.wreck?ob:null,contact,ob);
   }
   function airborneCar(dt){
     if(jumpFlight)jumpFlight.seconds+=dt;
@@ -434,8 +452,11 @@ function createPhysics(city,p,life,callbacks={}) {
     if(strength>0){
       p.damage=min(1,p.damage+strength*.75);
       p.disabled=p.damage>=1;
-      damageRunningGear(0,0,strength,true);
-      callbacks.impact?.({x:p.x,y:p.y+.3,z:p.z,vx:p.vx,vy:p.vy,vz:p.vz,localX:0,localZ:-1,strength,glassShock:strength*.52,impactSpeed:-p.vy,slide:0});
+      const localX=limit(-p.roll*3,-.85,.85),localZ=limit(p.tilt*2.2,-1.4,1.4);
+      damageRunningGear(localX,localZ,strength,0,true);
+      callbacks.impact?.({x:p.x,y:p.y+.3,z:p.z,vx:p.vx,vy:p.vy,vz:p.vz,
+        localX,localZ,strength,glassShock:max(0,strength-.48)*.62,impactSpeed:-p.vy,slide:0,
+        profile:{height:.16,landing:true}});
     }
     p.grounded=true;p.vy=0;p.suspension=-.07;
   }

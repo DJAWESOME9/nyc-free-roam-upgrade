@@ -8,7 +8,9 @@ Open **Play NYC.command** in Finder if the server has stopped. Keep its Terminal
 
 Open **NYC Free Roam** from the Dock or your Applications folder. The app starts the local server and opens Manhattan in a dedicated Chrome window. It uses the existing Chrome profile and the same local address as the original launcher, so saves and settings stay in place.
 
-To package newer workspace changes, run **Build NYC Mac App.command**. The installed app contains a snapshot of the game files. If the original Terminal server is already running, the app uses that server until it closes.
+The Mac app checks GitHub’s `main` branch when you open it. It uses the latest complete download for offline play and falls back to the packaged game on a fresh install. If **Play NYC.command** is already running, close its Terminal server and reopen the app to play the GitHub build.
+
+Run **Build NYC Mac App.command** to install updates to the launcher itself.
 
 ## Shared city multiplayer
 
@@ -134,7 +136,7 @@ Touch steering ignores the first 8% of travel on each axis. Long scripted handli
 | Repair in Free Mode | Holster and press R or click the condition meter for an instant repair. |
 | Remap controls | Open Controls with / or the keyboard icon. Select a binding and press the new key or mouse button. Esc cancels. |
 | Enable audio | M or the speaker icon |
-| Change weather | Pause, then select Weather to cycle Clear, Rain and Fog |
+| Change weather | Clear, Rain and Fog cycle during play. Select Weather in Pause to advance immediately. |
 | Enable police in Free Mode | Pause, then toggle Police chase. Life Mode keeps police enabled. |
 
 A movement key or click lets the browser capture the mouse for continuous turning. If the browser blocks capture, movement stops at the window edge. On small desktop windows, hold Alt to see the mode buttons when carrying a weapon.

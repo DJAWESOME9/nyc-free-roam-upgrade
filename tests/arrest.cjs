@@ -286,9 +286,7 @@ module.exports=async(page,assert)=>{
     check(!pursuit.dispatchPending,'Police witnessed a fatal collision through a wall');
     city.obstacle=()=>-4;
     life.onPedestrianHit(true);
-    check(!p.wanted&&pursuit.dispatchPending,'Police did not report the fatal collision');
-    pursuit.update(.9,test.t+.9);
-    check(p.wanted===2,'A reported fatal collision did not raise two stars');
+    check(p.wanted===2&&!pursuit.dispatchPending,'Nearby police did not immediately see the fatal collision');
    }finally{life.footTargets.splice(0,Infinity,...feet);life.patrols.splice(0,Infinity,...patrols)}
    pursuit.reset();
   }finally{city.obstacle=obstacle}

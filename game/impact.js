@@ -231,7 +231,6 @@ function createImpactFX(scene,city) {
   const heliMetal=[0xe49b1b,0x26333d,0x252729,0xffb216,0x939a9b,0x222c39,0x3e4248];
   const carMetal=[0xff590e,0x718590,0x263238,0x111518,0x252e39];
   function blast(x,y,z,vx=0,vy=0,vz=0,water=false) {
-    clear(true);
     const surface=floorAt(x,z),close=water||Math.abs(surface-y)<3.51;
     const base=water?-2.92:y+.753;
     const ratio=Math.min(1,49/Math.max(1,Math.hypot(vx,vz)));
@@ -277,11 +276,19 @@ function createImpactFX(scene,city) {
         i<6?range(.783,1.814):range(.12,.674),heliMetal[i%heliMetal.length],range(2.332,4.8));
     }
   }
-  function engineSmoke(x,y,z,vx,vz,burning=false){
+  function engineSmoke(x,y,z,vx,vz,stage,level){
     group.visible=true;
-    puff(x,y,z,vx*.24+range(-.2,.2),range(.65,1.05),vz*.24+range(-.2,.2),
-      .36,1.9,1.65,soot,.72);
-    if(burning)puff(x,y,z,vx*.16,range(1.3,2.2),vz*.16,.45,1.1,.7,warm,.93,.95);
+    const fire=stage==='fire';
+    const spread=.09+.36*(fire?level:0);
+    x+=range(-spread,spread);z+=range(-spread,spread);
+    const jet=puff(x,y,z,vx*.23+range(-.24,.24),fire?range(1.5,2.9):range(.65,1.45),
+      vz*.23+range(-.24,.24),.16+.26*level,(fire?1.15:.72)+level*.95,
+      fire?range(1.15,1.95):range(.53,1.18),fire?soot:mist,.29+.44*level);
+    if(!fire){jet.drag=1.9;return}
+    puff(x,y-.08,z,vx*.12,range(.82,1.6)+level,vz*.12,
+      .19+.24*level,.34+.76*level,.27+.32*level,warm,.8,.72+level*.43);
+    if(level>.45&&random()<level)tracer(x,y+.36,z,range(-1.6,1.6)+vx*.12,range(2,4.5),
+      range(-1.6,1.6)+vz*.12,.035,range(.26,.52));
   }
   function spark(x,y,z,vx=0,vy=0,vz=0,intensity=.5){
     const q=sat(intensity),mag=Math.hypot(vx,vz),ratio=Math.min(1,31/Math.max(1,mag));

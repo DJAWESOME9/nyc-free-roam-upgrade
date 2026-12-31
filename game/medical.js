@@ -9,7 +9,7 @@ function medicalResponse(scene,city,wrecks){
  function report(ped){
   const hit=ped.impact;
   if(!hit||cases.has(ped))return;
-  const slide=hit.vehicle?hit.up/6+.2:ped.speed||hit.shot?hit.up/6+.25:0;
+  const slide=hit.vehicle?(hit.flight??hit.up/6)+.2:ped.speed||hit.shot?hit.up/6+.25:0;
   cases.set(ped,{ped,hit,x:hit.x+hit.vx*slide,z:hit.z+hit.vz*slide});
  }
  function build(){
@@ -148,17 +148,22 @@ function medicalResponse(scene,city,wrecks){
   player?.reportCrime?.(18,true);
   if(bullet){
    lastHit=vehicleDamage.hit(call,van,x,y,along,power,true);
-  }else call.hp=0;
-  van.userData.hp=call.hp;
-  if(!call.hp)lastHit='Ambulance disabled';
-  if(call.hp)return 'damaged';
+   van.userData.hp=call.hp;
+   if(!call.hp){call.engineOut=true;lastHit='Ambulance disabled'}
+   return 'damaged';
+  }
+  destroyVan(t);
+  return true;
+ }
+ function destroyVan(t){
+  const {van,medic}=unit;
+  call.hp=van.userData.hp=0;
   wrecks.destroy(van.position.x,van.position.y,van.position.z,-van.rotation.y,'ems',t,van);
   van.visible=false;player.ambulance=null;
   call.disabled=true;
   if(!medic.visible)clear();
-  return true;
  }
- function update(dt,t,p){
+ function update(dt,t,p,fx){
   player=p;p.ambulance=null;
   for(let i=fallen.length-1;i>=0;i--){
    const {body,time,y}=fallen[i],f=T.MathUtils.smoothstep(t-time,0,.43);
@@ -181,6 +186,12 @@ function medicalResponse(scene,city,wrecks){
   if(!call)return;
   elapsed+=dt;
   const {van,medic,cot,lights,wheels}=unit,c=call;
+  const {x,y,z}=van.position;
+  if(van.visible&&vehicleDamage.heatParts(c,t,fx,x,y,z,-van.rotation.y,true)){
+   fx?.explode?.(x,y,z);
+   destroyVan(t);
+   return;
+  }
   if(phase==='Stranded'){
    p.ambulance=van.position;
    if(Math.hypot(p.x-van.position.x,p.z-van.position.z)>320){c.unreachable=true;clear()}

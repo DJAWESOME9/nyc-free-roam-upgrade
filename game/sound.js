@@ -1,7 +1,7 @@
 'use strict';
 function bulletSurface(part){
   if(part==='Tire punctured')return 'rubber';
-  if(part==='Glass shattered')return 'glass';
+  if(part==='Glass shattered'||part==='Glass cracked')return 'glass';
   if(part==='Medic hit'||part==='Officer hit'||part==='Shattered pane')return null;
   return 'metal';
 }
@@ -567,23 +567,38 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
       if(!active.has(id)){stopCar(car,.1);worldEngines.delete(id)}
     }
   }
-  function blast(water=false) {
+  let lastVehicleHiss=-Infinity;
+  function vehicleHiss(origin,listener,strength){
+    if(!audible||ctx.currentTime-lastVehicleHiss<.24)return;
+    const volume=distanceGain(origin,listener,26,0)*strength;
+    if(volume<.012)return;
+    lastVehicleHiss=ctx.currentTime;
+    const output=spatialTail(origin,listener,1,.07);
+    accent('bandpass',4350,2600,volume*.43,.98,0,.09,.8,false,output);
+    accent('highpass',6790,4720,volume*.2,.86,.025,.13,.65,false,output);
+    accent('bandpass',1840,925,volume*.09,.62,.048,.03,1.2,false,output);
+  }
+  function blast(water=false,origin=null,listener=null) {
     if(!audible||ctx.currentTime-lastBlast<.58)return;
+    const volume=origin?distanceGain(origin,listener,130,0):1;
+    if(volume<.008)return;
+    const output=origin?spatialTail(origin,listener,2.3,.2):bus;
+    const layer=(type,from,to,level,length,delay,attack,q)=>accent(type,from,to,level*volume,length,delay,attack,q,true,output);
     lastBlast=ctx.currentTime;
     const wet=!!water;
     // A short pressure transient, a falling resonant body, and a filtered tail.
-    accent('sine',119,36,wet?.242:.318,.827,0,.007);
-    accent('sine',63,31,.149,1.34,.057,.034);
-    accent('lowpass',wet?951:1725,105,wet?.569:.851,wet?.919:1.312,0,.004);
-    accent('bandpass',wet?793:1517,291,.269,.37,.002,.003,.817);
-    accent('lowpass',421,71,.611,1.96,.071,.048);
-    accent('lowpass',694,113,.314,1.329,.193,.051);
+    layer('sine',119,36,wet?.242:.318,.827,0,.007);
+    layer('sine',63,31,.149,1.34,.057,.034);
+    layer('lowpass',wet?951:1725,105,wet?.569:.851,wet?.919:1.312,0,.004);
+    layer('bandpass',wet?793:1517,291,.269,.37,.002,.003,.817);
+    layer('lowpass',421,71,.611,1.96,.071,.048);
+    layer('lowpass',694,113,.314,1.329,.193,.051);
     if(wet){
-      accent('bandpass',2228,474,.416,1.622,.056,.085,.776);
-      accent('lowpass',1480,330,.298,1.998,.187,.178);
-      for(let i=0;i<7;i++)accent('bandpass',rnd(931,2667),347,.103,rnd(.11,.388),rnd(.19,1.138),.015,.827);
+      layer('bandpass',2228,474,.416,1.622,.056,.085,.776);
+      layer('lowpass',1480,330,.298,1.998,.187,.178);
+      for(let i=0;i<7;i++)layer('bandpass',rnd(931,2667),347,.103,rnd(.11,.388),rnd(.19,1.138),.015,.827);
     }else{
-      for(let i=0;i<5;i++)accent('bandpass',rnd(831,2485),223,rnd(.068,.142),rnd(.09,.238),rnd(.104,.853),.003,1.33);
+      for(let i=0;i<5;i++)layer('bandpass',rnd(831,2485),223,rnd(.068,.142),rnd(.09,.238),rnd(.104,.853),.003,1.33);
     }
   }
   // Short sounds sit over the street loop and share its cabin and interior filter.
@@ -768,5 +783,5 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     if(played)ferryGuardSource=voice;
     return played;
   }
-  return {ferryGuard,walkerLine,lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  return {vehicleHiss,ferryGuard,walkerLine,lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

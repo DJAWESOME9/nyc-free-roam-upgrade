@@ -100,9 +100,14 @@ console.log('Traffic accounts for ambulance and police simultaneously.');
 for(const blocked of [false,true]){
  const drive=manhattanTraffic(streets,()=>.20,()=>({}));
  const scene={mode:1,parkedVehicle:{x:65,z:1.65,y:0},wrecks:blocked?[{x:65,z:-1.65,y:0}]:[]};
- let passed=false;
+ let passed=false,reversedBeforeGreen=false;
  for(let i=0;i<280;i++){
+  const before=car&&{x:car.x,z:car.z,edge:car.e};
   drive(.05,20,0,90,i*.05,scene,c=>{car=c});
+  if(before&&car.e===before.edge&&car.e.dx===1){
+   assert(Math.abs(car.z-before.z)<=.65*Math.abs(car.x-before.x)+1e-8,'Lane changes move along the road');
+   if(blocked&&i<200&&car.x<before.x)reversedBeforeGreen=true;
+  }
   if(i===145&&blocked){
    assert(Math.abs(car.x-59.2)<.05&&car.lane===0&&car.speed<.1);
    scene.wrecks=[];
@@ -112,6 +117,7 @@ for(const blocked of [false,true]){
    passed=true;
   }
  }
+ if(blocked)assert(reversedBeforeGreen,'A driver blocked before the stop line can back up while the light is red');
  assert(passed&&car.x>74&&car.lane===0);
 }
 const queue=manhattanTraffic(streets,()=>.20,()=>({}));
@@ -228,6 +234,72 @@ for(let i=181;i<=240;i++)clearLife(1/30,i/30,observer.x,observer.z,observer,came
 assert(walkerAt().x>blocker.x,'Walker resumes once the car clears');
 console.log('Pedestrians wait outside an occupied path and resume when the vehicle clears.');
 
+function pedestrianCollision(offset,speed){
+ const scene=new THREE.Scene();
+ const life=ground.window.createLife(scene,[edge(0,0,150,0)],[],[],{venues:[],ground:()=>0,obstacle:()=>0});
+ const driver={x:70,y:0,z:0,mode:0,yaw:Math.PI/2,grounded:true,health:100};
+ const reported=[];
+ life.medical.report=ped=>reported.push(ped);
+ life(0,0,driver.x,driver.z,driver);
+ const walker=life.footTargets.find(a=>a.x>25&&a.x<110);
+ assert(walker,'A pedestrian is available for the collision');
+ Object.assign(driver,{mode:1,x:walker.x-2.68-speed*.025,z:walker.z-offset,speed,vx:speed,vz:0});
+ let time=0;
+ function step(){
+  driver.x+=driver.vx*.05;driver.z+=driver.vz*.05;time+=.05;
+  life(.05,time,driver.x,driver.z,driver);
+ }
+ step();
+ assert(walker.ped.impact?.vehicle,'The front bumper registers the pedestrian');
+ return {driver,step,hit:walker.ped.impact,ped:walker.ped,reported,scene};
+}
+{
+ const {driver,step,hit,ped,reported,scene}=pedestrianCollision(0,20);
+ assert(hit.carry,'A fast, centered impact carries the pedestrian');
+ assert.equal(reported.includes(ped),false,'Medical response waits for the pedestrian to come off the car');
+ const start=hit.x;
+ for(let i=0;i<18;i++)step();
+ assert(hit.carry&&hit.x>start+12,'The pedestrian still moves with the car after 0.9 seconds');
+ const matrix=new THREE.Matrix4(),position=new THREE.Vector3();
+ assert(scene.children.some(batch=>{
+  if(batch.name!=='Pedestrians')return false;
+  for(let i=0;i<batch.count;i++){
+   batch.getMatrixAt(i,matrix);position.setFromMatrixPosition(matrix);
+   if(Math.hypot(position.x-hit.x,position.z-hit.z)<.01&&position.y>.6)return true;
+  }
+  return false;
+ }),'The carried pedestrian renders above the road at the front of the car');
+ for(let i=0;i<13;i++)step();
+ assert.equal(hit.carry,null,'The pedestrian slides off within the carry window');
+ assert(Math.abs(hit.z-driver.z)>1.6&&hit.vz>0,'The pedestrian clears the bumper on the side they slide toward');
+ assert(reported.includes(ped),'Medical response uses the release location');
+}
+{
+ const {driver,step,hit}=pedestrianCollision(0,20);
+ const start=hit.x;
+ driver.vx=driver.speed=0;
+ step();
+ assert.equal(hit.carry,null,'Stopping the car drops the pedestrian early');
+ assert(hit.x-start<.1);
+}
+{
+ const {driver,step,hit}=pedestrianCollision(0,20);
+ const start=hit.x;
+ driver.x+=60;
+ step();
+ assert.equal(hit.carry,null,'Teleporting the car releases the pedestrian at the last contact point');
+ assert.equal(hit.x,start);
+}
+{
+ const {hit}=pedestrianCollision(1.15,20);
+ assert(!hit.carry&&hit.up>3&&hit.vz>4,'A fast corner hit tosses the pedestrian outward');
+}
+{
+ const {hit}=pedestrianCollision(0,4);
+ assert(!hit.carry&&!hit.fall,'A low-speed bump only staggers the pedestrian');
+}
+console.log('Centered impacts carry and release pedestrians, corner hits launch, and slow bumps stagger.');
+
 const trafficCars=[{u:24},{u:8},{u:12,returnAt:40},{u:16,onPursuit:true},{u:20,routeFinished:true}];
 const ordered=context.trafficHeadways(trafficCars,10,100,false);
 assert.deepEqual(Array.from(ordered,row=>[row.car.u,row.ahead,row.back]),[[8,16,Infinity],[24,Infinity,16]],
@@ -267,13 +339,25 @@ for(let i=1;i<=200;i++){
 assert(approachHeight,'Bridge cars follow the approach surface before entering the span');
 assert(passedAlongside&&follower.u>125,'Bridge traffic steers into a clear lane and passes an immobilized car');
 assert.equal(blockedCar.u,108,'The abandoned vehicle stays in place');
+Object.assign(follower,{u:108-6.42,speed:0,bypass:null,body:null});
+let previous={x:follower.u,z:2.45},reversed=false;
+for(let i=1;i<=160;i++){
+ bridgeTick(.05,10+i*.05);
+ const target=bridgeCars().find(entry=>entry.car===follower);
+ assert(target);
+ reversed||=target.x<previous.x;
+ assert(Math.abs(target.z-previous.z)<=.65*Math.abs(target.x-previous.x)+1e-8,
+  'Bridge lane changes require forward or reverse travel');
+ previous=target;
+}
+assert(reversed&&follower.u>125,'A driver already stopped behind a blockage backs up to steer around it');
 camera.position.set(485,22,-10);camera.lookAt(500,16,2.45);
 Object.assign(follower,{u:499.8,speed:12,bypass:null,body:null});
 const exitTick=t=>bridgeLife(.05,t,485,-10,{x:485,z:-10,y:100,mode:2},camera);
-exitTick(11);
-exitTick(11.05);
+exitTick(20);
+exitTick(20.05);
 assert.equal(follower.u,499.999,'Regional traffic pauses briefly at a visible exit');
-exitTick(13.05);
+exitTick(22.05);
 assert(follower.routeFinished||follower.u===0,'The visible exit clears after the pause');
 console.log('Regional traffic ignores retired cars, clears visible endpoints and passes a disabled bridge vehicle.');
 

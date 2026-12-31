@@ -62,7 +62,7 @@ function freeLife(ctx){
    say('Finish your ride or recovery before switching modes.');return false;
   }
   if(inside)leave();
-  rememberCar();save();endJob();held=queued=false;loading=burst=nextShot=0;
+  rememberCar();heists.endBoost();save();endJob();held=queued=false;loading=burst=nextShot=0;
   p.lifeMode=lifeMode;data=profiles[+lifeMode];
   pursuit.enable(lifeMode||!!data.chase);
   equip();save();ctx.applyMode(true);
@@ -249,6 +249,7 @@ function freeLife(ctx){
  }
  function message(who,body,app){
   data.messages.unshift({who,body,app,time:formatCityTime(clock.minutes)});data.messages.splice(10);save();
+  if(menu==='Messages')refresh();
  }
  function lootCash(amount,label='Cash from body'){
   if(data.sandbox){
@@ -272,8 +273,8 @@ function freeLife(ctx){
   const damage=car.disabled?1:clamp(car.damage||0,0,1),flatTires=!!car.flatTires;
   const tireMask=flatTires?car.tireMask||15:0;
   const crashDamage=car.crashDamage||null;
-  if((old?.damage||0)===damage&&!!old?.flatTires===flatTires&&(old?.tireMask||0)===tireMask&&(old?.crashDamage||null)===crashDamage)return;
-  const record={damage,flatTires,tireMask,crashDamage,dents:models[1].userData.dentsLog.slice()};
+  if((old?.damage||0)===damage&&!!old?.flatTires===flatTires&&(old?.tireMask||0)===tireMask&&(old?.crashDamage||null)===crashDamage&&!!old?.burned===!!car.burned)return;
+  const record={damage,flatTires,tireMask,crashDamage,burned:!!car.burned,dents:models[1].userData.dentsLog.slice()};
   if(job?.bay)job.condition=record;
   else{data.conditions[p.carStyle||0]=record;save()}
  }
@@ -282,6 +283,7 @@ function freeLife(ctx){
   const model=models[1].userData;
   model.repair();
   p.crashDamage=record?.crashDamage||null;
+  p.heat=null;p.burnUntil=0;p.burned=!!record?.burned;
   p.damage=record?.damage||0;p.disabled=p.damage>=1;p.flatTires=!!record?.flatTires;p.tireMask=p.flatTires?record.tireMask||15:0;
   for(const hit of record?.dents||[])model.damageHit(...hit);
  }
@@ -469,7 +471,7 @@ function freeLife(ctx){
   const cost=repairCost();
   if(cost&&!pay(cost,'Repair'))return;
   if(p.lifeMode)delete data[towKey];
-  p.flatTires=false;p.tireMask=0;p.damage=0;p.crashDamage=null;p.disabled=false;models[1].userData.repair();rememberCar();
+  p.flatTires=false;p.tireMask=0;p.damage=0;p.crashDamage=null;p.disabled=false;p.heat=null;p.burnUntil=0;p.burned=false;models[1].userData.repair();rememberCar();
   if(target?.service)clearGPS();
   if(menu)close();
   if(shopVisit)showShopActions();
@@ -951,7 +953,7 @@ function freeLife(ctx){
    bar.hidden=true;$('groundActions').hidden=p.mode===2;$('rise').hidden=p.mode!==2;camera.up.set(0,1,0);
   }
  }
- const heists=heistSystem({openApp:name=>open(name),p,doors,clearActivitySave:ctx.clearActivitySave,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
+ const heists=heistSystem({openApp:name=>open(name),p,doors,clearActivitySave:ctx.clearActivitySave,handoverCar:ctx.handoverCar,pursuit,money,row,note,save,close,earn,notify:ctx.notify,models,keys:ctx.keys,
   bar,clearGPS,leave,open,say,surrender,message,camera,clickLock:sound.lockClick,smashGlass:sound.smashGlass,
   getaway(){const car=ctx.getaway();findCar(car);return car},findGetaway:findCar,
   city,life,hurt:ctx.hurt,gunshot:origin=>ctx.worldGunshot(origin,.3,2,false),playerLine:sound.playerLine,voice:sound.say,fareVoice:sound.fareVoice,pickpocketVoice:sound.pickpocketVoice,trainPickpocket:ctx.trainPickpocket,react:sound.react,
@@ -1010,11 +1012,46 @@ function freeLife(ctx){
    else say('Equip a firearm in Gear first');
   }
  }
+ let registerGrab=null;
+ const registerKey=register=>JSON.stringify([inside.name,inside.x,inside.z,floor,register.id]);
+ const registerCash=register=>55+register.id%7*10;
+ function nearbyIndoorRegister(){
+  if(!room?.registers.length||menu||jail||job||heists.active||p.paused||!p.health||room.exiting)return null;
+  const {x,y,z}=room.pose();
+  return room.registers.find(register=>{
+   const approach=(register.x-x)*register.side;
+   return Math.abs(y-register.y)<.65&&approach>.45&&approach<1.7&&Math.abs(z-register.z)<.8;
+  });
+ }
+ function startRegisterGrab(){
+  const register=nearbyIndoorRegister();
+  if(!register||registerGrab||(data.indoorRegisterRestock?.[registerKey(register)]||0)>Date.now())return false;
+  if(indoorGunDrawn())selectGear(0);
+  registerGrab={register,elapsed:0};
+  return true;
+ }
+ function finishRegisterGrab(dt){
+  if(!registerGrab)return;
+  if(nearbyIndoorRegister()!==registerGrab.register){registerGrab=null;return}
+  if((registerGrab.elapsed+=dt)<.85)return;
+  const {register}=registerGrab,key=registerKey(register),now=Date.now();
+  registerGrab=null;
+  const restock=data.indoorRegisterRestock??={};
+  for(const id of Object.keys(restock))if(restock[id]<=now)delete restock[id];
+  restock[key]=now+90000;
+  register.take();
+  if(!p.police)pursuit.enable(true);
+  pursuit.reportStoreRobbery(1,'indoor:'+key,false,false,inside);
+  lootCash(registerCash(register),'Register cash');
+  ctx.notify('The clerk is calling the police');
+ }
  function enter(a,n=0,arrival=null){
   if(menu)close();
   if(room)room.dispose();
+  registerGrab=null;
   inside=a;floor=n;room=arrival?.room??(a.embed&&!n&&!shopVisit?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a),shopVisit?models[1]:null));
   room.onWalkerBump=ctx.walkerBump;
+  for(const register of room.registers)register.setEmpty((data.indoorRegisterRestock?.[registerKey(register)]||0)>Date.now());
   // The street is only drawn behind the room for someone who walked in from it.
   room.compose=!shopVisit&&a.embed&&!n&&(arrival||Math.hypot(p.x-a.x,p.z-a.z)<8)?composeFor(a):null;
   if(arrival)room.arrive(arrival.side);
@@ -1023,6 +1060,10 @@ function freeLife(ctx){
   else barText(a.name+(n?' · Floor '+n:''),[['Directory',()=>open('Directory')],['Services',()=>open(nearGunCounter()?'Gun counter':'Inside')],['Exit',leave]]);
   bar.children[1].append(Object.assign(document.createElement('kbd'),{textContent:controls.name('KeyL')}));
   if(!shopVisit&&canDrawIndoors()&&!job&&!p.wanted)btn(bar,controls.name('KeyZ')+' · Draw / holster',toggleIndoorGun);
+  if(room.registers.length){
+   const button=btn(bar,'Rob register',startRegisterGrab);
+   button.className='storeRegister';button.hidden=true;
+  }
   if(room.store?.staffDoor){
    const button=btn(bar,'',()=>heists.interactDoor());
    button.className='storeDoorAction';button.hidden=true;
@@ -1088,6 +1129,7 @@ function freeLife(ctx){
    Object.assign(p,{x:a.x,y:a.y,z:a.z,yaw,view:yaw,orbit:0,pitch:0,vx:0,vz:0,vy:0,speed:0,sideSpeed:0,grounded:true});
   }
   portals.reset();
+  registerGrab=null;
   heists.cancelLock();
   room?.dispose();room=inside=null;heists.aimAtCashier(0,false);hideCity(false,walking||drivingOut);
  }
@@ -1522,6 +1564,7 @@ function freeLife(ctx){
   }
  }
  function special(dt,t,dir,strafe,turn,deathAge,deathHeading){
+  heists.checkOrderMessage();
   if(trip){
    rail.ambient(t,p);
    if(trip.cab){driveTrain(dt,dir);if(!trip)return true}
@@ -1531,6 +1574,7 @@ function freeLife(ctx){
    if(r.done)alight();return true;
   }
   if(!inside)return false;
+  pursuit.updateIndoorRegisterReport(dt,t);
   if(deathAge!==null&&room){
    cross.hidden=fire.hidden=reload.hidden=true;
    room.render(camera,renderer,t,dt,0,0,0,0,0,false,null,models[0],p.crouch,deathAge,deathHeading);
@@ -1551,7 +1595,7 @@ function freeLife(ctx){
   heists.tick();heists.tickLock(dt);
   const picking=heists.picking;
   const armed=indoorGunDrawn()&&!room.exiting;
-  const ready=armed&&!menu&&!p.paused&&!picking&&!heists.grabbed&&!wheel.active;
+  const ready=armed&&!menu&&!p.paused&&!picking&&!heists.grabbed&&!wheel.active&&!registerGrab;
   fire.hidden=reload.hidden=!ready;
   cross.hidden=!ready||!!loading;
   const label='Fire · '+controls.name('KeyG');
@@ -1566,13 +1610,28 @@ function freeLife(ctx){
   if(p.wanted){
    bar.firstChild.textContent='Police searching outside';
   }
-  const crossed=room?.render(camera,renderer,t,dt,picking?0:dir,picking?0:strafe,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),armed?indoorAimPose:null,models[0],p.crouch);
+  const locked=picking||registerGrab;
+  const crossed=room.render(camera,renderer,t,dt,locked?0:dir,locked?0:strafe,locked?0:turn,locked?0:dragX,locked?0:dragY,
+   ctx.down('ShiftLeft','ShiftRight'),armed?indoorAimPose:null,models[0],p.crouch,null,undefined,registerGrab);
+  finishRegisterGrab(dt);
   if(crossed?.floor!==undefined){if(!jail)rideTo(crossed.floor);return true}
   if(crossed&&!jail){leave(true);return true}
   stepIndoorFire(t,ready);
   heists.aimAtCashier(dt,ready);
   liftButtons();
-  if(room&&!jail&&!p.wanted){
+  const register=nearbyIndoorRegister(),robButton=bar.querySelector('.storeRegister');
+  const cash=register&&(data.indoorRegisterRestock?.[registerKey(register)]||0)<=Date.now()?registerCash(register):0;
+  if(register)register.setEmpty(!cash);
+  if(robButton){
+   robButton.hidden=!cash||!!registerGrab;
+   const label='Rob register · '+money(cash);
+   if(cash&&robButton.textContent!==label)robButton.textContent=label;
+  }
+  if(registerGrab){
+   bar.firstChild.textContent='Grabbing register cash…';
+  }else if(cash){
+   bar.firstChild.textContent=controls.name('KeyE')+' · Rob register';
+  }else if(room&&!jail&&!p.wanted){
    const level=inside.kind==='Mall'?'L'+(room.level+1)+' · ':floor?'Floor '+floor+' · ':'';
    const label=shopVisit&&!needsRepair()?controls.name('KeyE')+' · Get in car':room.nearExit()&&Math.cos(room.location.yaw)<-.32?
     (room.exiting?'Walk outside':controls.name('KeyE')+' · Open exit'):(innerWidth>760?inside.name+' · ':'')+level+room.here().name;
@@ -2083,7 +2142,7 @@ function freeLife(ctx){
   a.disabled=a.damage>=1||a.crashDamage?.engine>=1;
   if(a.disabled)a.damage=1;
   const mark=dir&&!glass&&!tire?[h,dir.x*c+dir.z*s,dir.y,dir.z*c-dir.x*s]:null;
-  models[1].userData.damageHit(x,z,strength,glass?Math.min(.8,power*.024):0,mark);
+  models[1].userData.damageHit(x,z,glass?0:strength,glass?Math.min(.83,power*.028):0,mark);
   models[1].userData.update(t,.04,0,0,a);
   rememberCar(a);confirmHit(t);
   return tire?'rubber':glass?'glass':'metal';
@@ -2405,6 +2464,7 @@ function freeLife(ctx){
    return true}
   if(p.paused)return false;
   if(!p.health||jail||p.crashed)return true;
+  if(registerGrab){if(k==='Escape')registerGrab=null;return true}
   if(k==='KeyH'){quickHeal();return true}
   if(k==='Missions'){open('Missions');return true}
   if(trip?.cab){
@@ -2437,6 +2497,7 @@ function freeLife(ctx){
   if(inside&&room.lift&&room.aboard()&&(k==='KeyE'||k==='KeyQ')){
    const car=room.lift;liftStep(k==='KeyQ'?car.floor-1:car.floor<car.top?car.floor+1:0);return true;
   }
+  if(inside&&k==='KeyE'&&startRegisterGrab())return true;
   if(inside&&k==='KeyE'&&nearGunCounter()){open('Gun counter');return true}
   if(inside&&k==='KeyE'&&nearRetailCounter()&&!indoorGunDrawn()){open('Checkout');return true}
   if(inside){if(k==='Escape')leave();else if(k==='KeyL'||k==='Tab')open('Directory');else if(k==='KeyE'||k==='KeyN')open('Inside');else ctx.keys.add(k);return true}
@@ -2487,5 +2548,5 @@ function freeLife(ctx){
   data.lootTotal=(data.lootTotal||0)+amount;
   post(amount,label);say(label+' · +'+money(amount));
  }
- return {drawVenue,wheel,lootCash,pickpocketCash,pickpocketDialogue:heists.pickpocketRadio,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,sidePosition:heists.sideSnapshot,restoreSide:heists.restoreSide,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,shopPay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
+ return {drawVenue,wheel,orderInteraction:heists.orderInteraction,lootCash,pickpocketCash,pickpocketDialogue:heists.pickpocketRadio,indoorPosition,restoreIndoorPosition,jobPosition,restoreJob,heistPosition:heists.snapshot,restoreHeist:heists.restore,sidePosition:heists.sideSnapshot,restoreSide:heists.restoreSide,findCar,receiveCrewPayout,findAircraft,blockDoor:portals.block,tune,atShop,hangUp:roadside.end,get room(){return room},get inside(){return inside},get data(){return data},save,resumeTow,get tow(){return tow},towStep,rememberCar,restoreCar,serviceHint,needsRepair,canReplacePlates,setPlayMode,toggleChase,routeAirport,mark,clearGPS,open,close,repair,update,capture,nearby,special,respawn,key,pay,shopPay,bill,has,buy,surrender,endJob,get job(){return job},get onHeist(){return heists.active},get inRepairShop(){return inRepairShop()},get busy(){return !!(inside||trip||menu)},look(dx,dy){if(!inside)return false;dragX+=dx;dragY+=dy;return true}};
 }

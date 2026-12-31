@@ -10,7 +10,7 @@ const server=http.createServer((req,res)=>{
  if(file==='pursuit.js'&&process.env.INCIDENT_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {enable,trigger','return {get investigation(){return investigation},units,enable,trigger'));
  if(file==='living.js'&&(process.env.HEIST_TEST||process.env.STORE_ROBBERY_TEST||process.env.ARMS_TEST||process.env.ACTIVITY_SAVE_TEST))return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {enter,heists,clockIn,workplaces,drawVenue,wheel'));
  if(file==='living.js'&&process.env.BALLISTICS_TEST)return res.end(fs.readFileSync(file,'utf8').replace('return {drawVenue,wheel','return {parkedHit,worldRoundImpact,drawVenue,wheel'));
- if(file==='game.js')return res.end(fs.readFileSync(file,'utf8').replace('lastFrame=performance.now();requestAnimationFrame(frame);','lastFrame=performance.now();').replace(' render(0);$(\'startup\')',' if(FAST)renderer.render=()=>{};window.test={jack,seatFooting,get driver(){return runner?.o},atmosphere,missiles,shootDown,aircraft,restart,hurt,get axes(){return [stickX,stickY]},setTime,scene,camera,doors,fx,display,renderer,life,sight,p,world,city,models,pursuit,mode,render,ui,sound,keys,get parked(){return parkedCar},get transfer(){return transfer},get t(){return t}}; render(0);$(\'startup\')').replace('if(FAST)',process.env.SYSTEMS?'if(true)':'if(false)'));
+ if(file==='game.js')return res.end(fs.readFileSync(file,'utf8').replace('lastFrame=performance.now();requestAnimationFrame(frame);','lastFrame=performance.now();').replace(' render(0);$(\'startup\')',' if(FAST)renderer.render=()=>{};window.test={jack,seatFooting,get driver(){return runner?.o},atmosphere,weather,missiles,shootDown,aircraft,restart,hurt,get axes(){return [stickX,stickY]},setTime,scene,camera,doors,fx,display,renderer,life,sight,p,world,city,models,pursuit,mode,render,ui,sound,keys,get parked(){return parkedCar},get transfer(){return transfer},get t(){return t}}; render(0);$(\'startup\')').replace('if(FAST)',process.env.SYSTEMS?'if(true)':'if(false)'));
  res.end(fs.readFileSync(file));
 });
 server.listen(0,'127.0.0.1',async()=>{
@@ -32,6 +32,10 @@ server.listen(0,'127.0.0.1',async()=>{
  console.log(await page.evaluate(()=>[document.querySelector('#startupText').textContent,window.test?.p.mode]));
 
  if(!await page.evaluate(()=>!!window.test))throw Error('Game failed to boot');
+ if(process.env.CAR_ORDER_TEST){
+  await require('./car-order.cjs')(page,assert);
+  assert.deepEqual(errors,[]);return;
+ }
  if(process.env.CORNER_TEST){
   await require('./corners.cjs')(page,assert);
   assert.deepEqual(errors,[]);return;
@@ -214,18 +218,23 @@ server.listen(0,'127.0.0.1',async()=>{
   const read=()=>page.evaluate(()=>{
    const {p,models}=test;
    const damage=models[1].userData.dentsLog;
-   let dents=0,glass=0;
+   let dents=0,glass=0,paint=0;
    models[1].traverse(mesh=>{
     const a=mesh.geometry?.attributes;
     if(!a?.crush)return;
     if(mesh.material.customProgramCacheKey()==='fractured-glass'){
      for(const value of a.crush.array)glass=Math.max(glass,value);
-    }else for(let i=0;i<a.position.array.length;i++){
-     dents=Math.max(dents,Math.abs(a.position.array[i]-a.restPoint.array[i]));
+    }else{
+     for(const value of a.crush.array)paint=Math.max(paint,value);
+     for(let i=0;i<a.position.array.length;i++)dents=Math.max(dents,Math.abs(a.position.array[i]-a.restPoint.array[i]));
     }
    });
-   return {condition:p.crashDamage,damage,dents,glass};
+   return {condition:p.crashDamage,damage,dents,glass,paint};
   });
+  const scrape=()=>page.evaluate(()=>test.models[1].userData.damageHit(-.99,0,0,0,null,{height:.45,scrape:.32,endWeight:0}));
+  await scrape();
+  const scraped=await read();
+  assert(scraped.paint>.2&&scraped.dents===0&&scraped.glass===0);
   await page.evaluate(()=>{
    const {p,world,models,render}=test;
    world.setPlayMode(true);
@@ -260,7 +269,7 @@ server.listen(0,'127.0.0.1',async()=>{
    models[1].userData.damageHit(.99,-1.42,.57,.84);
    world.repair();render(.03);
   });
-  assert.deepEqual(await read(),{condition:null,damage:[],dents:0,glass:0});
+  assert.deepEqual(await read(),{condition:null,damage:[],dents:0,glass:0,paint:0});
   assert.deepEqual(errors,[]);console.log('Crash geometry, glass, parking, save and repair passed');return;
  }
  if(process.env.BALLISTICS_TEST){
@@ -329,6 +338,7 @@ server.listen(0,'127.0.0.1',async()=>{
     warning=null;
     step(18);
     if(!ped.panic?.traffic||!warning)throw Error('Approaching car did not trigger a dodge and voice cue');
+    if(ped.panic.flinch)throw Error('Traffic dodge layered a flinch onto the running pose');
     for(let i=1;i<=20;i++)step(18,time+i/30);
     const moved=life.footTargets.find(a=>a.ped===ped);
     if(!moved||Math.abs((moved.x-x)*fz-(moved.z-z)*fx)<2.5)throw Error('Pedestrian did not clear the car’s path');
@@ -372,7 +382,12 @@ server.listen(0,'127.0.0.1',async()=>{
     life.patrols[0].yaw=-Math.PI/2;
     pursuit.streetIncident({x:p.x,y:p.y,z:p.z},'gunfire',1);
     pursuit.update(1,time+7);
-    return {pedestrianResult,driverResult,wall,open,pulledOver:stopped.alert.speed===0,heard,responding,wantedWhileInvestigating,seen:p.wanted};
+    const seen=p.wanted;
+    pursuit.reset();pursuit.update(0,time+8);
+    Object.assign(life.patrols[0],{x:p.x+7,y:p.y,z:p.z,yaw:Math.PI/2});
+    pursuit.streetIncident({x:p.x,y:p.y,z:p.z},'gunfire',1);
+    const nearby=p.wanted===1&&!pursuit.dispatchPending;
+    return {pedestrianResult,driverResult,wall,open,pulledOver:stopped.alert.speed===0,heard,responding,wantedWhileInvestigating,seen,nearby};
    }finally{
     city.ground=ground;city.obstacle=obstacle;
    }
@@ -381,7 +396,7 @@ server.listen(0,'127.0.0.1',async()=>{
   assert(outcome.wall<outcome.open);
   assert(outcome.driverResult.offset!==0&&outcome.driverResult.speed<12&&outcome.pulledOver);
   assert.deepEqual(outcome.heard,{wanted:0,dispatch:false,note:'Investigating gunfire'});
-  assert(outcome.responding&&outcome.wantedWhileInvestigating===0&&outcome.seen===1);
+  assert(outcome.responding&&outcome.wantedWhileInvestigating===0&&outcome.seen===1&&outcome.nearby);
   assert.deepEqual(errors,[]);console.log('Cover seeking, driver steering and stopping, and police hearing versus sight passed');return;
  }
  if(process.env.SHOTS_TEST){await require("./shots.cjs")(page,assert);assert.deepEqual(errors,[]);return}
@@ -582,6 +597,17 @@ server.listen(0,'127.0.0.1',async()=>{
  }
  if(process.env.GRAPHICS_TEST){
   const prefix=process.env.REGIONAL?'regional':'city';
+  const states=await page.evaluate(()=>{
+   const {atmosphere,p,weather}=test;
+   return [119,1,5,5,80,5,55,5,5].map(dt=>{
+    weather.advance(dt,p);
+    return [p.weather,...atmosphere.uniforms.weather.value.toArray()];
+   });
+  });
+  assert.deepEqual(states,[
+   ['Clear',0,0],['Rain',0,0],['Rain',.5,0],['Rain',1,0],
+   ['Fog',1,0],['Fog',.5,.5],['Clear',0,1],['Clear',0,.5],['Clear',0,0]
+  ]);
   await tick(.04,prefix+'56');
   await page.evaluate(()=>{
    const {p}=test;
@@ -589,16 +615,24 @@ server.listen(0,'127.0.0.1',async()=>{
    Object.assign(p,{mode:2,x:2500,y:100,z:800,yaw:0,view:0,orbit:0,pitch:0,grounded:false,close:false});test.restart();
   });
   await tick(.5,prefix+'sky56');
-  await page.evaluate(()=>{test.p.weather='Rain';test.p.orbit+=.085;test.setTime(17.5*60,false)});
+  await key('p');
+  await page.getByRole('button',{name:'Weather · Clear'}).click();
+  assert.deepEqual(await page.evaluate(()=>test.atmosphere.uniforms.weather.value.toArray()),[1,0]);
+  await key('p');
+  await page.evaluate(()=>{test.p.orbit+=.085;test.setTime(17.5*60,false)});
   await tick(.033,prefix+'rain56');
+  await key('p');
+  await page.getByRole('button',{name:'Weather · Rain'}).click();
+  await key('p');
+  await tick(.033,prefix+'fog56');
   if(!process.env.REGIONAL){
-   for(const [quality,level,grade,count] of [['low',0,0,0],['high',2,1,10]]){
+   for(const [quality,level,grade,count] of [['low',0,0,0],['high',2,1,2]]){
     await key('p');
     await page.selectOption('#quality',quality);
     await page.selectOption('#blurLevel',String(level));
     await page.selectOption('#colorGrade',String(grade));
     await key('p');
-    assert.deepEqual(await page.evaluate(()=>[test.atmosphere.uniforms.cloudSteps.value,JSON.parse(localStorage['nyc-display']).blur,test.display.grade]),[count,level,grade]);
+    assert.deepEqual(await page.evaluate(()=>[test.atmosphere.uniforms.cloudDetail.value,JSON.parse(localStorage['nyc-display']).blur,test.display.grade]),[count,level,grade]);
     await page.evaluate(()=>{test.p.weather='Clear';test.setTime(13*60,false);test.p.pitch=-.2});
     await tick(.03,prefix+quality+'56');
    }

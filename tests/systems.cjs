@@ -22,14 +22,20 @@ module.exports=async function systems(page,assert){
   check(!p.wanted,'Witness delay');pass(.3);check(p.wanted===1,'Civilian report');
   results.civilian=p.wanted;
   pursuit.reset();life.footTargets.length=0;
-  life.patrols.push({x:p.x,z:p.z+7,y:p.y,yaw:0});p.reportCrime(15);pass(.7);
-  check(!p.wanted,'Patrol delay');pass(.25);check(p.wanted===1,'Patrol detection');
+  life.patrols.push({x:p.x,z:p.z+7,y:p.y,yaw:Math.PI});
+  city.obstacle=()=>50;p.reportCrime(15);city.obstacle=walls;
+  check(!p.wanted&&!pursuit.dispatchPending,'Patrol sight blocked by a wall');
+  p.reportCrime(15);
+  check(p.wanted===1&&!pursuit.dispatchPending,'Immediate nearby patrol detection');
+  pass(.05);
   check(p.responder,'Cruiser arrived');const car=p.responder;
   const signals=new Set();
   for(let i=0;i<12;i++){pass(.05);signals.add(car.lights.map(l=>Number(l.visible)).join(''))}
   results.lights=[...signals];check(signals.has('10')&&signals.has('01'),'Light cycle '+[...signals]);
   for(let i=0;i<10;i++)pursuit.missileHit(car.model.position.clone().add(new THREE.Vector3(0,.82,0)),now,true,true);
-  check(life.wrecks.active.length===1,'Destroyed cruiser');
+  pass(1);check(!life.wrecks.active.length&&car.heat?.fireAt>now,'Cruiser vents before ignition');
+  pass(4);check(!life.wrecks.active.length&&car.burnUntil>now,'Cruiser burns before exploding');
+  pass(5.5);check(life.wrecks.active.length===1,'Destroyed cruiser');
   pursuit.reset();pursuit.enable(false);life.patrols.length=0;
   const target=Array.from(life.targets.values()).flat().find(a=>a.car.kind===1);
   check(target&&life.missileHit(target,now,true),'Traffic hit');

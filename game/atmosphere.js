@@ -9,54 +9,50 @@ const atmosphereGLSL=`
 uniform sampler2D noiseTex;
 uniform vec3 sunDir;
 uniform float clockT;
-uniform float nightT,cloudSteps;
+uniform float nightT,cloudDetail;
 uniform vec2 weather;
 float n2(vec2 p){return texture2D(noiseTex,(p+.5)/256.).r;}
-float fbm(vec2 p){return n2(p)*.48+n2(p*2.06+.4)*.26+n2(p*4.12)*.145+n2(p*8.24)*.075+n2(p*16.7)*.04;}
 vec3 haze(vec3 d){
  float s=pow(max(0.,dot(d,sunDir)),3.);
- vec3 day=mix(vec3(.78,.828,.875),vec3(1.,.795,.565),s*.97);
+ vec3 day=mix(vec3(.73,.82,.90),vec3(1.,.795,.565),s*.8);
+ day=mix(day,vec3(.53,.59,.66),weather.x);
+ day=mix(day,vec3(.70,.75,.79),weather.y);
  return mix(day,vec3(.075,.10,.18),nightT*.92);
 }
-// Interpolate neighbouring horizontal slices of a wind-advected volume.
-float volume(vec3 p){
- float h=floor(p.y),f=fract(p.y);
- vec2 uv=p.xz+h*vec2(37.,17.);
- return mix(n2(uv),n2(uv+vec2(37.,17.)),f*f*(3.-2.*f));
-}
-float density(vec3 q){
- float height=smoothstep(0.,.2,q.y)*(1.-smoothstep(.48,1.,q.y));
- float shape=volume(q)*.72+volume(q*2.17)*.28;
- float erosion=abs(volume(q*5.1)-.5)+.45*abs(volume(q*11.)-.5);
- return max(0.,(shape-.44+weather.x*.14-.17*erosion)*height)*7.;
+float cloudShape(vec2 p){
+ return n2(p)*.61+n2(p*2.03+19.)*.27+n2(p*4.11-8.)*.12;
 }
 vec3 cloudLayer(vec3 sky,vec3 rd,float sd){
- float tr=1.;
- vec3 scatter=vec3(0.);
- float stride=1./cloudSteps;
- for(int i=0;i<10;i++){
-  if(float(i)>=cloudSteps||tr<.025)break;
-  float h=(float(i)+.5)*stride;
-  float travel=(1050.+h*400.-cameraPosition.y)/rd.y;
-  vec2 pos=(cameraPosition.xz+rd.xz*travel+vec2(clockT*6.,clockT*1.2))*.00165;
-  vec3 q=vec3(pos.x,h,pos.y);
-  float rho=density(q);
-  if(rho<=0.)continue;
-  float light=exp(-1.6*density(q+sunDir*vec3(.19,.29,.19)));
-  vec3 color=mix(vec3(.54,.62,.73),vec3(1.,.97,.92),.32*h+.68*light);
-  color+=vec3(.17,.12,.08)*pow(sd,7.)*light;
-  float a=1.-exp(-rho*stride*3.8/max(.38,rd.y));
-  scatter+=tr*a*color*(1.-.32*weather.x);
-  tr*=1.-a;
- }
- return mix(sky,sky*tr+scatter,smoothstep(.035,.29,rd.y));
+ // Project a single cloud deck in world space so the same shapes drift past
+ // the city, the aircraft and the water reflections.
+ float travel=(1250.-cameraPosition.y)/rd.y;
+ if(travel<=0.)return sky;
+ vec2 p=(cameraPosition.xz+rd.xz*travel-vec2(clockT*6.,clockT*1.2))*.00245;
+ p+=vec2(n2(p*.67+61.),n2(p*.67-30.))*.65;
+ float shape=cloudShape(p);
+ float detail=0.;
+ if(cloudDetail>0.)detail+=(n2(p*8.3)-.5)*.10;
+ if(cloudDetail>1.)detail+=(n2(p*16.7)-.5)*.045;
+ float edge=mix(.59,.33,weather.x)+weather.y*.026;
+ float width=max(.054,min(.14,fwidth(shape+detail)));
+ float coverage=smoothstep(edge-width*.25,edge+width,shape+detail);
+ if(coverage<=0.)return sky;
+ // Light the sunward rims and leave a cooler shadow in the thicker cores.
+ float facing=shape-cloudShape(p+sunDir.xz*.23);
+ float lit=clamp(.85+2.8*facing-(shape-edge)*2.1,0.,1.);
+ vec3 shadow=mix(vec3(.66,.735,.82),vec3(.36,.41,.49),weather.x);
+ vec3 highlight=mix(vec3(1.,.982,.953),vec3(.66,.71,.77),weather.x);
+ vec3 color=mix(shadow,highlight,lit);
+ color+=vec3(.15,.075,.017)*pow(sd,10.)*lit*(1.-weather.x);
+ float distanceFade=1.-smoothstep(3700.,10400.,travel);
+ return mix(sky,color,coverage*distanceFade*(1.-.52*weather.y));
 }
 vec3 skyColor(vec3 rd){
  float e=max(rd.y,0.);
- float cv=pow(1.-clamp(e,0.,1.),4.3);
+ float cv=pow(1.-clamp(e,0.,1.),6.2);
  float sd=max(dot(rd,sunDir),0.);
  float light=pow(sd,3.);
- vec3 high=mix(vec3(.116,.36,.64),vec3(.34,.62,.847),pow(1.-e,1.8));
+ vec3 high=mix(vec3(.115,.34,.66),vec3(.29,.57,.86),pow(1.-e,2.));
  vec3 base=mix(high,haze(rd),cv);
  base=mix(base,vec3(1.,.687,.39),light*exp(-e*4.)*.45);
  // Single scattering approximation with wavelength-dependent extinction.
@@ -66,43 +62,36 @@ vec3 skyColor(vec3 rd){
  float mu=clamp(dot(rd,sunDir),-1.,1.);
  float mie=.36/pow(1.64-1.6*mu,1.5);
  vec3 radiance=(1.-exp(-ray*air))*(.85+.32*mu*mu)+sunPath*min(1.,mie*.095*air);
- base=mix(base,radiance,.22);
- if(rd.y>.006&&cloudSteps<1.){
-  vec2 p=rd.xz/(rd.y+.044);p=vec2(p.x*.92+p.y*.37,p.y*1.6)*2.3;
-  p.x+=clockT*.012;
-  float f=fbm(p+fbm(p*.5)*1.35);
-  float cloud=smoothstep(.48,.711,f)*smoothstep(.012,.155,e);
-  float edge=smoothstep(.3,.72,fbm(p+vec2(.04,.105)));
-  vec3 lit=mix(vec3(.87,.843,.824),vec3(1.,.948,.885),edge)+light*vec3(.14,.048,-.041);
-  base=mix(base,lit,cloud*.77);
-  float thin=fbm(vec2(p.x*.45,p.y*2.1)+14.);
-  base+=.10*smoothstep(.5,.75,thin)*smoothstep(.01,.25,e);
- }
- base+=vec3(1.,.76,.46)*(.23*pow(sd,12.)+.31*pow(sd,80.)+.43*pow(sd,590.));
- base=mix(base,vec3(1.,1.,.945),smoothstep(.99975,.99984,sd));
- if(rd.y>.035&&cloudSteps>0.)base=cloudLayer(base,rd,sd);
+ base=mix(base,radiance,.12);
+ base=mix(base,vec3(.48,.55,.64),weather.x*.82);
+ base=mix(base,haze(rd),weather.y*(.25+.64*exp(-e*5.)));
+ float sunVisibility=(1.-.85*weather.x)*(1.-.85*weather.y);
+ base+=vec3(1.,.76,.46)*(.14*pow(sd,12.)+.24*pow(sd,80.)+.39*pow(sd,590.))*sunVisibility;
+ base=mix(base,vec3(1.,1.,.945),smoothstep(.99975,.99984,sd)*sunVisibility);
  vec3 moonDir=-sunDir;
  float moon=max(dot(rd,moonDir),0.);
  base+=vec3(.34,.49,.78)*(.13*pow(moon,18.)+.52*pow(moon,190.));
  vec2 cell=floor(normalize(rd).xz*540.);
  float star=n2(cell+vec2(17.,43.));
  float starOn=step(.9972,star)*smoothstep(.06,.40,rd.y);
- base+=vec3(.63,.76,1.)*starOn*nightT*(.46+.34*sin(clockT*1.8+star*90.));
+ base+=vec3(.63,.76,1.)*starOn*nightT*sunVisibility*(.46+.34*sin(clockT*1.8+star*90.));
+ if(rd.y>.015)base=cloudLayer(base,rd,sd);
  base=mix(base,vec3(.009,.018,.044),nightT*.88);
  return base;
 }`;
 function makeAtmosphere(scene,renderer,camera){
  const noiseTex=noiseMap(),sunDir=new T.Vector3(-.934,.175,-.31).normalize();
- const uniforms={cloudSteps:{value:6},weather:{value:new T.Vector2()},noiseTex:{value:noiseTex},sunDir:{value:sunDir},clockT:{value:0},nightT:{value:0}};
+ const uniforms={cloudDetail:{value:1},weather:{value:new T.Vector2()},noiseTex:{value:noiseTex},sunDir:{value:sunDir},clockT:{value:0},nightT:{value:0}};
  let sky=new T.Mesh(new T.SphereGeometry(14500,32,18),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,uniforms,
-  vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);gl_Position.z=gl_Position.w*.999999;}`,
+  vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);gl_Position.z=gl_Position.w;}`,
   fragmentShader:atmosphereGLSL+`varying vec3 dir;void main(){gl_FragColor=vec4(skyColor(normalize(dir)),1.);}`
  }));sky.renderOrder=900;sky.frustumCulled=false;scene.add(sky);
  scene.fog=new T.FogExp2(0xb6c8d8,.000239);
  const hemi=new T.HemisphereLight(0xfffaff,0xb9a799,1.69),sun=new T.DirectionalLight(0xffdcac,2.3);
  sun.position.set(-.82,.60,.56);scene.add(hemi,sun);
  const daySky=new T.Color(0xb6c8d8),nightSky=new T.Color(0x131d34),fogTint=new T.Color();
+ const rainSky=new T.Color(0x8796a8),mistSky=new T.Color(0xb3bec6);
  const dayHemi=new T.Color(0xfffaff),nightHemi=new T.Color(0xa5b5df);
  const dayGround=new T.Color(0xb9a799),nightGround=new T.Color(0x627295);
  const daySun=new T.Color(0xffdcac),duskSun=new T.Color(0xffa45e),nightSun=new T.Color(0x91a9e8);
@@ -114,11 +103,13 @@ function makeAtmosphere(scene,renderer,camera){
   uniforms.sunDir.value.copy(sunDir);sun.position.copy(sunDir).multiplyScalar(1200);
   const edge=T.MathUtils.smoothstep(elevation,-.20,.16),dusk=1-T.MathUtils.smoothstep(Math.abs(elevation),.018,.48);
   cycleNight=1-edge;uniforms.nightT.value=cycleNight;
-  hemi.intensity=.86+.68*edge;hemi.color.copy(nightHemi).lerp(dayHemi,edge);hemi.groundColor.copy(nightGround).lerp(dayGround,edge);
+  const {x:rain,y:fog}=uniforms.weather.value;
+  hemi.intensity=(.86+.68*edge)*(1-.12*rain);hemi.color.copy(nightHemi).lerp(dayHemi,edge);hemi.groundColor.copy(nightGround).lerp(dayGround,edge);
   sun.color.copy(nightSun).lerp(daySun,edge).lerp(duskSun,dusk*(1-edge));
-  sun.intensity=.21+2.215*edge+.31*dusk*(1-edge);
+  sun.intensity=(.21+2.215*edge+.31*dusk*(1-edge))*(1-.75*rain-.6*fog);
   fogTint.copy(nightSky).lerp(daySky,edge).lerp(duskSun,dusk*(1-edge)*.15);
-  scene.fog.color.copy(fogTint);scene.fog.density=.000285-cycleNight*.000035;
+  fogTint.lerp(rainSky,rain*edge).lerp(mistSky,fog*edge);
+  scene.fog.color.copy(fogTint);scene.fog.density=.000239-cycleNight*.000035+.00051*rain+.00136*fog;
   return {hour,night:cycleNight};
  }
  const env=document.createElement('canvas');env.width=512;env.height=256;
