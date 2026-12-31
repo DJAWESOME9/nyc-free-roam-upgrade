@@ -145,13 +145,18 @@ function makeInterface(city,p,actions){
   }
   if(p.police){
    const scale=210/radius;
+   // Every cone is filled once, as one shape per layer. Filling them one by one
+   // stacked their tints until a high wanted level painted the whole map blue.
+   const at=c=>[210+(c.x-p.x)*scale,210+(c.z-p.z)*scale];
+   const sector=c=>{const [x,y]=at(c),a=c.yaw-PI/2;map.moveTo(x,y);map.arc(x,y,c.range*scale,a-c.half,a+c.half);map.closePath()};
+   for(const [air,fill,line] of [[true,'#359aff17','#68beff66'],[false,'#359aff42','#68beffb0']]){
+    map.beginPath();for(const c of actions.pursuit.cones)if(!!c.air===air)sector(c);
+    map.fillStyle=fill;map.fill();map.strokeStyle=line;map.lineWidth=2;map.stroke();
+   }
    for(const c of actions.pursuit.cones){
-    const x=210+(c.x-p.x)*scale,y=210+(c.z-p.z)*scale;
-    map.save();map.translate(x,y);map.rotate(c.yaw-PI/2);
-    map.beginPath();map.moveTo(0,0);map.arc(0,0,c.range*scale,-c.half,c.half);map.closePath();
-    map.fillStyle='#359aff55';map.strokeStyle='#68beff';map.lineWidth=2;map.fill();map.stroke();
-    if(c.foot){map.fillStyle='#56beff';map.fillRect(-5,-5,10,10);map.strokeStyle='white';map.strokeRect(-5,-5,10,10);map.restore();continue}
-    map.beginPath();map.arc(0,0,c.air?9:6,0,TAU);map.fillStyle='#1472f2';map.fill();map.strokeStyle='white';map.stroke();map.restore();
+    const [x,y]=at(c);
+    if(c.foot){map.fillStyle='#56beff';map.fillRect(x-5,y-5,10,10);map.strokeStyle='white';map.strokeRect(x-5,y-5,10,10);continue}
+    map.beginPath();map.arc(x,y,c.air?9:6,0,TAU);map.fillStyle='#1472f2';map.fill();map.strokeStyle='white';map.stroke();
    }
    if(!realNY)for(const h of hideouts){
     const x=210+(h.x-p.x)*scale,y=210+(h.z-p.z)*scale;
