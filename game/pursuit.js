@@ -1804,7 +1804,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   p.responder=null;p.sirenSource=null;p.sirenDistance=Infinity;
   if(!p.health||!p.police){pending=null;investigation=null}
   if(investigation&&t>=investigation.until)investigation=null;
-  if(pending&&(pending.left-=dt)<=0){const incident=pending;pending=null;investigation=null;dispatch(incident)}
+  tickReport(dt);
   airportPatrol(t,dt);
   if(t>=armorUntil)armor.hidden=true;
   burst=Math.max(0,burst-dt);caution=Math.max(0,caution-dt);quiet+=dt;
@@ -2024,10 +2024,21 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   reportCrime(Math.max(0,limits[stars-1]-(p.crimeScore||0)),true,clerk,confirmed);
 
  }
- function reportStoreRobbery(stars,site,footage,urgent=false){
+ function tickReport(dt){
+  if(pending&&(pending.left-=dt)<=0){
+   const incident=pending;pending=null;investigation=null;dispatch(incident);
+  }
+ }
+ function updateIndoorRegisterReport(dt,t){
+  if(!pending?.spot.indoorRegister)return;
+  if(!p.police||!p.health){pending=null;return}
+  now=t;tickReport(dt);
+ }
+ function reportStoreRobbery(stars,site,footage,urgent=false,entrance=p){
   if(!p.police||!p.health||p.crashed)return;
   const identity=footage?'camera':'witness';
-  const spot={x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:0,vz:0,mode:0,
+  const {x,y,z,yaw}=entrance;
+  const spot={x,y,z,yaw,vx:0,vz:0,mode:0,indoorRegister:entrance!==p,
    look:footage?description().look:null,storeSite:site,storeIdentity:identity};
   queueReport(Math.max(0,limits[stars-1]-(p.crimeScore||0)),urgent?.85:4.5,spot,true);
  }
@@ -2088,5 +2099,5 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   avatar.userData.grapplePose(age,grip.side,tapAge,false);
   officer.userData.grapplePose(age,grip.side,tapAge,true);
  }
- return {enable,trigger,escapeGrip,poseGrip,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,reportPatrolCollision,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,reportStoreRobbery,addStoreFootage,update,reset,missileHit,lockPolice,cones,aimDistance};
+ return {enable,trigger,escapeGrip,poseGrip,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,reportPatrolCollision,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,reportStoreRobbery,updateIndoorRegisterReport,addStoreFootage,update,reset,missileHit,lockPolice,cones,aimDistance};
 }

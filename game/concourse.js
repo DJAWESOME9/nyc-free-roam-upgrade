@@ -1,6 +1,6 @@
 'use strict';
 function shoppingHall(k,p,place){
- const {box,orb,beam,wall,sign,plant,drum,table,chair,guest,shelf,stop,white,ink,brass,wood,random}=k;
+ const {box,orb,beam,wall,sign,plant,drum,table,chair,guest,checkout,shelf,stop,white,ink,brass,wood,random}=k;
  const {levels,bays,id,accent,trim}=p,plaza=id==='plaza',dream=id==='dream',queens=id==='queens',west=id==='west',river=id==='river',bergen=id==='bergen';
  const H=levels*6,L=bays*5.5,D=L+8,W=29,glass=0x7ac5db;
  const tile=west?0xe4d6c2:bergen?0xd8c6aa:0xe9e7e2,light=0xffefc3;
@@ -207,10 +207,9 @@ function shoppingHall(k,p,place){
     }else shelf(22*s,y,z+u*3.8,6,.86,8,4);
    }
    box(26.4*s,y,z,1,1,5,wood,true);box(26.4*s,y+1,z,1.1,.11,5.1,white);
-   box(26.4*s,y+1.1,z,.25,.47,.77,ink);
   }
   stop(name,18.6*s,z,s*PI/2,f,kind);
-  if((j+f)%3===1)guest((foodShop?23.2:27.52)*s,y,z,0,s*PI/2);
+  checkout((foodShop?22:26.4)*s,y+(foodShop?1.21:1.11),z+.55,s,(foodShop?23.2:27.52)*s,y,panel);
   return foodShop?0:1;
  }
  let index=0;
