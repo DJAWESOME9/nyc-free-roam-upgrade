@@ -6,6 +6,14 @@ function bulletSurface(part){
   return 'metal';
 }
 // Web Audio effects and two local ambience loops start on user input.
+// Decoded voices are the biggest audio cost. Phones keep them at 22 kHz.
+(()=>{
+  const Off=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const Base=window.AudioContext||window.webkitAudioContext;
+  if(!Off||!Base||!matchMedia('(pointer:coarse)').matches)return;
+  const small=new Off(1,1,22050),decode=small.decodeAudioData.bind(small);
+  Base.prototype.decodeAudioData=decode;
+})();
 function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   let ctx,master,bus,noise,wind,engine,exhaust,rotor,bladeRate,turbine,wash,
     skid,gravel,overrun,echoSend,on=false,audible=false;

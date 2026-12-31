@@ -347,7 +347,7 @@ function createStreet(scene, city, nightT, garbageSound) {
     const ave=i===-2&&j>=-5&&j<=-3?'7 Av':j>=4?(lower[i+6]||'Broadway'):(avenues[i+6]||'5 Av');
     return [ave,j>=0?downtown[j]||'South St':number+' St'];
   }
-  const cv=document.createElement('canvas');const size=realNY?4096:2048;cv.width=cv.height=size;const g=cv.getContext('2d');
+  const cv=document.createElement('canvas');const size=realNY?4096:2048,shrink=matchMedia('(pointer:coarse)').matches?size/2048:1;cv.width=cv.height=size/shrink;const g=cv.getContext('2d');g.scale(1/shrink,1/shrink);
   const tiles=new Map();
   function label(name) {
     if(tiles.has(name))return tiles.get(name);

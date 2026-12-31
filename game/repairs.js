@@ -109,26 +109,26 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
   const result=[];
   scene.traverse(m=>{
    const g=m.geometry,buf=g?.attributes.position?.data;
-   if(!g?.attributes.surface||buf?.stride!==12||!g.boundingSphere)return;
+   if(!g?.userData.cityBatch||!g.boundingSphere)return;
    const {center,radius}=g.boundingSphere;
    if(Math.abs(center.x-b.x)>radius+b.w+3||Math.abs(center.z-b.z)>radius+b.d+3)return;
    const a=buf.array,rows=[];
    const frames=m.userData.signFrames;
-   for(let i=0;i<a.length;i+=48){
-    const frame=frames?.get(i);
+   for(let i=0;i<a.length;i+=12){
+    const frame=frames?.get(i*4);
     if(frame){
-     if(frame.host===b)rows.push([i,a[i+1],a[i+13],a[i+25],a[i+37]]);
+     if(frame.host===b)rows.push([i,a[i+1],a[i+4],a[i+7],a[i+10]]);
      continue;
     }
     if(Math.abs(a[i]-b.x)>b.w+2||Math.abs(a[i+2]-b.z)>b.d+2)continue;
     let top=-Infinity,cx=0,cz=0,inside=true;
-    for(let k=i;k<i+48;k+=12){
+    for(let k=i;k<i+12;k+=3){
      const x=a[k]-b.x,z=a[k+2]-b.z;
      if(Math.abs(x)>b.w+2||Math.abs(z)>b.d+2){inside=false;break}
      top=Math.max(top,a[k+1]);cx+=x;cz+=z;
     }
     if(!inside||top<=floor+.29||Math.abs(cx)>4*(b.w+.85)||Math.abs(cz)>4*(b.d+.85))continue;
-    rows.push([i,a[i+1],a[i+13],a[i+25],a[i+37]]);
+    rows.push([i,a[i+1],a[i+4],a[i+7],a[i+10]]);
    }
    if(rows.length)result.push({buf,rows});
   });
@@ -151,14 +151,14 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
    let first=rows[0][0],last=first;
    for(const row of rows){
     const i=row[0];
-    if(i-last>192){buf.addUpdateRange(first,last+48-first);first=i}
+    if(i-last>48){buf.addUpdateRange(first,last+12-first);first=i}
     last=i;
     for(let n=0;n<4;n++){
      const y=row[n+1];
-     buf.array[i+12*n+1]=done?y:Math.min(y,h-.12,fall?y-(original-h):y);
+     buf.array[i+3*n+1]=done?y:Math.min(y,h-.12,fall?y-(original-h):y);
     }
    }
-   buf.addUpdateRange(first,last+48-first);buf.needsUpdate=true;
+   buf.addUpdateRange(first,last+12-first);buf.needsUpdate=true;
   }
  }
  const dustShape=new T.IcosahedronGeometry(1,1);

@@ -2,6 +2,8 @@
 function boot(){
  const canvas=$('game'),renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.setClearColor(0xa4ccde);
+ // Phones drop their copy of the city after upload, so a lost context needs a reload.
+ if(matchMedia('(pointer:coarse)').matches)canvas.addEventListener('webglcontextrestored',()=>location.reload());
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(51,innerWidth/innerHeight,.19,17500);
  const atmosphere=makeAtmosphere(scene,renderer,camera),city=(realNY?realCity:createCity)(scene,renderer,atmosphere);
  const weather=weatherSystem(scene,camera,atmosphere);
