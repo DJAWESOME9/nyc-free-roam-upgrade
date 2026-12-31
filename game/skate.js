@@ -422,10 +422,11 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   board.scale.setScalar(1);board.position.set(p.x,p.y,p.z);
   board.rotation.set(pitch,-yaw,-lean*.14*(air?.25:1),'YXZ');
   model.position.set(p.x,p.y+.16,p.z);
-  model.rotation.set(0,-yaw+1.25,0,'YXZ');
+  // Tip the rider and board the same way, about the direction of travel.
+  model.quaternion.setFromEuler(angles.set(0,-yaw,-lean*.24*(air?.25:1),'YXZ')).multiply(q.setFromEuler(angles.set(0,1.25,0,'YXZ')));
   const kick=trick?sin(phase*PI):0;
   board.localToWorld(deckA.set(0,.16+.14*kick,-.25));
-  board.localToWorld(deckB.set(step*.29,.16-.155*step+.22*kick,.23+step*.35));
+  board.localToWorld(deckB.set(-step*.29,.16-.155*step+.22*kick,.23+step*.35));
   model.worldToLocal(deckA);model.worldToLocal(deckB);
   const crouch=.095+.095*landing+.08*abs(lean)+(air?.11+.07*kick:0)+.035*step;
   model.userData.skatePose(deckA,deckB,crouch,lean,kick,0);

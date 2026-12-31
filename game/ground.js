@@ -1573,10 +1573,12 @@
     // Skate stance uses the actual deck positions as sole targets.
     root.userData.skatePose=(front,back,crouch,lean,kick,step)=>{
       strideFrame.rotation.y=0;
-      hips.position.set(-.035*lean,.855-crouch,0);
+      // The face is on -z, so bending forward over the board is a negative pitch.
+      // Leaning into turns is done by the caller, which rolls the whole rider.
+      hips.position.set(0,.855-crouch,0);
       hips.rotation.set(0,0,0);
-      chest.rotation.set(.23+crouch*.63,-.28+lean*.16,-.28*lean,'YXZ');
-      head.rotation.set(.14,-.58-.18*lean,.15*lean);
+      chest.rotation.set(-.2-crouch*.63,-.28+lean*.16,0,'YXZ');
+      head.rotation.set(.22,-.58-.18*lean,0);
       const upper=.41235,lower=.39108;
       for(const {s,thigh,shin,foot,arm,elbow,shade} of pairs){
         const target=s>0?front:back;
