@@ -163,7 +163,7 @@ function boot(){
  const p={...(lifeMode?streetStart:start),lifeMode,paused:false};
  const footHeight=city.soleHeight||((x,z)=>city.ground(x,z,p.y));
  models.forEach((m,i)=>m.visible=i===p.mode);let t=0,first=true,drag=null,stickX=0,stickY=0,interact=0,ui;
- city.lampPosts=street.lampPosts;city.props.push(...street.props); p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
+ city.lampPosts=street.lampPosts;city.hydrants=street.hydrants;city.props.push(...street.props); p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
  let lastHealth=100;
  const hurtFlash=document.createElement('div');hurtFlash.id='hurtFlash';hurtFlash.setAttribute('aria-hidden','true');document.body.appendChild(hurtFlash);
  function flashDamage(){
@@ -923,7 +923,7 @@ function boot(){
  let selector;
  function clear(){
   selector?.close();pickpocket?.close();
-  keys.clear();touchKeys.clear();stickX=stickY=0;drag=null;sid=null;queuedJump=false;$('stick').firstElementChild.style.transform='none';
+  skate?.cancel?.();keys.clear();touchKeys.clear();stickX=stickY=0;drag=null;sid=null;queuedJump=false;$('stick').firstElementChild.style.transform='none';
  }
  function reset(){
   if(!p.health||p.lifeMode||world.onHeist)return;
@@ -1202,6 +1202,7 @@ function boot(){
  addEventListener('keydown',e=>{if(!ui.tutorialKeyboard(e))press(e,controls.resolve(e.code))});
  function release(code){
   keys.delete(code);
+  skate?.release?.(code);
   if(code==='KeyQ')selector?.close(true);
  }
  addEventListener('keyup',e=>release(controls.resolve(e.code)));
@@ -1296,7 +1297,7 @@ function boot(){
    if(p.mode===0&&key==='Space'){if(p.skate)skate.key('Space');else queuedJump=true;}
   };
   el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
-   if(touchKeys.get(key)===e.pointerId)touchKeys.delete(key);
+   if(touchKeys.get(key)===e.pointerId){touchKeys.delete(key);if(key==='Space'){if(e.type==='pointerup')skate?.release?.(key);else skate?.cancel?.()}}
   };
  }
  const down=(...args)=>+args.some(k=>keys.has(k)||touchKeys.has(k));

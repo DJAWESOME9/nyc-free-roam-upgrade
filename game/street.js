@@ -517,7 +517,12 @@ function createStreet(scene, city, nightT, garbageSound) {
       for(const p of cells.get(i*65536+j)||[]){const d=(p.x-px)**2+(p.z-pz)**2;if(d<cutoff*cutoff){p.d=d;arr.push(p);}}
     return arr.sort((a,b)=>a.d-b.d);
   }
-  update.streetLabels=crossings;update.lampPosts=lampPosts;update.props=props;return update;
+  update.streetLabels=crossings;update.lampPosts=lampPosts;update.props=props;
+  // Every corner's hydrant, for collisions. Only the nearby ones are drawn.
+  update.hydrants=crossings.flatMap(p=>p.corners.map(q=>{
+    const c=[1,0,-1,0][q],s=[0,1,0,-1][q],x=p.x+(c-s)*p.offsets[q]+c*10.77-s*17.1,z=p.z-(s+c)*p.offsets[q]-s*10.77-c*17.1;
+    return [x,z,upland(x,z)+(realNY?0:.2)];
+  }));return update;
   function update(timeSeconds,px,pz,player) {
     updateDebris(timeSeconds);
     spill.update(timeSeconds);

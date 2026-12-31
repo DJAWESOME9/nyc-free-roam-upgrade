@@ -182,7 +182,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  }
 
  let speed=0,vy=0,air=false,airTime=0,spin=0,trick=null,grab=0,grind=null,clock=0;
- let grabbing=false,pending=null,landing=0,lean=0,stride=0,stepOff=null,stowed=false,stopOnLand=false;
+ let charge=null,grabbing=false,pending=null,landing=0,lean=0,stride=0,stepOff=null,stowed=false,stopOnLand=false;
  const smooth=T.MathUtils.smoothstep;
  let combo=[],points=0,chain=0,score=0,messageUntil=0,message='';
  const tricks={KeyJ:{code:'KeyJ',name:'Kickflip',points:300,time:.37,axis:'z'},KeyK:{code:'KeyK',name:'Shove-it',points:250,time:.34,axis:'y'},KeyX:{code:'KeyX',name:'Heelflip',points:350,time:.4,axis:'z',back:true}};
@@ -192,19 +192,19 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  function mount(){
   if(p.skate||p.mode!==0||p.boat||p.paused||!p.health||p.crashed||p.ride||p.restrained||p.chute||p.knockdown||p.roofWalk||!p.grounded||locked())return false;
   p.skate=true;p.crouchOn=false;speed=4;vy=0;air=false;grind=null;trick=null;combo=[];points=chain=0;
-  board.visible=true;stepOff=null;stowed=false;pending=null;landing=lean=stride=seam=0;stopOnLand=false;kicked=false;sound();knock(330,.4,.11);
-  say('W push · A/D carve · Space ollie · J Kickflip · K Shove-it · X Heelflip · Shift grab in air',7);
+  charge=null;board.visible=true;stepOff=null;stowed=false;pending=null;landing=lean=stride=seam=0;stopOnLand=false;kicked=false;sound();knock(330,.4,.11);
+  say('W push · A/D carve · Space ollie (hold to jump higher) · J Kickflip · K Shove-it · X Heelflip · Shift grab in air',7);
   return true;
  }
  function leave(){
   if(!p.skate&&!stepOff)return;
-  p.skate=false;stepOff=null;stopOnLand=false;pending=null;board.visible=false;endRun();for(const l of letters)l.o.visible=false;combo=[];points=chain=0;grind=null;air=false;
+  charge=null;p.skate=false;stepOff=null;stopOnLand=false;pending=null;board.visible=false;endRun();for(const l of letters)l.o.visible=false;combo=[];points=chain=0;grind=null;air=false;
   if(voices)hush();
  }
  function dismount(){
   if(stepOff)return;
   if(air){stopOnLand=true;return}
-  bank();
+  bank();charge=null;
   if(voices)hush();
   // Foot down, board up into the hand, then strapped to the pack.
   knock(260,.3,.09,.08);knock(1100,.25,.07,.45);knock(2300,.16,.05,1.1);
@@ -231,7 +231,17 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   p.y=city.ground(p.x,p.z,p.y);p.vx=p.vz=p.vy=0;p.speed=0;p.grounded=true;p.clearance=0;p.knockdown=1.6;
   say(why,2.5);
  }
+ const FULL=.6;
+ // Hold to wind up, release to pop. A tap is the normal ollie; a full charge clears a car.
+ const power=()=>(grind?5.1:6.15)+2.65*min(1,(charge||0)/FULL);
+ function release(code){
+  if(code!=='Space'||charge===null)return;
+  if(p.skate&&!stepOff&&!air&&!p.paused)pop(power());
+  charge=null;
+ }
+ function cancel(){charge=null}
  function pop(power){
+  charge=null;
   air=true;airTime=0;spin=0;grab=0;grind=null;vy=power;
   // Tail snap, then the nose clicking up.
   knock(950,.55,.07);knock(2400,.28,.05,.045);
@@ -260,6 +270,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    return;
   }
   landing=max(0,landing-dt*4.4);
+  if(charge!==null)charge=min(FULL,charge+dt);
   const throttle=input.dir,boost=input.boost;
   lean=damp(lean,input.turn*min(1,speed/5),9,dt);
   stride=air||grind||throttle<=0?0:(stride+dt*(1.35+speed*.11))%1;
@@ -280,9 +291,10 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   const dx=sin(p.yaw),dz=-cos(p.yaw);
   const x=p.x+dx*speed*dt,z=p.z+dz*speed*dt;
   const on=rampAt(p.x,p.z);
-  if(city.onLand(x,z)&&city.obstacle(x,z,.3)<=p.y+.35){p.x=x;p.z=z}
+  const post=city.streetHit?.(p.x,p.z,x,z,p.y);
+  if(!post&&city.onLand(x,z)&&city.obstacle(x,z,.3)<=p.y+.35){p.x=x;p.z=z}
   else{
-   if(speed>7.5)return bail('Slammed into a wall');
+   if(speed>7.5)return bail('Slammed into '+(post||'a wall'));
    speed*=.2;
   }
   if(grind){
@@ -332,7 +344,10 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  hud.style.cssText='position:fixed;left:50%;top:'+ (matchMedia('(pointer:coarse)').matches?104:136) +'px;transform:translateX(-50%);display:none;text-align:center;z-index:6;width:max-content;max-width:92vw;pointer-events:none;font:800 15px/1.35 system-ui,sans-serif;color:#fff;text-shadow:0 2px 6px #000';
  const scoreLine=document.createElement('div'),comboLine=document.createElement('div'),note=document.createElement('div');
  comboLine.style.cssText='font-size:26px;color:#ffd35a';note.style.cssText='font-size:14px';
- hud.append(scoreLine,comboLine,note);
+ const meter=document.createElement('div'),fill=document.createElement('div');meter.id='skateCharge';
+ meter.style.cssText='width:160px;height:10px;margin:6px auto 0;border-radius:6px;background:#122738cc;border:1px solid #fff8;overflow:hidden;display:none';
+ fill.style.cssText='height:100%;width:0;background:#ffd35a';meter.append(fill);
+ hud.append(scoreLine,comboLine,note,meter);
  const button=document.createElement('button');button.id='skateBtn';button.type='button';
  button.style.cssText='position:fixed;right:18px;bottom:190px;z-index:6;pointer-events:auto;background:#ff6a1f;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:700 14px system-ui,sans-serif;cursor:pointer;display:none';
  button.onclick=()=>{button.blur();p.skate?dismount():mount()};
@@ -342,7 +357,8 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  for(const [label,code] of [['Ollie','Space'],['Kickflip','KeyJ'],['Shove-it','KeyK'],['Heelflip','KeyX']]){
   const b=document.createElement('button');b.type='button';b.textContent=label;
   b.style.cssText='pointer-events:auto;touch-action:none;background:#122738e6;color:#fff;border:1px solid #fff6;border-radius:12px;min-width:70px;min-height:46px;padding:0 8px;font:700 14px system-ui,sans-serif';
-  b.onpointerdown=e=>{e.preventDefault();if(p.skate&&!p.paused)key(code)};
+  b.onpointerdown=e=>{e.preventDefault();if(p.skate&&!p.paused){if(code==='Space')b.setPointerCapture(e.pointerId);key(code)}};
+  if(code==='Space'){b.onpointerup=()=>release(code);b.onpointercancel=b.onlostpointercapture=cancel;b.oncontextmenu=e=>e.preventDefault()}
   pad.append(b);
  }
  document.getElementById('hud').append(hud,button,pad);
@@ -353,8 +369,9 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(!p.skate)return code==='KeyB'&&mount();
   if(stepOff)return !['Escape','KeyP','KeyM','Tab','KeyL','Slash','Missions'].includes(code);
   if(code==='KeyB'||code==='KeyE'){dismount();return true}
-  if(code==='Space'){if(!air)pop(grind?5.1:6.15);return true}
-  if(tricks[code]){if(!air)pop(grind?5.1:6.15);if(!trick)pending=code;return true}
+  if(code==='Space'){if(!air&&charge===null)charge=0;return true}
+  // A trick key while winding up pops with whatever charge there is.
+  if(tricks[code]){if(!air)pop(power());if(!trick)pending=code;return true}
   return !['Escape','KeyP','KeyM','Tab','KeyL','Slash','Missions'].includes(code);
  }
  function update(t,dt){
@@ -362,7 +379,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(p.skate&&(!p.health||p.crashed||p.mode!==0||p.restrained||p.knockdown||p.boat||p.ride))leave();
   const can=p.mode===0&&!p.boat&&p.health>0&&!p.crashed&&!p.ride&&p.grounded&&!p.paused&&!locked();
   show(button,p.skate&&!p.paused||can);text(button,stepOff?'Stowing…':p.skate?'B · Step off':'B · Skateboard');
-  if(p.paused){show(hud,false);show(pad,false);syncAudio(false);return}
+  if(p.paused){charge=null;show(hud,false);show(pad,false);syncAudio(false);return}
   if(p.skate&&!stepOff){
    collect(dt);
    // Coming to rest after a clean landing banks the combo.
@@ -371,6 +388,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    mix(dt);
   }
   show(hud,p.skate||clock<messageUntil);
+  show(meter,charge>.08);if(charge>.08){const full=charge>=FULL;fill.style.width=round(min(1,charge/FULL)*100)+'%';fill.style.background=full?'#53ff9a':'#ffd35a'}
   show(pad,p.skate&&!stepOff&&coarse,'flex');
   text(scoreLine,!p.skate?'':run?'Skate run · '+run.got.size+'/5 · '+Math.ceil(run.left)+' s':'Score '+score.toLocaleString('en-US')+' · Best combo '+best().toLocaleString('en-US'));
   text(comboLine,combo.length?combo.slice(-3).join(' + ')+'  '+round(points).toLocaleString('en-US')+' × '+chain:'');
@@ -428,7 +446,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   board.localToWorld(deckA.set(0,.16+.14*kick,-.25));
   board.localToWorld(deckB.set(-step*.29,.16-.155*step+.22*kick,.23+step*.35));
   model.worldToLocal(deckA);model.worldToLocal(deckB);
-  const crouch=.095+.095*landing+.08*abs(lean)+(air?.11+.07*kick:0)+.035*step;
+  const crouch=.17*min(1,(charge||0)/FULL)+.095+.095*landing+.08*abs(lean)+(air?.11+.07*kick:0)+.035*step;
   model.userData.skatePose(deckA,deckB,crouch,lean,kick,0);
   if(air&&grab>.06&&grabbing)model.userData.reachFor(board.localToWorld(grip.set(.13,.155,0)),1,.8);
  }
@@ -438,5 +456,5 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   camera.lookAt(p.x+sin(a)*2,base+1,p.z-cos(a)*2);
  }
  window.nycSkate=plazas;
- return {update,drive,key,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get audio(){return {audio,master,levels}},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
+ return {update,drive,key,release,cancel,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get audio(){return {audio,master,levels}},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
 }
