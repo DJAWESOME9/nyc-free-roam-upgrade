@@ -689,7 +689,9 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     target(engine.cut.frequency,(281+rev*519+load*476)*brightness,.088);
     target(exhaust.cut.frequency,(393+rev*477)*brightness,.075);
     const grounded=movingCar&&p.grounded!==false;
-    const skidAmount=grounded?limit(Math.max(p.slip||0,p.braking?limit((spd-5)/17)*.936:0))*limit((spd-1.2)/5.5):0;
+    // Tyres screech under the brake, by how hard and how fast. Without it only a real slide is heard, and quietly.
+    const press=p.brakeForce??(p.braking?1:0),slide=p.slip||0;
+    const skidAmount=grounded?limit(press?press*Math.max(slide,limit((spd-5)/17)*.936):limit((slide-.45)/.55)*.4)*limit((spd-1.2)/5.5):0;
     const surface=indoor?surfaces.pavement:surfaceAt(p);
     const [roll,rollRate,rollLevel,rollQ]=surface.tire;
     // No steady road or wind noise at the wheel: paved roads stay quiet until the tyres slide.

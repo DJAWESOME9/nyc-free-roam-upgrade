@@ -490,7 +490,9 @@ function createPhysics(city,p,life,callbacks={}) {
   function car(dt,dir,turn,boost,brake){
     if(!p.grounded)return airborneCar(dt);
     const oldX=p.x,oldZ=p.z,oldVx=p.vx,oldVz=p.vz;
-    const speed=abs(p.speed),wear=p.damage,drive=p.disabled?0:dir;
+    const speed=abs(p.speed),wear=p.damage;
+    // A thumb that dips a little behind center while steering is coasting, not braking.
+    const drive=p.disabled||(!brake&&dir*p.speed<0&&speed>1&&abs(dir)<.35)?0:dir;
     const bridge=city.crossing(p.x,p.z,13);
     const road=city.real?city.closest(p.x,p.z,true):null;
     const offRoad=city.real?(!road||road.d>road.r.width*.5+.4):!bridge&&!city.highway(p.x,p.z,p.y)&&rampHeight(p.x,p.z)===null&&city.ground(p.x,p.z,p.y)-upland(p.x,p.z)>.1;
@@ -510,6 +512,8 @@ function createPhysics(city,p,life,callbacks={}) {
     if(reversing&&speed>.45)reverseDelay=.115;
     else reverseDelay=max(0,reverseDelay-dt);
     p.braking=!!(brake||reversing||reverseDelay>0||p.disabled);
+    // How hard the driver is braking, for the sound. A coasting wreck is not braking.
+    p.brakeForce=brake?1:reversing?min(1,abs(drive)):reverseDelay>0?p.brakeForce||0:0;
     // Fade steering assistance as the handbrake breaks rear traction.
     const mph=speed/MPH_TO_MPS;
     const agility=limit((60-mph)/30,0,1)*(1-handbrakeSlip);

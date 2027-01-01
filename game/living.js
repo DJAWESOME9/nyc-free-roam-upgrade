@@ -2187,8 +2187,49 @@ function freeLife(ctx){
   fx.bulletImpact(impactProbe,dir,'stone',impactNormal);
   ctx.worldBulletImpact(impactProbe,'stone',round.power);
  }
+ // The aim dot opens with movement and gunfire, closes when you hold still, and turns red on a person.
+ let spread=16,bloom=0,stillFor=0,shotSeen=0,onSince=0;
+ function personInSight(){
+  if(room||heists.indoors)return room?.store?.inSight(camera)===true;
+  sight.ray(camera,aimRay);
+  const o=camera.position,flat=Math.max(.001,aimRay.x**2+aimRay.z**2);
+  // Nobody between the camera and our own back counts.
+  const near=Math.max(0,Math.hypot(p.x-o.x,p.z-o.z)-.6);
+  let along=60;
+  for(const a of life.footTargets){
+   if(a.ped.impact)continue;
+   const dx=a.x-o.x,dz=a.z-o.z,d=(dx*aimRay.x+dz*aimRay.z)/flat,h=o.y+d*aimRay.y-a.y;
+   if(d<=near||d>=along||h<0||h>1.86*(a.ped.sz||1)||Math.hypot(dx-d*aimRay.x,dz-d*aimRay.z)>=.36)continue;
+   along=d;
+  }
+  along=pursuit.aimDistance(o,aimRay,along);
+  if(along>=60||along<=near)return false;
+  for(let n=near+.3;n<along-.4;n+=.6){
+   probe.copy(o).addScaledVector(aimRay,n);
+   if(city.obstacle(probe.x,probe.z,.04)>probe.y||city.ground(probe.x,probe.z,probe.y)>=probe.y)return false;
+  }
+  return true;
+ }
+ function reactCrosshair(dt,t){
+  if(cross.hidden){bloom=0;return}
+  const driving=p.mode===1,speed=room?Math.abs(room.speed||0):Math.hypot(p.vx||0,p.vz||0),air=!room&&p.grounded===false;
+  stillFor=speed<.3&&!air?stillFor+dt:0;
+  let target=16+Math.min(16,speed*(driving?.5:1.9))+(air?9:0)-(p.crouch?3:0);
+  if(stillFor>.4)target=p.crouch?9:11;
+  spread+=(target-spread)*(1-Math.exp(-dt*11));
+  // Each shot kicks the ring open.
+  if(nextShot!==shotSeen){if(nextShot>t)bloom=Math.min(16,bloom+8);shotSeen=nextShot}
+  bloom*=Math.exp(-dt*8);
+  const size=(spread+bloom).toFixed(1)+'px';
+  if(cross.style.width!==size)cross.style.width=cross.style.height=size;
+  // Held for a moment after leaving a target, so a walking person does not make it flicker.
+  if(personInSight())onSince=t;
+  const on=t-onSince<.12;
+  if(on!==!!cross.dataset.on){if(on)cross.dataset.on='1';else delete cross.dataset.on}
+ }
  function projectiles(dt,t){
   if(t>hitUntil&&cross.dataset.hit)delete cross.dataset.hit;
+  reactCrosshair(dt,t);
   models[0].userData.throwPose=t-throwAt<.61?Math.sin(Math.PI*(t-throwAt)/.61):0;
   for(let i=grenades.length-1;i>=0;i--){
    const g=grenades[i],v=g.model.position,u=g.velocity;
