@@ -695,7 +695,9 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
  let lost=0,searching=false,hidden=false,report=0,contact=0,plateRead=false;
  function description(readPlate=false){
   const car=p.mode===1?vehicle():null;
-  return {look:p.appearance&&{...p.appearance},mode:p.mode,vehicle:car&&{...car,plate:readPlate?car.plate:null}};
+  // Nobody gets a look at a driver who is ducked. The car is still described.
+  const unseen=!!p.ducked&&p.mode===1;
+  return {look:!unseen&&p.appearance?{...p.appearance}:null,unseen,mode:p.mode,vehicle:car&&{...car,plate:readPlate?car.plate:null}};
  }
  function sameVehicleLook(a,b){
   return !!a&&!!b&&a.style===b.style&&a.rig===b.rig&&a.paint===b.paint;
@@ -729,6 +731,8 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(observed.vehicle&&!observed.vehicle.plate&&sameVehicleLook(lastSeen.vehicle,observed.vehicle)&&!changedVehicle(vehicle())){
    observed.vehicle.plate=lastSeen.vehicle.plate;
   }
+  // Ducking doesn't make them forget an outfit they already have.
+  if(observed.unseen)observed.look=lastSeen.look;
   Object.assign(lastSeen,observed,{indoorRegister:false,storeSite:null,storeIdentity:null,x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0});
  }
  function announceBackup(source){
@@ -1500,7 +1504,9 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(!previous){elapsed=0;trail.length=0;nextAssignment=0}
   if(!previous||searching){
    checkedSites.clear();
+   const known=previous?lastSeen.look:null;
    Object.assign(lastSeen,{indoorRegister:false,look:null,mode:null,vehicle:null,storeSite:null,storeIdentity:null},spot);report=contact=lost=0;searching=true;
+   if(spot.unseen)lastSeen.look=known;
    for(const car of units){car.inspected=false;car.searchTarget=null;car.searchRoute=null;car.inspection=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
   }
   if(!previous){

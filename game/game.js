@@ -1737,11 +1737,11 @@ function boot(){
  }
  function advance(dt){
   const dir=clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),turn=clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),boost=down('ShiftLeft','ShiftRight');
-  // In a car, Space ducks out of sight. Space with brake/reverse is the handbrake; the touch Brake button is unchanged.
+  // In a car, Space only ducks. S is the handbrake while rolling forward and reverses once nearly stopped; the touch Brake button is unchanged.
   const driving=p.mode===1&&!p.boat&&!p.ride&&!world.tow&&!!p.health;
   if(!driving)duckOn=false;
   p.ducked=driving&&(duckOn||keys.has('Space'));
-  const brake=driving?touchKeys.has('Space')||keys.has('Space')&&dir<0:down('Space');
+  const brake=driving?touchKeys.has('Space')||(keys.has('KeyS')||keys.has('ArrowDown'))&&p.speed>1.5:down('Space');
   const input={dir,turn,boost,brake:!!brake,lift:down('KeyE','Space')-down('KeyQ','ControlLeft','KeyF'),jump:queuedJump};
   if(seated()){
    if(!(dir||turn||input.jump||input.brake)){queuedJump=false;return}
