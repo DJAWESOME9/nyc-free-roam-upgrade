@@ -728,7 +728,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
   }
   function activityVoice(folder,id){
     if(!audible)return;
-    const path=folder+'/'+id+'.wav?v=dialogue2';
+    const path=folder+'/'+id+'.wav?v=kokoro1';
     stopActivityVoice();cast?.stop();
     const cue=activityCue;
     if(!activityBuffers.has(path)){
