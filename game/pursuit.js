@@ -795,6 +795,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
  }
  function scan(incident=false,dt=0,strictFacing=false,onNearby=null){
   if(!incident){scanId++;recognition=0;plateRead=false}
+  p.policeLost=searching;
   cones.length=0;
   let spotted=false;
   hidden=!city.real&&inHideout(p);
@@ -821,6 +822,8 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    const nearbyPatrol=local&&p.wanted&&!incident;
    const near=!air&&d<=(nearbyPatrol?18:12)&&Math.abs(p.y-v.y)<4;
    if(hidden)continue;
+   // Ducked in a car, he is just another driver, unless they already have him.
+   if(p.ducked&&p.mode===1&&!incident&&(!p.wanted||searching))continue;
    const vague=p.wanted&&lastSeen.storeIdentity==='witness'&&p.mode===0&&!incident;
    const reach=range*(1-changed*.64)*(vague?.82:1);
    if(!hidden)cones.push({x:v.x,z:v.z,yaw,range:reach,half,air,foot:unit.onFoot});
