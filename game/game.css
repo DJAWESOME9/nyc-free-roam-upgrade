@@ -273,8 +273,8 @@ body:has(#rearView:not([hidden])) #pursuitStatus{top:128px}
 @media(max-height:500px){#surrender{top:236px}}
 #routeHUD{top:24%;left:50%;transform:translateX(-50%);color:#a6ebff;max-width:68vw;pointer-events:none;text-align:center}
 #ammoHUD{left:50%;transform:translateX(-50%)}
-#crosshair{pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%);height:16px;width:16px;border:1.5px solid #ffffffdc;border-radius:50%;box-shadow:0 0 0 1px #11192488}
-#crosshair::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:4px;height:4px;background:white;border-radius:50%;box-shadow:0 0 0 1px #101723a6}
+#crosshair{pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%);height:10px;width:10px;border:1px solid #ffffff80;border-radius:50%;box-shadow:0 0 0 1px #11192440;opacity:.8}
+#crosshair::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:3px;height:3px;background:#ffffffe6;border-radius:50%;box-shadow:0 0 0 1px #10172366}
 #roomBar{top:15px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:96vw;pointer-events:auto}
 #roomBar kbd{margin-left:6px;font:inherit;font-size:11px;opacity:.75}
 @media(pointer:coarse){#roomBar kbd{display:none}}
@@ -568,9 +568,9 @@ body.onCall button:not(#roadside button){pointer-events:none!important}
 @media(max-height:540px){#roadside:not([hidden]){gap:4px;padding:9px 13px}#roadside .caller{width:46px;height:46px;margin:6px 0}#roadside .caller svg{width:30px;height:30px}#roadside article{padding:8px}#roadside .hangup{margin:2px 0}}
 @media(max-height:390px){#roadside .caller,#roadside footer{display:none}#roadside h2{font-size:18px}}
 
-#crosshair[data-on]{border-color:#ff3b30;border-width:2px;box-shadow:0 0 0 1px #3a060699,0 0 8px #ff3b30aa}
+#crosshair[data-on]{border-color:#ff3b30b3;box-shadow:0 0 0 1px #3a060655}
 #crosshair[data-on]::after{background:#ff3b30}
-#crosshair[data-hit]{border-color:#ffd070;border-width:3px;box-shadow:0 0 0 2px #30190086;transform:translate(-50%,-50%) scale(1.35)}
+#crosshair[data-hit]{border-color:#ffd070;box-shadow:0 0 0 1px #30190080;opacity:1;transform:translate(-50%,-50%) scale(1.25)}
 #heist .pick{flex-wrap:wrap}
 #heist .pick button{pointer-events:auto;flex:1 1 auto;font-size:14px;padding:8px 10px}
 #heist .pick button:nth-child(2){background:#284457;color:#c8ecff}

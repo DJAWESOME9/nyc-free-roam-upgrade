@@ -2187,8 +2187,8 @@ function freeLife(ctx){
   fx.bulletImpact(impactProbe,dir,'stone',impactNormal);
   ctx.worldBulletImpact(impactProbe,'stone',round.power);
  }
- // The aim dot opens with movement and gunfire, closes when you hold still, and turns red on a person.
- let spread=16,bloom=0,stillFor=0,shotSeen=0,onSince=0;
+ // A small, faint aim dot: it opens a little with movement and gunfire, and turns red on people, police and police cars.
+ let spread=10,bloom=0,stillFor=0,shotSeen=0,onSince=0;
  function personInSight(){
   if(room||heists.indoors)return room?.store?.inSight(camera)===true;
   sight.ray(camera,aimRay);
@@ -2202,7 +2202,7 @@ function freeLife(ctx){
    if(d<=near||d>=along||h<0||h>1.86*(a.ped.sz||1)||Math.hypot(dx-d*aimRay.x,dz-d*aimRay.z)>=.36)continue;
    along=d;
   }
-  along=pursuit.aimDistance(o,aimRay,along);
+  along=pursuit.carDistance(o,aimRay,pursuit.aimDistance(o,aimRay,along));
   if(along>=60||along<=near)return false;
   for(let n=near+.3;n<along-.4;n+=.6){
    probe.copy(o).addScaledVector(aimRay,n);
@@ -2214,13 +2214,14 @@ function freeLife(ctx){
   if(cross.hidden){bloom=0;return}
   const driving=p.mode===1,speed=room?Math.abs(room.speed||0):Math.hypot(p.vx||0,p.vz||0),air=!room&&p.grounded===false;
   stillFor=speed<.3&&!air?stillFor+dt:0;
-  let target=16+Math.min(16,speed*(driving?.5:1.9))+(air?9:0)-(p.crouch?3:0);
-  if(stillFor>.4)target=p.crouch?9:11;
-  spread+=(target-spread)*(1-Math.exp(-dt*11));
+  let target=11+Math.min(7,speed*(driving?.25:.85))+(air?4:0)-(p.crouch?2:0);
+  if(stillFor>.4)target=p.crouch?8:10;
+  spread+=(target-spread)*(1-Math.exp(-dt*8));
   // Each shot kicks the ring open.
-  if(nextShot!==shotSeen){if(nextShot>t)bloom=Math.min(16,bloom+8);shotSeen=nextShot}
+  if(nextShot!==shotSeen){if(nextShot>t)bloom=Math.min(7,bloom+4);shotSeen=nextShot}
   bloom*=Math.exp(-dt*8);
-  const size=(spread+bloom).toFixed(1)+'px';
+  // Whole, even pixels keep the ring from shimmering around its center.
+  const size=2*Math.round((spread+bloom)/2)+'px';
   if(cross.style.width!==size)cross.style.width=cross.style.height=size;
   // Held for a moment after leaving a target, so a walking person does not make it flicker.
   if(personInSight())onSince=t;

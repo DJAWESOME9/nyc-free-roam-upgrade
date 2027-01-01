@@ -575,6 +575,25 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   }
   return distance;
  }
+ // Where the sight line meets a police car, for the aim dot. Shots are unaffected.
+ function carDistance(origin,dir,range){
+  let distance=range;
+  const check=(x,y,z,yaw)=>{
+   const s=Math.sin(yaw),c=Math.cos(yaw),ox=origin.x-x,oz=origin.z-z;
+   let near=0,far=distance;
+   for(const [from,step,half] of [[ox*c+oz*s,dir.x*c+dir.z*s,1.05],[ox*s-oz*c,dir.x*s-dir.z*c,2.4]]){
+    if(Math.abs(step)<1e-6){if(Math.abs(from)>half)return;continue}
+    const a=(-half-from)/step,b=(half-from)/step;
+    near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));
+   }
+   if(near>=far)return;
+   const height=origin.y+dir.y*near-city.ground(x,z,y);
+   if(height>0&&height<1.75)distance=near;
+  };
+  for(const car of units)if(car.model.visible){const v=car.model.position;check(v.x,v.y,v.z,-car.model.rotation.y)}
+  for(const car of life.patrols||[])check(car.x,car.y,car.z,car.yaw);
+  return distance;
+ }
  function hitOfficer(point,t,apply,bullet,power){
   for(const o of officers){
    if(!o.model.visible||!o.hp)continue;
@@ -2227,5 +2246,5 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   avatar.userData.grapplePose(age,grip.side,tapAge,false);
   officer.userData.grapplePose(age,grip.side,tapAge,true);
  }
- return {enable,trigger,heatClues,escapeGrip,poseGrip,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,reportPatrolCollision,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,reportStoreRobbery,enterShelter,leaveShelter,updateIndoorSearch,addStoreFootage,update,reset,missileHit,lockPolice,cones,aimDistance};
+ return {enable,trigger,heatClues,escapeGrip,poseGrip,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,reportPatrolCollision,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,reportStoreRobbery,enterShelter,leaveShelter,updateIndoorSearch,addStoreFootage,update,reset,missileHit,lockPolice,cones,aimDistance,carDistance};
 }
