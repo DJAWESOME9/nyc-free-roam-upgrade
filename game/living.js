@@ -1049,6 +1049,7 @@ function freeLife(ctx){
   if(menu)close();
   if(room)room.dispose();
   registerGrab=null;
+  if(!inside&&a.kind!=='Garage'&&!heists.indoors)pursuit.enterShelter(a);
   inside=a;floor=n;room=arrival?.room??(a.embed&&!n&&!shopVisit?venueRoom(a):roomScene(a,n,data.decor[a.name]??data.style,topFloor(a),shopVisit?models[1]:null));
   room.onWalkerBump=ctx.walkerBump;
   for(const register of room.registers)register.setEmpty((data.indoorRegisterRestock?.[registerKey(register)]||0)>Date.now());
@@ -1131,6 +1132,7 @@ function freeLife(ctx){
   portals.reset();
   registerGrab=null;
   heists.cancelLock();
+  pursuit.leaveShelter();
   room?.dispose();room=inside=null;heists.aimAtCashier(0,false);hideCity(false,walking||drivingOut);
  }
  function topFloor(a){
@@ -1574,7 +1576,7 @@ function freeLife(ctx){
    if(r.done)alight();return true;
   }
   if(!inside)return false;
-  pursuit.updateIndoorRegisterReport(dt,t);
+  const policeNote=pursuit.updateIndoorSearch(dt,t);
   if(deathAge!==null&&room){
    cross.hidden=fire.hidden=reload.hidden=true;
    room.render(camera,renderer,t,dt,0,0,0,0,0,false,null,models[0],p.crouch,deathAge,deathHeading);
@@ -1607,9 +1609,7 @@ function freeLife(ctx){
    stepIndoorFire(t,ready);heists.updateRoom(dt);return true;
   }
   if(jail>0){jail=Math.max(0,jail-dt);bar.firstChild.textContent='In custody · '+Math.ceil(jail)+'s';if(!jail){leave();say('Released from custody')} }
-  if(p.wanted){
-   bar.firstChild.textContent='Police searching outside';
-  }
+  if(policeNote)bar.firstChild.textContent=policeNote;
   const locked=picking||registerGrab;
   const crossed=room.render(camera,renderer,t,dt,locked?0:dir,locked?0:strafe,locked?0:turn,locked?0:dragX,locked?0:dragY,
    ctx.down('ShiftLeft','ShiftRight'),armed?indoorAimPose:null,models[0],p.crouch,null,undefined,registerGrab);
@@ -1631,7 +1631,7 @@ function freeLife(ctx){
    bar.firstChild.textContent='Grabbing register cash…';
   }else if(cash){
    bar.firstChild.textContent=controls.name('KeyE')+' · Rob register';
-  }else if(room&&!jail&&!p.wanted){
+  }else if(room&&!jail&&!p.wanted&&!policeNote){
    const level=inside.kind==='Mall'?'L'+(room.level+1)+' · ':floor?'Floor '+floor+' · ':'';
    const label=shopVisit&&!needsRepair()?controls.name('KeyE')+' · Get in car':room.nearExit()&&Math.cos(room.location.yaw)<-.32?
     (room.exiting?'Walk outside':controls.name('KeyE')+' · Open exit'):(innerWidth>760?inside.name+' · ':'')+level+room.here().name;

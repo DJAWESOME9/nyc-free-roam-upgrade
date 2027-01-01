@@ -757,3 +757,8 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 /* Keep the skateboard button clear of Boost and Jump on phones. */
 @media(pointer:coarse){#skateBtn{left:22px;right:auto!important;bottom:222px!important;min-height:44px}}
 @media(pointer:coarse) and (orientation:landscape){#skateBtn{left:126px;bottom:30px!important}}
+
+#gtaHud .heatClues{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:min(240px,56vw);margin:3px 0;font:600 11px/1.3 DM,Arial,sans-serif;letter-spacing:0}
+#gtaHud .heatClues[hidden]{display:none}
+.heatClues span{padding:2px 5px;border:1px solid #ffc66875;border-radius:5px;background:#302319;color:#ffe0a2}
+.heatClues .changed{border-color:#8ef08a75;background:#152b20;color:#bdf6b9}

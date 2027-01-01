@@ -321,6 +321,10 @@ function drawManhattan(a,city){
  for(const ring of manhattanData.land)fill(ring,'#374754');
  for(const ring of manhattanData.parks)fill(ring,'#487b5a');
  for(const r of city.streets){
+  // Keep the citywide atlas legible. At overview scale, the residential grid
+  // collapses into a solid knot at the south end; localDetail restores it as
+  // soon as the player zooms in.
+  if(r.path||(r.kind!==2&&r.kind!==3))continue;
   a.lineWidth=r.path?3:Math.max(7,r.width);
   a.strokeStyle=r.path?'#a6b993':r.kind===2?'#f2c161':'#bdcad3';
   a.beginPath();a.moveTo(r.x1,r.z1);a.lineTo(r.x2,r.z2);a.stroke();

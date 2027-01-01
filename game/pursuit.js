@@ -74,6 +74,10 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
  const roster=(level=p.wanted)=>p.lifeMode&&patrol[level]?patrol[level].cars:[0,1,3,5,6,7][level];
  let lead=null,interceptor=null,nextAssignment=0,backupUntil=0,reserveAt=0,reserveRequested=false;
  const searchTime=()=>easy()?.escape??(p.wanted===5?55:p.wanted===4?44:16+p.wanted*4);
+ const searchRadius=()=>p.wanted===5?230:175;
+ const beyondSearch=()=>p.wanted>=4&&p.mode!==2&&
+  Math.hypot(p.x-lastSeen.x,p.z-lastSeen.z)>searchRadius();
+ const escapeSeconds=(rate=1)=>Math.max(1,Math.ceil((searchTime()-lost)/rate));
  const agency=()=>city.real?'NYPD':p.x<-1600?'NJ Police':p.z< -6750?'County Police':'NYPD';
  // A stopped pursuit car and its driver have separate positions and sight.
  // Patrol cars can join from the street without spawning at a new position.
@@ -688,6 +692,16 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(lastSeen.mode===0)return true;
   return !!known&&(!sameVehicleLook(known,current)||!!known.plate&&known.plate!==current?.plate);
  }
+ function heatClues(){
+  if(!p.wanted)return [];
+  const {vehicle:car,look,storeIdentity}=lastSeen;
+  const clues=[];
+  if(car)clues.push({key:'vehicle',label:car.plate?'Plate '+car.plate:'Vehicle',changed:changedVehicle(p.mode===1?vehicle():null)});
+  if(look)clues.push({key:'outfit',label:'Outfit',changed:disguise()>0});
+  if(storeIdentity==='camera')clues.push({key:'camera',label:'CCTV',changed:disguise()>0});
+  if(storeIdentity==='witness')clues.push({key:'witness',label:'Witness',changed:false});
+  return clues;
+ }
  function disguise(){
   const a=lastSeen.look,b=p.appearance;
   if(!a||!b||p.mode!==0||lastSeen.mode!==0)return 0;
@@ -700,7 +714,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(observed.vehicle&&!observed.vehicle.plate&&sameVehicleLook(lastSeen.vehicle,observed.vehicle)&&!changedVehicle(vehicle())){
    observed.vehicle.plate=lastSeen.vehicle.plate;
   }
-  Object.assign(lastSeen,observed,{storeSite:null,storeIdentity:null,x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0});
+  Object.assign(lastSeen,observed,{indoorRegister:false,storeSite:null,storeIdentity:null,x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:p.vx||0,vz:p.vz||0});
  }
  function announceBackup(source){
   if(now<backupUntil)return;
@@ -1148,7 +1162,9 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   const tier=blockTiers[p.wanted];
   const dx=Math.sin(yaw),dz=-Math.cos(yaw);
   const distanceAhead=clamp(speed*tier.lead,105,290);
-  for(const distance of [distanceAhead,distanceAhead+30,distanceAhead-24]){
+  for(const offsetAhead of [0,30,-24,60,-48,90,-72]){
+   const distance=distanceAhead+offsetAhead;
+   if(distance<65)continue;
    const x=lastSeen.x+distance*dx,z=lastSeen.z+distance*dz;
    const road=city.nearest(x,z,yaw);
    if(!road||Math.hypot(road.x-x,road.z-z)>10||Math.abs(Math.cos(road.yaw-yaw))<.94)continue;
@@ -1200,7 +1216,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
      car.blockOrder=null;
      if(car.blockDeploy)returnFromStrip(car);
     }
-    blockSetup=null;nextBlock=elapsed+3;
+    blockSetup=null;nextBlock=Math.max(nextBlock,elapsed+3);
    }
   }
   const activeAhead=units.some(car=>car.blockUntil&&(p.wanted<5||
@@ -1212,7 +1228,11 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
     order.yaw=blockSetup.yaw+PI/2;order.car.blockOrder=order;order.car.stripWidth=order.width;order.car.intercept=null;
    }
   }
-  if(blockSetup)status.textContent+=blockSetup.orders.some(({car})=>car.blockDeploy)?' · Officers laying spike strips':' · Roadblock units en route';
+  if(blockSetup){
+   const note=blockSetup.orders.some(({car})=>car.blockDeploy)?'Officers laying spike strips':'Roadblock units en route';
+   status.textContent+=' · '+note;
+   p.roadblockNote=note;
+  }
   let nearest=Infinity;
   for(const car of units){
    if(!car.blockUntil)continue;
@@ -1222,12 +1242,15 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    if(distance<55)life.nearby.push(car);
    if((car.x-p.x)*p.vx+(car.z-p.z)*p.vz>0)nearest=Math.min(nearest,distance);
   }
-  if(p.mode===1&&nearest<Infinity)status.textContent+=' · Roadblock '+Math.round(nearest)+' m';
+  if(p.mode===1&&nearest<Infinity){
+   p.roadblockNote='Spike strips · '+Math.round(nearest)+' m';
+   status.textContent+=' · '+p.roadblockNote;
+  }
  }
- let pending=null,witnessVoice=null,shockUntil=0,shopVisit=null,investigation=null,nextIncident=0;
+ let pending=null,witnessVoice=null,shockUntil=0,shopVisit=null,investigation=null,nextIncident=0,indoorShelter=null;
  function reset(keepOfficer=null){
   fastDriveTime=0;gunThreat=null;pullOverAt=null;trafficStop=fledStop=ticketOffered=false;citation=null;receiptUntil=0;ticketCard.hidden=true;
-  witnessVoice=null;nextCivil=0;shopVisit=null;investigation=null;nextIncident=0;
+  witnessVoice=null;nextCivil=0;shopVisit=indoorShelter=null;p.chaseNote=p.roadblockNote='';investigation=null;nextIncident=0;
   holdUntil=immuneUntil=nextVoice=shockUntil=0;releaseGrab();shock.hidden=true;p.stagger=0;wasSearching=false;
   airFrame++;hostileUntil=0;airWatching=false;airLostAt=-Infinity;scanId++;recognition=0;pending=blockSetup=null;p.responder=null;p.sirenDistance=Infinity;
   if(p.plane?.stolen)p.plane.reported=false;
@@ -1459,7 +1482,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(!previous){elapsed=0;trail.length=0;nextAssignment=0}
   if(!previous||searching){
    checkedSites.clear();
-   Object.assign(lastSeen,{look:null,mode:null,vehicle:null,storeSite:null,storeIdentity:null},spot);report=contact=lost=0;searching=true;
+   Object.assign(lastSeen,{indoorRegister:false,look:null,mode:null,vehicle:null,storeSite:null,storeIdentity:null},spot);report=contact=lost=0;searching=true;
    for(const car of units){car.inspected=false;car.searchTarget=null;car.searchRoute=null;car.inspection=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
   }
   if(!previous){
@@ -1816,7 +1839,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
 
  }
  function update(dt,t,shop=null){
-  now=t;ticketOffered=false;
+  now=t;ticketOffered=false;p.roadblockNote='';
   ticketCard.hidden=t>=receiptUntil;
   observeShop(shop);
   updateWitnessVoice(t);
@@ -1859,7 +1882,9 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    if(shopVisit){hidden=true;cones.length=0;airWatching=false}
    // Give pursuing units time to follow the last known route around a corner.
    contact=hidden?0:seen?pursuitGrace():Math.max(0,contact-dt);
-   searching=hidden||(!contact&&!report);
+   const clearOfSearch=!seen&&beyondSearch()&&recognition===0;
+   const rate=clearOfSearch?2.5:1;
+   searching=hidden||(!report&&(!contact||clearOfSearch));
    if(searching&&!wasSearching){
     checkedSites.clear();
     for(const car of units){car.inspected=false;car.searchTarget=null;car.searchRoute=null;car.inspection=null;car.searchPass=0;car.intercept=null;car.nextIntercept=0;}
@@ -1875,7 +1900,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    }
    wasSearching=searching;
    if(searching){
-    lost+=dt;
+    lost+=dt*rate;
     if(lost>=searchTime()){reset();status.textContent='Escaped';return}
    }else{
     lost=0;if(seen)remember();
@@ -1895,7 +1920,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    }
    status.textContent=agency()+' · '+clock(elapsed)+'  ·  '+'★'.repeat(p.wanted)+'☆'.repeat(5-p.wanted);
    if(p.wanted<5)status.textContent+=' · '+p.crimeScore+'/'+limits[p.wanted];
-   if(searching)status.textContent+=(hidden?' · Hidden ':recognition>.15?' · Spotting '+Math.floor(recognition*100)+'% · ':' · Searching ')+Math.max(1,Math.ceil(searchTime()-lost))+'s';
+   if(searching)status.textContent+=' · '+searchLabel()+' '+escapeSeconds(rate)+'s';
    if(searching&&lastSeen.vehicle?.plate)status.textContent+=' · Plate '+lastSeen.vehicle.plate;
    if(searching&&disguise()>.3&&recognition<.15)status.textContent+=' · Outfit changed';
    if(p.wanted>=4)airPatrol(dt,t);
@@ -1912,6 +1937,11 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   }
   updateCruisers(dt,t);
   footPatrol(dt,t);
+ }
+ function searchLabel(){
+  if(hidden)return 'Hidden';
+  if(recognition>.15)return 'Spotting '+Math.floor(recognition*100)+'%';
+  return beyondSearch()&&recognition===0?'Outside search area':'Searching';
  }
  function updateCruisers(dt,t,waiting=false){
   for(const car of units){
@@ -1942,8 +1972,8 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(pending&&!p.wanted)status.textContent='Incident reported · Dispatch in '+Math.ceil(pending.left)+'s';
   // The star meter carries only what the player has to act on.
   p.chaseNote=pending&&!p.wanted?'Police called · '+Math.ceil(pending.left)+'s':!p.wanted?(p.restricted?'Restricted area':checking)
-   :!searching?(airWatching?'Air unit tracking · Get under cover':t<backupUntil?'Backup requested':'')
-   :(hidden?'Hidden':recognition>.15?'Spotting '+Math.floor(recognition*100)+'%':'Searching')+' · '+Math.max(1,Math.ceil(searchTime()-lost))+'s';
+   :!searching?(airWatching?'Air unit tracking · Get under cover':p.wanted>=4?'Break sight, then find shelter or get clear':t<backupUntil?'Backup requested':'')
+   :searchLabel()+' · '+escapeSeconds(!hidden&&beyondSearch()&&recognition===0?2.5:1)+'s';
   if(checking&&units[0]?.model.visible&&!units[0].departure)p.responder=units[0];
   if(p.wanted)for(const car of units){
    if(!car.model.visible||car.departure)continue;
@@ -2054,10 +2084,42 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
    const incident=pending;pending=null;investigation=null;dispatch(incident);
   }
  }
- function updateIndoorRegisterReport(dt,t){
-  if(!pending?.spot.indoorRegister)return;
-  if(!p.police||!p.health){pending=null;return}
-  now=t;tickReport(dt);
+ function enterShelter(site){
+  if(indoorShelter?.site===site)return;
+  const watched=!!(p.wanted>=4&&scan(true));
+  indoorShelter={site,watched};
+  if(watched){
+   remember();
+   lost=0;searching=wasSearching=false;
+  }
+ }
+ function leaveShelter(){
+  if(indoorShelter?.watched&&p.wanted)report=Math.max(report,3);
+  indoorShelter=null;
+ }
+ function updateIndoorSearch(dt,t){
+  if(!p.police||!p.health)return '';
+  if(pending?.spot.indoorRegister||indoorShelter&&p.wanted>=4){now=t;tickReport(dt)}
+  if(!p.wanted)return '';
+  if(p.wanted<4||!indoorShelter)return 'Police searching outside';
+  const {site,watched}=indoorShelter;
+  const reportedHere=lastSeen.indoorRegister&&lastSeen.x===site.x&&lastSeen.z===site.z;
+  if(watched||reportedHere){
+   const note='Police know this entrance · Find another exit or keep moving';
+   p.chaseNote=note;
+   return note;
+  }
+  cones.length=0;alertBox.hidden=true;
+  contact=report=0;searching=true;
+  lost+=dt*3;
+  if(lost>=searchTime()){
+   reset();status.textContent='Escaped';
+   return 'Escaped';
+  }
+  const note='Hiding indoors · '+escapeSeconds(3)+'s';
+  p.chaseNote=note;
+  status.textContent=agency()+' · '+'★'.repeat(p.wanted)+' · '+note;
+  return note;
  }
  function reportStoreRobbery(stars,site,footage,urgent=false,entrance=p){
   if(!p.police||!p.health||p.crashed)return;
@@ -2129,5 +2191,5 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   avatar.userData.grapplePose(age,grip.side,tapAge,false);
   officer.userData.grapplePose(age,grip.side,tapAge,true);
  }
- return {enable,trigger,escapeGrip,poseGrip,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,reportPatrolCollision,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,reportStoreRobbery,updateIndoorRegisterReport,addStoreFootage,update,reset,missileHit,lockPolice,cones,aimDistance};
+ return {enable,trigger,heatClues,escapeGrip,poseGrip,witnessLoot,activityState,restoreActivity,takeTicket,canTakeTicket,citations,punch,resist,reportCarjacking,reportPickpocket,replacePlateReport,driverReport,reportPatrolCollision,streetIncident,queueWitnessVoice,get dispatchPending(){return !!pending},airWeaponFired,alarm,reportStoreRobbery,enterShelter,leaveShelter,updateIndoorSearch,addStoreFootage,update,reset,missileHit,lockPolice,cones,aimDistance};
 }

@@ -754,6 +754,12 @@ function createPhysics(city,p,life,callbacks={}) {
 
   function step(dt,input={}){
     if(mode!==p.mode)reset();
+    // A bad speed value can poison the camera projection as well as the HUD.
+    // Drop invalid velocity state before it spreads through the next update.
+    if(!Number.isFinite(p.speed))p.speed=0;
+    if(!Number.isFinite(p.vx))p.vx=0;
+    if(!Number.isFinite(p.vy))p.vy=0;
+    if(!Number.isFinite(p.vz))p.vz=0;
     if(p.crashed||dt<=0)return;
     const {dir=0,turn=0,boost=false,brake=false,lift=0,jump=false}=input;
     hitDelay=max(0,hitDelay-dt);
@@ -766,6 +772,7 @@ function createPhysics(city,p,life,callbacks={}) {
       p.sideSpeed=p.vx*cos(p.yaw)+p.vz*sin(p.yaw);
       if(abs(p.sideSpeed)>.01)p.speed=hypot(p.vx,p.vz)*(p.speed<-.1&&dir<0?-1:1);
     }
+    if(!Number.isFinite(p.speed))p.speed=0;
     if(mode===2&&!p.crashed&&city.flights?.contact(p,input.frameFraction??1))crash();
     p.throttle=p.crashed||p.disabled||p.braking?0:abs(mode===1?pedal:dir);
   }

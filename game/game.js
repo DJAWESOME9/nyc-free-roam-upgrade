@@ -1082,16 +1082,18 @@ function boot(){
   cityClock.automatic=automatic;
   timeChanged=true;
  }
- const display={fps:0,quality:'high',blur:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1,grade:1};
+ const display={fps:0,quality:'high',blur:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1,grade:1,minimap:'rotating'};
  try{
   const saved=JSON.parse(localStorage.getItem('nyc-display')||'{}');
   if([0,1,2].includes(saved.blur))display.blur=saved.blur;
   if([0,1].includes(saved.grade))display.grade=saved.grade;
   if([0,60,30,20].includes(saved.fps))display.fps=saved.fps;
   if(['low','medium','high'].includes(saved.quality))display.quality=saved.quality;
+  if(['rotating','fixed'].includes(saved.minimap))display.minimap=saved.minimap;
  }catch{}
  const optics=cameraEffects(renderer,camera,display);
- function setDisplay(fps,quality,blur,grade){
+ function setDisplay(fps,quality,blur,grade,minimap=display.minimap){
+  display.minimap=minimap;
   display.blur=blur;display.grade=grade;
   display.fps=fps;display.quality=quality;
   try{localStorage.setItem('nyc-display',JSON.stringify(display))}catch{}
@@ -1800,7 +1802,8 @@ function boot(){
   if(car&&p.workRig){dist=Math.max(dist,p.workRig==='tow'?18:13);}
   const indoors=!air&&!car&&!!city.inShop?.(p);
   if(indoors)dist=Math.min(dist,2.3);
-  let fov=(air?50:car?62:59)+Math.min(7,Math.abs(p.speed)*.11);
+  const speed=Number.isFinite(p.speed)?Math.abs(p.speed):0;
+  let fov=(air?50:car?62:59)+Math.min(7,speed*.11);
   if(camera.aspect<1.3)dist*=Math.min(1.85,Math.pow(1.3/camera.aspect,.68));
   if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
   let sx=Math.sin(p.view),cz=Math.cos(p.view),elev=(air?.35:car?.251:.20)+p.pitch;

@@ -338,10 +338,13 @@ function smallShopFloor(k,place){
  const trim=mirrored?0xd1d9d1:0xe9decf;
  box(0,-.16,0,W*2,.16,D*2,place.kind==='Records'?0x50445d:place.kind==='Deli'?0xc4cfc0:0xd3bdb1);
  box(0,H,0,W*2,.14,D*2,trim);
- if(!place.alley)box(0,0,-D,W*2,H,.18,trim);
+ if(!place.alley)box(0,0,-D,W*2,H,.18,trim,true);
  for(const side of [-1,1]){
-  box(side*W,0,0,.18,H,D*2,trim);
-  box(side*(W+1.62)/2,0,D,W-1.62,H,.18,trim);
+  // Include the room shell in the camera's collision set. The player still
+  // uses the floor bounds, while the follow camera must not slip through the
+  // visual-only perimeter and expose the shop from outside.
+  box(side*W,0,0,.18,H,D*2,trim,true);
+  box(side*(W+1.62)/2,0,D,W-1.62,H,.18,trim,true);
   box(side*(W-.2),.02,0,.1,.16,D*2,accent);
  }
  box(0,2.74,D,3.24,H-2.74,.18,accent);
@@ -1001,9 +1004,11 @@ function heistSystem(api){
  // The Big Score: case a bank, collect the gear, then take the vault for four times the money.
  const goal=make('div','heistGoal','<em></em><span></span><button>GPS</button>');
  // Cash and wanted stars, top right. Free Mode has no wallet, so it shows what you have stolen.
- const wallet=make('div','gtaHud','<strong></strong><em></em><div>★★★★★</div><small></small>');
+ const wallet=make('div','gtaHud','<strong></strong><em></em><div>★★★★★</div><div class="heatClues" hidden></div><small></small>');
  document.getElementById('hud').append(wallet);wallet.hidden=false;
- const [cash,delta,starRow,chase]=wallet.children;
+ const [cash,delta,starRow,heatRow,chase]=wallet.children;
+ const heatIcon={vehicle:'🚘',outfit:'👕',camera:'📹',witness:'👁'};
+ let displayedHeat='';
  starRow.replaceChildren(...Array.from({length:5},()=>Object.assign(document.createElement('i'),{textContent:'★'})));
  let shown=null,shownLife=null,shownStars=-1,deltaTimer=0,painted=0,rolling=0,liveTimer=0;
  // Count the total from what is on screen to the new balance.
@@ -1047,7 +1052,20 @@ function heistSystem(api){
    else{cancelAnimationFrame(rolling);painted=value;put(cash,money(value));cash.hidden=!life&&!value}
   }
   if(deltaTimer&&(deltaTimer=Math.max(0,deltaTimer-dt))===0){put(delta,'');delta.className=''}
-  put(chase,p.police&&p.chaseNote||'');
+  put(chase,p.police&&(p.roadblockNote||p.chaseNote)||'');
+  const clues=pursuit.heatClues();
+  const heat=JSON.stringify(clues);
+  if(heat!==displayedHeat){
+   displayedHeat=heat;
+   heatRow.hidden=!clues.length;
+   heatRow.replaceChildren(...clues.map(({key,label,changed})=>{
+    const chip=document.createElement('span');
+    chip.classList.toggle('changed',changed);
+    chip.textContent=heatIcon[key]+' '+label+(changed?' ✓':'');
+    chip.title=changed?'Description changed':'Police have this clue';
+    return chip;
+   }));
+  }
   const level=p.wanted||0;
   if(level!==shownStars){shownStars=level;[...starRow.children].forEach((el,i)=>el.className=i>=5-level?'on':'');starRow.className=level?'hot':''}
  }

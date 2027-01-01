@@ -532,9 +532,14 @@ function createStreet(scene, city, nightT, garbageSound) {
           const x=p.x+(c-s)*p.offsets[q],z=p.z-(s+c)*p.offsets[q];
           place(poles,x,z,q);approach[q%2].push({x,z,q});
           if(p.d<148**2&&details.count<36){
-            place(details,x,z,q);
-            contact(x+c*10.77-s*17.1,z-s*10.77-c*17.1,1.28);
-            fixtures.push({x:x+c*10.77-s*17.1,z:z-s*10.77-c*17.1,key:x+','+z+','+q});
+            const hx=x+c*10.77-s*17.1,hz=z-s*10.77-c*17.1;
+            // A corner can be shifted to clear a road while the hydrant's
+            // farther offset still lands in a lane on irregular blocks.
+            if(clear(hx,hz)){
+              place(details,x,z,q);
+              contact(hx,hz,1.28);
+              fixtures.push({x:hx,z:hz,key:x+','+z+','+q});
+            }
           }
           const {can,sign,plates}=p.furniture[q];
           if(p.d<148**2&&can&&!can.broken){

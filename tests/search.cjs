@@ -33,6 +33,11 @@ module.exports=async(page,assert)=>{
    while(frames<100&&!r.scan(false,1/30))frames++;
    return frames;
   };
+  recognition(5,{outfit:2},25,'camera');
+  const clues=r.heatClues();
+  if(!clues.some(clue=>clue.key==='camera'&&clue.changed))throw Error('CCTV clue did not reflect a changed outfit');
+  r.reset();
+  if(r.heatClues().length)throw Error('Heat clues survived a cleared wanted level');
   const plain=recognition(1,{}),changed=recognition(1,{outfit:2}),minor=recognition(1,{hair:1});
   const high=recognition(4,{hair:1}),elite=recognition(5,{outfit:2}),near=recognition(1,{outfit:2},-6);
   if(!(near<plain&&plain<minor&&minor<changed&&high===plain&&elite<changed))throw Error('Recognition frames '+[plain,changed,minor,high,elite,near]);
@@ -185,5 +190,48 @@ module.exports=async(page,assert)=>{
   return {times,plain,changed,minor,high,elite,near,closest,interceptDistance};
  });
  console.log('Uninterrupted recognition, broken sight, search seconds',result);
- assert.deepEqual(result.times,[[16,21,26,44,55],[20,24,28,44,55]]);
+ assert.deepEqual(result.times,[[16,21,26,18,22],[20,24,28,18,22]]);
+ await page.evaluate(()=>{
+  const {p,pursuit:r,world,doors,city,life,render}=test;
+  const site=doors.find(a=>a.kind==='Hotel');
+  const obstacle=city.obstacle;
+  let time=0;
+  const tick=()=>r.update(.1,time+=.1);
+  r.enable(true);
+  life.patrols.length=0;
+  const setup=(points)=>{
+   r.reset();
+   Object.assign(p,{x:site.x,y:site.y,z:site.z,mode:0});
+   r.dispatch({points,spot:{x:p.x,y:p.y,z:p.z,yaw:0,vx:0,vz:0}});
+   for(const unit of r.units)unit.model.visible=false;
+  };
+  try{
+   setup(750);
+   city.obstacle=()=>100;
+   world.enter(site);
+   for(let i=0;i<180;i++)render(.1);
+   if(p.wanted!==5||!p.chaseNote.includes('Hiding indoors'))throw Error('Indoor hideout skipped or cleared five stars too early');
+   for(let i=0;i<10;i++)render(.1);
+   if(p.wanted)throw Error('Five stars did not clear in a hideout');
+   world.leave();
+   if(world.inside)throw Error('Could not exit test hideout');
+   setup(375);
+   city.obstacle=()=>0;
+   const cruiser=r.units[0];
+   cruiser.model.position.set(p.x,p.y,p.z+6);
+   cruiser.model.rotation.y=0;cruiser.model.visible=true;
+   world.enter(site);
+   for(let i=0;i<200;i++)render(.1);
+   if(p.wanted!==4||!p.chaseNote.includes('know this entrance'))throw Error('Witnessed entry worked as a hideout');
+   world.leave();
+   if(world.inside)throw Error('Could not exit watched hideout');
+   setup(750);
+   city.obstacle=()=>100;
+   p.x+=240;
+   tick();
+   if(!p.chaseNote.includes('Outside search area'))throw Error('Search perimeter gave no feedback');
+   for(let i=1;i<230;i++)tick();
+   if(p.wanted)throw Error('Five stars did not clear outside the search perimeter');
+  }finally{city.obstacle=obstacle;r.reset()}
+ });
 };

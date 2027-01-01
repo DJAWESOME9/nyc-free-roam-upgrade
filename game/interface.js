@@ -124,8 +124,9 @@ function makeInterface(city,p,actions){
   if(p.mode!==2&&city.crossing(p.x,p.z,26))radius=950;
   if(p.police)radius=p.mode===2?590:320;
   map.fillStyle='#122c41';map.fillRect(0,0,420,420);
-  // Rotate the atlas and world markers around the player's position.
-  map.save();map.translate(210,210);map.rotate(-p.yaw);map.translate(-210,-210);
+  const fixed=actions.display.minimap==='fixed';
+  const heading=fixed?northYaw:p.view;
+  map.save();map.translate(210,210);map.rotate(-heading);map.translate(-210,-210);
   map.drawImage(atlas,((realNY?6000:7000)+p.x-radius)*unit,((realNY?13500:12000)+p.z-radius)*unit,radius*2*unit,radius*2*unit,0,0,420,420);
   let ring=map.createRadialGradient(210,210,90,210,210,210);ring.addColorStop(0,'#121c2800');ring.addColorStop(1,'#000e1b68');map.fillStyle=ring;map.fillRect(0,0,420,420);
   if(!realNY)for(const mark of [...city.landmarks,{x:-880,z:2870}]){
@@ -161,15 +162,19 @@ function makeInterface(city,p,actions){
     map.fillStyle='#53ffba';map.fillRect(x-6,y-12,12,24);
    }
   }
-  map.save();map.translate(210,210);map.rotate(p.view);
-  let cone=map.createLinearGradient(0,0,0,-132);cone.addColorStop(0,'#ffc14b60');cone.addColorStop(1,'#ffd77000');map.fillStyle=cone;map.beginPath();map.moveTo(0,0);map.lineTo(-92,-132);map.lineTo(92,-132);map.fill();map.restore();arrow(map,210,210,p.yaw,2.25);
   // Red radar blips for anyone who is after you. Ones off the map sit on its rim.
   for(const b of p.blips||[]){
    let x=(b.x-p.x)*210/radius,y=(b.z-p.z)*210/radius;const k=Math.min(1,188/(Math.hypot(x,y)||1));x=210+x*k;y=210+y*k;
    map.beginPath();map.arc(x,y,b.boss?18:13,0,TAU);map.fillStyle=b.color||'#ff3b4f';map.fill();map.lineWidth=4;map.strokeStyle=b.boss?'#ffd24a':'#fff';map.stroke();
   }
   map.restore();
-  const bearing=northYaw-p.yaw;
+  if(!fixed){
+   map.save();map.translate(210,210);
+   const cone=map.createLinearGradient(0,0,0,-132);cone.addColorStop(0,'#ffc14b60');cone.addColorStop(1,'#ffd77000');
+   map.fillStyle=cone;map.beginPath();map.moveTo(0,0);map.lineTo(-92,-132);map.lineTo(92,-132);map.fill();map.restore();
+  }
+  arrow(map,210,210,p.view-heading,2.25);
+  const bearing=northYaw-heading;
   north.style.left=(50+39*Math.sin(bearing))+'%';
   north.style.top=(50-39*Math.cos(bearing))+'%';
  }
@@ -205,8 +210,9 @@ function makeInterface(city,p,actions){
    $('headlightBtn').hidden=p.mode!==1;
    $('footAction').textContent=p.mode===0?'Jump':'Brake';
   }
-  $('place').textContent=p.ride?.ferry?'Ferry → '+p.ride.to.name:p.plane?(p.plane.stolen?'Stolen · ':'')+planeTypes[p.jetSize].name+(p.grounded?' · W accelerate · E lift':p.speed>=machOne?' · Mach '+(p.speed/machOne).toFixed(2):p.afterburner?' · Afterburner':''):city.district(p.x,p.z);$('speedNum').textContent=Math.round(Math.abs(p.speed)/MPH_TO_MPS);$('altNum').textContent=Math.max(0,Math.round((p.y+3)*3.28084));
-  $('speedBar').style.width=clamp(Math.abs(p.speed)/(p.mode===0?9:(p.plane?planeTypes[p.jetSize].speeds:vehicleLimits[p.mode===1?'car':'heli'])[1]*MPH_TO_MPS)*100,0,100)+'%';$('altBar').style.width=clamp(p.y/700*100,0,100)+'%';
+  const speed=Number.isFinite(p.speed)?Math.abs(p.speed):0;
+  $('place').textContent=p.ride?.ferry?'Ferry → '+p.ride.to.name:p.plane?(p.plane.stolen?'Stolen · ':'')+planeTypes[p.jetSize].name+(p.grounded?' · W accelerate · E lift':speed>=machOne?' · Mach '+(speed/machOne).toFixed(2):p.afterburner?' · Afterburner':''):city.district(p.x,p.z);$('speedNum').textContent=Math.round(speed/MPH_TO_MPS);$('altNum').textContent=Math.max(0,Math.round((p.y+3)*3.28084));
+  $('speedBar').style.width=clamp(speed/(p.mode===0?9:(p.plane?planeTypes[p.jetSize].speeds:vehicleLimits[p.mode===1?'car':'heli'])[1]*MPH_TO_MPS)*100,0,100)+'%';$('altBar').style.width=clamp(p.y/700*100,0,100)+'%';
   const minutes=actions.cityClock.minutes;
   paintHealth($('health'),p.health);
   const time=formatCityTime(minutes);
@@ -377,7 +383,7 @@ function makeInterface(city,p,actions){
     options.append(button);
    }
   }else if(type=='controls'){
-   content.innerHTML='<p>Press '+controls.name('KeyY')+' to honk while driving with sound enabled. Move the mouse to look and aim. Strafe without turning on foot. Press '+controls.name('Digit2')+' away from your parked car for walking directions. At a building, press '+controls.name('KeyE')+' to open the door, then walk through. Hold Alt to use the HUD. Escape releases the mouse.</p><p>Switch between Free Mode and Life Mode in Pause. Choose a destination with L or Tab. Life Mode gives directions on the minimap. Free Mode lets you travel instantly. In Life Mode, police are always active. Press 3 to buy aircraft, then call one for free at an airport. Police respond after an officer sees you, a witness reports you, or an alarm sounds. Repeat offenses raise your level. Break sight with the blue cones or enter a green safe alley until the search ends. Hold '+controls.name('KeyQ')+' and move the mouse or scroll to choose a weapon. Release to equip. Buy weapons and ammo in Phone → Gear. Fire your equipped gun from a side window. R reloads. Holster with '+controls.name('KeyZ')+' and press R, or click the condition meter. Life Mode requires stopping at a repair shop and approving the estimate. Disabled cars can be towed. Free Mode repairs are instant. The missile arrow points toward the incoming threat. Change direction or loop with B or the Loop button. Roadblocks appear from three stars. At one, two and three stars in Life Mode, stay out of sight for 4, 6 or 8 seconds to escape. Avoid yellow spike strips. Release Fire to cool aircraft machine guns. Ten seconds of continuous fire locks them for ten seconds. Police cars can swerve on blown tires, lose engine power and catch fire. Tanks have 300 HP. Interceptors join the chase at four stars. Hold E or + to loop a plane, or tap X or Roll for a barrel roll.</p><p>Press '+controls.name('Missions')+' to open missions. Press H to use a supply. Tap your health bar to pick one or find stores. Health recovers slowly after eight seconds without damage.</p><p>Headlights come on at dusk and in tunnels. Press F or tap Headlights to override until you exit the car.</p><p>Cars have momentum, suspension, tire grip and visible crash damage. Helicopters can descend close to streets. Hard impacts trigger an explosion. Tap the clock to set the time of day. Auto cycle runs a full day in 30 minutes.</p><p>On touchscreens, tap Gear to shop or hold it and slide to a weapon. Use the joystick to move and drag the scenery to look around. Hold Boost to run or drive faster. Tap Jump on foot or Headlights while driving. Use + and − to change altitude.</p><button class="primary" data-show="">Back to game</button>';
+   content.innerHTML='<p>Press '+controls.name('KeyY')+' to honk while driving with sound enabled. Move the mouse to look and aim. Strafe without turning on foot. Press '+controls.name('Digit2')+' away from your parked car for walking directions. At a building, press '+controls.name('KeyE')+' to open the door, then walk through. Hold Alt to use the HUD. Escape releases the mouse.</p><p>Switch between Free Mode and Life Mode in Pause. Choose a destination with L or Tab. Life Mode gives directions on the minimap. Free Mode lets you travel instantly. In Life Mode, police are always active. Press 3 to buy aircraft, then call one for free at an airport. Police respond after an officer sees you, a witness reports you, or an alarm sounds. Repeat offenses raise your level. Stay out of the blue sight cones until the search ends. At four or five stars, duck into an accessible building after breaking sight, or get away from your last known position without being spotted. Hold '+controls.name('KeyQ')+' and move the mouse or scroll to choose a weapon. Release to equip. Buy weapons and ammo in Phone → Gear. Fire your equipped gun from a side window. R reloads. Holster with '+controls.name('KeyZ')+' and press R, or click the condition meter. Life Mode requires stopping at a repair shop and approving the estimate. Disabled cars can be towed. Free Mode repairs are instant. The missile arrow points toward the incoming threat. Change direction or loop with B or the Loop button. Roadblocks appear from three stars. Avoid yellow spike strips. Release Fire to cool aircraft machine guns. Ten seconds of continuous fire locks them for ten seconds. Police cars can swerve on blown tires, lose engine power and catch fire. Tanks have 300 HP. Interceptors join the chase at four stars. Hold E or + to loop a plane, or tap X or Roll for a barrel roll.</p><p>Press '+controls.name('Missions')+' to open missions. Press H to use a supply. Tap your health bar to pick one or find stores. Health recovers slowly after eight seconds without damage.</p><p>Headlights come on at dusk and in tunnels. Press F or tap Headlights to override until you exit the car.</p><p>Cars have momentum, suspension, tire grip and visible crash damage. Helicopters can descend close to streets. Hard impacts trigger an explosion. Tap the clock to set the time of day. Auto cycle runs a full day in 30 minutes.</p><p>On touchscreens, tap Gear to shop or hold it and slide to a weapon. Use the joystick to move and drag the scenery to look around. Hold Boost to run or drive faster. Tap Jump on foot or Headlights while driving. Use + and − to change altitude.</p><button class="primary" data-show="">Back to game</button>';
    controls.panel(content);
   }else if(type=='pause'){
    content.innerHTML='<button class="primary" data-show="">Resume</button><button data-show="time">Time of day</button><button data-show="map">City map</button><button data-show="controls">Controls</button><button data-show="tutorial">Tutorial</button><button id="reset">Return to East River</button>';
@@ -408,10 +414,12 @@ function makeInterface(city,p,actions){
    settings.className='displaySettings';
    settings.innerHTML='<label>Frame rate <select id="frameCap"><option value="0">Uncapped</option><option value="60">60 FPS</option><option value="30">30 FPS</option><option value="20">20 FPS</option></select></label><label>Graphics <select id="quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>';
    settings.innerHTML+='<label>Motion blur <select id="blurLevel"><option value="0">Off</option><option value="1">Light</option><option value="2">Full</option></select></label><label>Color grading <select id="colorGrade"><option value="1">Film</option><option value="0">Neutral</option></select></label>';
+   settings.innerHTML+='<label>Minimap <select id="minimapMode"><option value="rotating">Rotating (Player-Facing)</option><option value="fixed">Fixed (North-Locked)</option></select></label>';
    content.insertBefore(settings,$('reset'));
    $('frameCap').value=String(actions.display.fps);$('quality').value=actions.display.quality;
    $('blurLevel').value=actions.display.blur;$('colorGrade').value=actions.display.grade;
-   settings.onchange=()=>actions.setDisplay(Number($('frameCap').value),$('quality').value,+$('blurLevel').value,+$('colorGrade').value);
+   $('minimapMode').value=actions.display.minimap;
+   settings.onchange=()=>actions.setDisplay(Number($('frameCap').value),$('quality').value,+$('blurLevel').value,+$('colorGrade').value,$('minimapMode').value);
    if(document.fullscreenEnabled){
     let toggle=document.createElement('button');toggle.textContent=document.fullscreenElement?'Exit full screen':'Full screen';
     toggle.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();show('')}catch{toggle.textContent='Full screen is unavailable here'}};content.insertBefore(toggle,$('reset'))
