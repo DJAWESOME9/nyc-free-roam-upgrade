@@ -48,13 +48,27 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
  }
  const shock=document.createElement('div');
  shock.id='policeShock';shock.hidden=true;document.body.appendChild(shock);
+ // A stun fades in, then wears off slowly. Tapping fast shortens it, unless an officer has hold of you.
+ const stunHint=document.createElement('div');
+ stunHint.id='stunHint';stunHint.hidden=true;document.body.appendChild(stunHint);
+ stunHint.textContent=(matchMedia('(pointer:coarse)').matches?'Tap':'Click')+' fast to shake it off';
+ let stunAt=0,lastShake=0,groggy=0;
+ const stunnedGrip=()=>!!grab&&now<(grab.stunnedUntil||0);
  const stoppedDriver=()=>p.wanted>0&&p.mode===1&&p.grounded&&!p.changingSeat&&Math.abs(p.speed)<1.5;
  function releaseGrab(escaped=false){
   grab=null;p.restrained=null;p.cuffing=p.cuffed=p.arrested=false;
   if(escaped){immuneUntil=now+2.5;status.textContent='Broke free'}
  }
  function resist(){
-  if(!escapeGrip()||now>=grab.until)return false;
+  if(!grab&&p.restrained==='Stunned'&&p.mode===0&&p.health){
+   // One tap can arrive twice, from the screen and from the Fire button.
+   if(now-lastShake<.06)return true;
+   lastShake=now;
+   // Never push the end of the stun later.
+   if(holdUntil-now>.25){holdUntil=Math.max(now+.25,holdUntil-.16);shockUntil=holdUntil;immuneUntil=holdUntil+3}
+   return true;
+  }
+  if(!escapeGrip()||now>=grab.until||stunnedGrip())return false;
   grab.taps=escapePressure(grab,now)+1;
   grab.tapAt=now;
   if(grab.taps>=7){
@@ -218,7 +232,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
  }
  function restrain(t,kind,duration){
   if(t<immuneUntil||p.mode!==0||!p.grounded||grab)return;
-  p.restrained=kind;holdUntil=t+duration;shockUntil=holdUntil;immuneUntil=holdUntil+3;
+  p.restrained=kind;holdUntil=t+duration;shockUntil=holdUntil;stunAt=t;immuneUntil=holdUntil+3;
   p.vx=p.vz=p.speed=0;
  }
  const electric=new T.MeshBasicMaterial({color:0x66ecff});
@@ -507,7 +521,8 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
     }
    }
    if(!grab&&clear&&d<1.75&&p.restrained==='Stunned'&&holdUntil-t<1.5){
-    grab={officer:o,taps:0,side:o.side,window:2.55,until:t+2.55};p.restrained='Grabbed';callout(6,d,v);
+    // No struggling until the stun wears off; the escape window starts then.
+    grab={officer:o,taps:0,side:o.side,window:2.55,stunnedFrom:t,stunnedUntil:holdUntil,until:holdUntil+2.55};p.restrained='Grabbed';callout(6,d,v);
    }
   }
   if(grab){
@@ -1251,7 +1266,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
  function reset(keepOfficer=null){
   fastDriveTime=0;gunThreat=null;pullOverAt=null;trafficStop=fledStop=ticketOffered=false;citation=null;receiptUntil=0;ticketCard.hidden=true;
   witnessVoice=null;nextCivil=0;shopVisit=indoorShelter=null;p.chaseNote=p.roadblockNote='';investigation=null;nextIncident=0;
-  holdUntil=immuneUntil=nextVoice=shockUntil=0;releaseGrab();shock.hidden=true;p.stagger=0;wasSearching=false;
+  holdUntil=immuneUntil=nextVoice=shockUntil=0;releaseGrab();shock.hidden=stunHint.hidden=true;p.stagger=groggy=p.groggy=0;p.stunHeld=false;wasSearching=false;
   airFrame++;hostileUntil=0;airWatching=false;airLostAt=-Infinity;scanId++;recognition=0;pending=blockSetup=null;p.responder=null;p.sirenDistance=Infinity;
   if(p.plane?.stolen)p.plane.reported=false;
   armor.hidden=true;armorUntil=0;
@@ -1846,9 +1861,21 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   if(p.mode!==2||p.grounded)hostileUntil=0;
   if(!p.wanted||!p.health){if(grab)releaseGrab();shockUntil=0}
   if(!grab&&(t>=holdUntil||p.mode!==0||!p.wanted||!p.health))p.restrained=null;
-  shock.hidden=t>=shockUntil;
-  if(!shock.hidden)shock.style.opacity=String(Math.min(1,(shockUntil-t)*1.75));
-  p.stagger=((p.stagger||0)+(Number(!!p.restrained)-(p.stagger||0))*(1-Math.exp(-dt*11)));
+  // Full strength while stunned, then about two seconds of blurred, heavy legs that clear gradually.
+  const stunned=t<shockUntil;
+  if(!p.health)groggy=0;
+  else if(stunned)groggy=1;
+  else groggy=Math.max(0,groggy-dt/2);
+  p.groggy=stunned?0:groggy;
+  const haze=stunned?Math.max(groggy<1?groggy:0,Math.min(1,(t-stunAt)/.22)):groggy*groggy*(1+.14*Math.sin(t*7));
+  shock.hidden=haze<.01;
+  if(!shock.hidden){
+   shock.style.opacity=String(Math.min(1,haze));
+   shock.style.backdropFilter=shock.style.webkitBackdropFilter='blur('+(5*haze).toFixed(1)+'px) saturate('+(1-.45*Math.min(1,haze)).toFixed(2)+')';
+  }
+  stunHint.hidden=!(p.restrained==='Stunned'&&!grab&&p.health&&!p.paused);
+  p.stunHeld=stunnedGrip();
+  p.stagger=((p.stagger||0)+((p.restrained?1:.5*p.groggy)-(p.stagger||0))*(1-Math.exp(-dt*(p.restrained?8:3))));
   p.responder=null;p.sirenSource=null;p.sirenDistance=Infinity;
   if(!p.health||!p.police){pending=null;investigation=null}
   if(investigation&&t>=investigation.until)investigation=null;

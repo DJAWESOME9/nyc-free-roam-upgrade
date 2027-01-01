@@ -2460,7 +2460,7 @@ function freeLife(ctx){
   p.windowAim=!!(driving&&canFire);
   poseWindow(p.windowAim,t);
   gear.hidden=!available;fire.hidden=p.cuffing||!canFire&&!p.jackGrapple;
-  const fireLabel=p.jackGrapple||p.restrained==='Grabbed'?'Break free':(data.gear?'Fire':'Punch')+' · '+controls.name('KeyG');
+  const fireLabel=p.stunHeld?'Stunned':p.jackGrapple||p.restrained==='Grabbed'?'Break free':(data.gear?'Fire':'Punch')+' · '+controls.name('KeyG');
   if(fire.textContent!==fireLabel)fire.textContent=fireLabel;
   ammo.hidden=!available||!data.gear&&stowBtn.hidden;reload.hidden=!canFire||data.gear<2;
   arrest.hidden=!p.wanted||!p.health||p.crashed;
