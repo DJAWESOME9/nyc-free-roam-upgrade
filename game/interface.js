@@ -148,6 +148,13 @@ function makeInterface(city,p,actions){
    if(far>185){x*=185/far;y*=185/far}
    map.beginPath();map.arc(210+x,210+y,9,0,TAU);map.fillStyle='#'+a.paint.toString(16).padStart(6,'0');map.fill();map.lineWidth=3;map.strokeStyle='#fff';map.stroke();
   }
+  // Stunt ramps not yet landed show as blue triangles.
+  for(const [i,a] of (window.nycStunts?.ramps||[]).entries()){
+   const x=210+(a.x-p.x)*210/radius,y=210+(a.z-p.z)*210/radius;
+   if(Math.hypot(x-210,y-210)>190||window.nycStunts.done().includes(i))continue;
+   map.beginPath();map.moveTo(x,y-11);map.lineTo(x+10,y+8);map.lineTo(x-10,y+8);map.closePath();
+   map.fillStyle='#35c8ff';map.fill();map.lineWidth=3;map.strokeStyle='#0b2a3d';map.stroke();
+  }
   for(const a of window.nycPackages?.left()||[]){
    const x=210+(a.x-p.x)*210/radius,y=210+(a.z-p.z)*210/radius;
    if(Math.hypot(x-210,y-210)>190)continue;

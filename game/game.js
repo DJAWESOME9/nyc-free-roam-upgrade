@@ -262,20 +262,21 @@ function boot(){
  const record=$('jumpBest'),jumpResult=$('jumpResult');
  function showRecord(){record.textContent='BEST JUMP  '+jumpBest.toFixed(1)+' ft'}
  showRecord();
- function landed(metres,seconds){
+ function landed(metres,seconds,ramp){
+  const stunt=stunts?.land(ramp,seconds);
   const feet=Math.round(metres/.3048*10)/10;
   const improved=feet>jumpBest;
   if(improved){
    jumpBest=feet;showRecord();
    try{localStorage.setItem(jumpKey,String(feet))}catch{}
   }
-  $('jumpTitle').textContent=improved?'NEW LONGEST JUMP':'STUNT JUMP';
+  $('jumpTitle').textContent=stunt||(improved?'NEW LONGEST JUMP':'STUNT JUMP');
   $('jumpStats').textContent=feet.toFixed(1)+' ft  ·  '+seconds.toFixed(2)+' s airborne';
   jumpUntil=t+4.5;jumpResult.hidden=false;
  }
  const repairs=buildingRepairs(scene,city,p,notifyPlayer,life,fx,impact);
  const missiles=airMissiles(scene,camera,city,p,pursuit,fx,sound,life,harbor,repairs,()=>models[2],worldGunshot,worldBulletImpact);
- const physics=createPhysics(city,p,life,{building:(ob,speed)=>repairs.hit(ob,p.x,p.y,p.z,speed,t),allowed,impact,crash,hurt,landed});
+ const physics=createPhysics(city,p,life,{building:(ob,speed)=>repairs.hit(ob,p.x,p.y,p.z,speed,t),allowed,impact,crash,hurt,landed,launched:vy=>stunts?.launch(vy)});
  const respawnTime=2.95,history=[],crashEye=new T.Vector3();
  let shake=0,recordAt=0,queuedJump=false,sid;
  const shadow=makeRotorShadow();
@@ -372,7 +373,7 @@ function boot(){
  status.style.cssText='position:fixed;left:50%;top:14%;transform:translateX(-50%);border-radius:18px;background:#142434df;color:white;padding:8px 15px;z-index:5;pointer-events:none;text-align:center;font:bold 14px sans-serif';
  status.hidden=true;document.body.append(status);
  let delayedSteer=0;
- let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null,packages=null;
+ let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null,packages=null,stunts=null;
  // Pause stops rendering. Any audio outside the city mixer must receive
  // pause, mute and visibility changes directly rather than in update().
  function syncActivityAudio(audible){
@@ -2012,6 +2013,7 @@ function boot(){
  mouse.watchCasino();
  bounty=!realNY?{update(){},key:()=>false}:bountySystem({p,city,scene,world,boats,notify:notifyPlayer,locked:()=>!!(world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  packages=!realNY?{update(){}}:hiddenPackages({p,city,scene,world,notify:notifyPlayer});
+ stunts=!realNY?null:stuntRamps({p,city,scene,world,notify:notifyPlayer});
  skate=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:skateSystem({p,city,scene,world,life,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,notify:notifyPlayer,
   available:()=>!ui.practicing&&!multiplayer.ride&&!transfer&&!bodyLoot&&!p.callingTow&&!p.towing});
@@ -2216,7 +2218,7 @@ function boot(){
   windowOffset=windowBlend?damp(windowOffset,1.72*windowBlend*(p.windowSide||-1),10,dt):0;
   if(p.mode!==0)models[0].visible=false;
   sonic.update(p,models[p.mode],t);
-  boats.update(t,dt);casino.update(t);skate.update(t,dt);bounty.update(t,dt);packages.update(t);crush(t);
+  boats.update(t,dt);casino.update(t);skate.update(t,dt);bounty.update(t,dt);packages.update(t);stunts?.update(t);crush(t);
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
@@ -2287,7 +2289,8 @@ function boot(){
   if(document.hidden||p.paused||first)resetFrameSample();
   else tuneResolution(elapsed);
   if(!document.hidden){
-   if(!p.paused)render(dt);
+   // Stunt jumps run in slow motion.
+   if(!p.paused)render(dt*(window.nycSlow||1));
    else if(first)render(0);
    else if(timeChanged){
     // Preview outdoors without replacing an interior or train view.
