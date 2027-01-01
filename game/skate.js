@@ -214,7 +214,9 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  }
 
  let speed=0,vy=0,air=false,airTime=0,spinRate=0,carve=0,settle=0,wobble=0,spin=0,trick=null,grab=0,grind=null,clock=0;
- let charge=null,grabbing=false,pending=null,landing=0,lean=0,stride=0,stepOff=null,stowed=false,stopOnLand=false;
+ let charge=null,grabbing=false,pending=null,landing=0,lean=0,stride=0,stepOff=null,mounting=null,stopOnLand=false;
+ // Seconds to get the board out and hop on, and when the feet reach the deck.
+ const MOUNT=.8,HOP=.55;
  const smooth=T.MathUtils.smoothstep;
  let combo=[],points=0,chain=0,score=0,messageUntil=0,message='';
  const tricks={KeyJ:{code:'KeyJ',name:'Kickflip',points:300,time:.37,axis:'z'},KeyK:{code:'KeyK',name:'Shove-it',points:250,time:.34,axis:'y'},KeyX:{code:'KeyX',name:'Heelflip',points:350,time:.4,axis:'z',back:true}};
@@ -256,14 +258,14 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
 
  function mount(){
   if(p.skate||p.mode!==0||p.boat||p.paused||!p.health||p.crashed||p.ride||p.restrained||p.chute||p.knockdown||p.roofWalk||!p.grounded||locked())return false;
-  p.skate=true;p.crouchOn=false;speed=4;vy=0;air=false;grind=null;trick=null;combo=[];points=chain=0;
-  charge=null;board.visible=true;stepOff=null;stowed=false;pending=null;landing=lean=stride=seam=0;stopOnLand=false;kicked=false;sound();knock(330,.4,.11);
+  p.skate=true;p.crouchOn=false;speed=min(4,hypot(p.vx||0,p.vz||0));mounting=0;vy=0;air=false;grind=null;trick=null;combo=[];points=chain=0;
+  charge=null;board.visible=true;stepOff=null;pending=null;landing=lean=stride=seam=0;stopOnLand=false;kicked=false;sound();knock(700,.18,.07);
   say('W push · A/D carve · Space ollie (hold to jump higher) · J Kickflip · K Shove-it · X Heelflip · Shift grab in air',7);
   return true;
  }
  function leave(){
   if(!p.skate&&!stepOff)return;
-  charge=null;p.skate=false;stepOff=null;stopOnLand=false;pending=null;board.visible=false;endRun();for(const l of letters)l.o.visible=false;combo=[];points=chain=0;grind=null;air=false;
+  charge=null;p.skate=false;stepOff=null;mounting=null;stopOnLand=false;pending=null;board.visible=false;endRun();for(const l of letters)l.o.visible=false;combo=[];points=chain=0;grind=null;air=false;
   if(voices)hush();
  }
  function dismount(){
@@ -273,11 +275,22 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(voices)hush();
   // Foot down, board up into the hand, then strapped to the pack.
   knock(260,.3,.09,.08);knock(1100,.25,.07,.45);knock(2300,.16,.05,1.1);
-  const x=p.x,z=p.z,y=p.y,yaw=p.yaw,sideX=cos(yaw),sideZ=sin(yaw);
-  const side=[1,-1].find(d=>city.onLand(x+d*.46*sideX,z+d*.46*sideZ)&&city.obstacle(x+d*.46*sideX,z+d*.46*sideZ,.22)<=y+.35)||0;
-  stepOff={t:0,x,z,y,yaw,sideX:side*sideX,sideZ:side*sideZ};
-  p.vx=p.vz=p.vy=p.speed=speed=0;p.grounded=true;p.clearance=0;
+  // Moving fast, he hops off and runs it out before picking the board up.
+  stepOff={t:0,run:mounting===null&&speed>3?speed:0,yaw:p.yaw};mounting=null;
+  if(!stepOff.run)settleStepOff();
+  speed=0;p.vy=0;p.grounded=true;p.clearance=0;
   endRun();for(const l of letters)l.o.visible=false;
+ }
+ function settleStepOff(){
+  const x=p.x,z=p.z,y=p.y,yaw=stepOff.yaw,sideX=cos(yaw),sideZ=sin(yaw);
+  const side=[1,-1].find(d=>city.onLand(x+d*.46*sideX,z+d*.46*sideZ)&&city.obstacle(x+d*.46*sideX,z+d*.46*sideZ,.22)<=y+.35)||0;
+  Object.assign(stepOff,{run:0,x,z,y,sideX:side*sideX,sideZ:side*sideZ});p.vx=p.vz=p.speed=0;
+ }
+ // Keep rolling along the heading unless something is in the way.
+ function coast(v,dt){
+  const x=p.x+sin(p.yaw)*v*dt,z=p.z-cos(p.yaw)*v*dt;
+  if(city.streetHit?.(p.x,p.z,x,z,p.y)||!city.onLand(x,z)||city.obstacle(x,z,.3)>p.y+.35)return false;
+  p.x=x;p.z=z;p.y=floorAt(x,z,p.y);p.vx=sin(p.yaw)*v;p.vz=-cos(p.yaw)*v;p.speed=v;return true;
  }
  function addTrick(name,value){combo.push(name);points+=value;chain++}
  function bank(){
@@ -336,10 +349,24 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
 
  function drive(dt,input){
   if(stepOff){
-   const a=stepOff;a.t+=dt;
+   const a=stepOff;
+   if(a.run){
+    a.run=max(0,a.run-7*dt);
+    if(a.run<1.6||!coast(a.run,dt))settleStepOff();
+    return;
+   }
+   a.t+=dt;
    const step=smooth(a.t,.06,.43);p.x=a.x+a.sideX*.46*step;p.z=a.z+a.sideZ*.46*step;
    p.y=city.ground(p.x,p.z,a.y);
-   if(a.t>=1.22){stowed=true;leave()}
+   if(a.t>=1.5)leave();
+   return;
+  }
+  if(mounting!==null){
+   const before=mounting;mounting+=dt;
+   if(speed&&!coast(speed,dt))speed=0;
+   if(before<HOP&&mounting>=HOP){speed=max(speed,4);landing=.8;knock(330,.4,.11)}
+   if(mounting>=MOUNT)mounting=null;
+   p.vx=sin(p.yaw)*speed;p.vz=-cos(p.yaw)*speed;p.speed=speed;
    return;
   }
   landing=max(0,landing-dt*4.4);
@@ -454,6 +481,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(!p.skate)return code==='KeyB'&&mount();
   if(stepOff)return !['Escape','KeyP','KeyM','Tab','KeyL','Slash','Missions'].includes(code);
   if(code==='KeyB'||code==='KeyE'){dismount();return true}
+  if(mounting!==null)return !['Escape','KeyP','KeyM','Tab','KeyL','Slash','Missions'].includes(code);
   if(code==='Space'){if(!air&&charge===null)charge=0;return true}
   // A trick key while winding up pops with whatever charge there is.
   if(tricks[code]){if(!air)pop(power());if(!trick)pending=code;return true}
@@ -488,11 +516,35 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  const flat=new T.Quaternion(),packed=new T.Quaternion(),q=new T.Quaternion(),angles=new T.Euler();
  function pose(model,walk){
   if(!walk||!model.userData.skatePose){board.visible=false;return}
-  board.visible=!!(p.skate||stowed&&p.health&&!p.ride&&!p.knockdown);
+  // Once stowed the board is inside the backpack, so it only shows while it is out.
+  board.visible=!!p.skate;
   if(!board.visible)return;
-  if(stepOff||!p.skate){
-   const a=stepOff,t=a?.t??1.22;
-   if(a){
+  if(stepOff?.run){
+   // The board rolls on beside him while he runs off the speed.
+   const s=sin(p.yaw),c=cos(p.yaw);
+   board.scale.setScalar(1);board.position.set(p.x+c*.55+s*.35,city.ground(p.x,p.z,p.y),p.z+s*.55-c*.35);
+   board.rotation.set(0,-p.yaw,0,'YXZ');flip.rotation.set(0,0,0);
+   return;
+  }
+  if(mounting!==null&&mounting<HOP){
+   const chest=model.sockets.chest,u=mounting;
+   chest.getWorldQuaternion(packed);packed.multiply(q.setFromEuler(angles.set(-PI/2,0,.22)));
+   model.userData.skatePose(null,null,.2*sin(PI*smooth(u,.22,HOP)),0,0,0);
+   const out=smooth(u,0,.16),take=smooth(u,.14,.32),drop=smooth(u,.32,HOP);
+   chest.localToWorld(pack.set(0,.02,.3));chest.localToWorld(grip.set(0,.3,.48));pack.lerp(grip,out);
+   model.localToWorld(grip.set(.39,.81,.04));
+   board.position.copy(pack).lerp(grip,take).lerp(deckA.set(p.x,p.y,p.z),drop);
+   flat.setFromEuler(angles.set(-PI/2*(1-drop),-p.yaw,0,'YXZ'));
+   board.quaternion.copy(packed).slerp(flat,take);
+   board.scale.setScalar(.25+.75*smooth(u,0,.3));
+   board.localToWorld(grip.set(0,.095,-.23));
+   model.userData.reachFor(grip,1,smooth(u,.05,.18)*(1-smooth(u,.4,HOP)));
+   flip.rotation.set(0,0,0);
+   return;
+  }
+  if(stepOff){
+   const a=stepOff,t=a.t;
+   {
     const step=smooth(t,.06,.43),bend=Math.sin(PI*smooth(t,.18,.87));
     model.rotation.y=-a.yaw+1.25*(1-step);
     model.userData.skatePose(null,null,.18*bend,0,0,step*(1-smooth(t,.38,.66)));
@@ -510,12 +562,13 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
     board.position.z-=sin(model.rotation.y)*.32*sin(PI*tuck);
     flat.setFromEuler(angles.set(-PI/2*lift,-a.yaw*(1-lift)+model.rotation.y*lift,0,'YXZ'));
     board.quaternion.copy(flat).slerp(packed,tuck);
-    board.scale.setScalar(1-.2*tuck);
+    // Last, it slides down into the bag.
+    const sink=smooth(t,1.17,1.47);
+    board.position.lerp(chest.localToWorld(deckA.set(0,.02,.3)),sink);
+    board.scale.setScalar((1-.2*tuck)*(1-.75*sink));
     board.localToWorld(grip.set(0,.095,-.23));
-    model.userData.reachFor(grip,1,smooth(t,.41,.64)*(1-smooth(t,1.02,1.18)));
-    board.visible=true;
-   }else{
-    board.position.copy(pack);board.quaternion.copy(packed);board.scale.setScalar(.8);
+    model.userData.reachFor(grip,1,smooth(t,.41,.64)*(1-smooth(t,1.25,1.45)));
+    board.visible=t<1.47;
    }
    flip.rotation.set(0,0,0);
    return;
@@ -529,9 +582,11 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   const yaw=p.yaw+(air?spin:settle),sway=lean+wobble*.75*sin(clock*21);
   board.scale.setScalar(1);board.position.set(p.x,p.y,p.z);
   board.rotation.set(pitch,-yaw,-sway*.14*(air?.25:1),'YXZ');
-  model.position.set(p.x,p.y+.16,p.z);
+  // Hopping on: rise onto the deck and turn side-on.
+  const on=mounting===null?1:smooth(mounting,HOP,MOUNT);
+  model.position.set(p.x,p.y+.16*on+.12*sin(PI*on),p.z);
   // Tip the rider and board the same way, about the direction of travel.
-  model.quaternion.setFromEuler(angles.set(0,-yaw,-sway*.24*(air?.25:1),'YXZ')).multiply(q.setFromEuler(angles.set(0,1.25,0,'YXZ')));
+  model.quaternion.setFromEuler(angles.set(0,-yaw,-sway*.24*(air?.25:1),'YXZ')).multiply(q.setFromEuler(angles.set(0,1.25*on,0,'YXZ')));
   const kick=trick?sin(phase*PI):0;
   board.localToWorld(deckA.set(0,.16+.14*kick,-.25));
   board.localToWorld(deckB.set(-step*.29,.16-.155*step+.22*kick,.23+step*.35));
@@ -546,5 +601,5 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   camera.lookAt(p.x+sin(a)*2,base+1,p.z-cos(a)*2);
  }
  window.nycSkate=plazas;
- return {update,drive,key,release,cancel,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get audio(){return {audio,master,levels,under}},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
+ return {update,drive,key,release,cancel,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get runout(){return !!stepOff?.run},get audio(){return {audio,master,levels,under}},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
 }

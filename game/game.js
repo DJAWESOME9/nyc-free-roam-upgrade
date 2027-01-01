@@ -2146,7 +2146,7 @@ function boot(){
   active.position.y-=wet*(p.mode===0?.95:.6);
   spray(dt,p.x,p.z,p.speed,wet,p.mode===0?.6:2.1);
   boats.pose(active,t);
-  active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
+  active.userData.update(t,dt,!p.health||fall||p.boat||p.skate&&!skate.runout?0:p.speed,p.steer,p);
   skate.pose(active,p.mode===0);
   boats.ride(active);
   if(seated()){
