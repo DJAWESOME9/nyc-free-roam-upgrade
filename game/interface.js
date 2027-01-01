@@ -135,6 +135,19 @@ function makeInterface(city,p,actions){
    map.beginPath();map.arc(x,z,6,0,TAU);map.fillStyle='#e7e4ce';map.fill();map.lineWidth=3;map.strokeStyle='#142c3e';map.stroke();
   }
   // Uncollected hidden packages show as gold diamonds once they are within map range.
+  // The street race line, in gold.
+  const line=window.nycRaceLine?.()||[];
+  if(line.length>1){
+   map.save();map.beginPath();
+   line.forEach((a,i)=>map[i?'lineTo':'moveTo'](210+(a.x-p.x)*210/radius,210+(a.z-p.z)*210/radius));
+   map.lineWidth=9;map.lineCap=map.lineJoin='round';map.strokeStyle='#ffc832';map.stroke();map.restore();
+  }
+  // Street race rivals, pinned to the rim when they are off the map.
+  for(const a of window.nycRivals?.()||[]){
+   let x=(a.x-p.x)*210/radius,y=(a.z-p.z)*210/radius;const far=Math.hypot(x,y);
+   if(far>185){x*=185/far;y*=185/far}
+   map.beginPath();map.arc(210+x,210+y,9,0,TAU);map.fillStyle='#'+a.paint.toString(16).padStart(6,'0');map.fill();map.lineWidth=3;map.strokeStyle='#fff';map.stroke();
+  }
   for(const a of window.nycPackages?.left()||[]){
    const x=210+(a.x-p.x)*210/radius,y=210+(a.z-p.z)*210/radius;
    if(Math.hypot(x-210,y-210)>190)continue;
