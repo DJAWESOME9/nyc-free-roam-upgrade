@@ -25,13 +25,47 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
   geometry.rotateX(-PI/2);
   return add(g,geometry,mat,0,y,0);
  }
+ // A smooth skin stretched over cross sections, stern (+z) to bow (-z).
+ function loft(g,mat,sections){
+  const n=sections[0].pts.length,pos=[],index=[];
+  for(const {z,pts} of sections)for(const [x,y] of pts)pos.push(x,y,z);
+  for(let i=0;i<sections.length-1;i++)for(let j=0;j<n;j++){
+   const a=i*n+j,b=i*n+(j+1)%n,c=a+n,d=b+n;index.push(a,c,b,b,c,d);
+  }
+  for(let j=1;j<n-1;j++){const last=(sections.length-1)*n;index.push(0,j,j+1,last,last+j+1,last+j)}
+  let geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));geometry.setIndex(index);
+  geometry=geometry.toNonIndexed();geometry.computeVertexNormals();
+  if(!mat.userData.twoSided){mat.side=T.DoubleSide;mat.userData.twoSided=true}
+  return add(g,geometry,mat);
+ }
+ // A rounded band between heights lo and hi: rows are [z, half width, lo, hi].
+ const band=(g,mat,rows,round=.72)=>loft(g,mat,rows.map(([z,w,lo,hi])=>({z,pts:[
+  [-w*round,lo],[w*round,lo],[w,lo+(hi-lo)*.35],[w*.96,lo+(hi-lo)*.75],[w*round,hi],[-w*round,hi],[-w*.96,lo+(hi-lo)*.75],[-w,lo+(hi-lo)*.35]]})));
  function jetSki(color=M.orange){
   const g=new T.Group();
-  hull(g,M.white,1.25,3.1,.3,-.12);hull(g,color,1.12,2.9,.24,.18);
-  box(g,M.black,.46,.22,1.25,0,.55,.45);
-  box(g,color,.62,.3,.7,0,.56,-.6).rotation.x=-.3;
-  box(g,M.black,.09,.55,.09,0,.82,-.45).rotation.x=.35;
-  box(g,M.metal,.85,.07,.07,0,1.08,-.35);
+  // Hull, rub rail and painted deck.
+  band(g,M.white,[[1.5,.5,-.08,.14],[.9,.6,-.2,.15],[0,.62,-.22,.15],[-.8,.52,-.16,.17],[-1.35,.3,-.04,.2],[-1.72,.05,.14,.22]],.6);
+  band(g,M.black,[[1.53,.53,.12,.18],[.9,.63,.13,.19],[0,.65,.13,.19],[-.8,.55,.15,.21],[-1.36,.33,.17,.23],[-1.75,.05,.19,.23]],.9);
+  band(g,color,[[1.42,.46,.17,.24],[.9,.56,.18,.27],[0,.58,.18,.27],[-.8,.49,.2,.34],[-1.35,.28,.21,.32],[-1.7,.04,.21,.24]],.8);
+  // Front cowl sweeping up to the steering column.
+  band(g,color,[[.02,.25,.24,.66],[-.3,.3,.24,.74],[-.75,.34,.26,.6],[-1.15,.24,.28,.43],[-1.5,.07,.24,.3]],.55);
+  band(g,M.black,[[-.42,.12,.66,.755],[-.72,.16,.55,.64],[-1.05,.09,.44,.485]],.7);
+  // Saddle on a painted pedestal.
+  band(g,color,[[1.2,.2,.24,.44],[.6,.24,.24,.46],[.02,.22,.24,.52]],.75);
+  band(g,M.black,[[1.22,.17,.43,.55],[.85,.2,.45,.62],[.4,.18,.46,.58],[.12,.14,.5,.66],[-.02,.1,.55,.68]],.6);
+  for(const x of [-.41,.41]){
+   box(g,M.navy,.24,.025,1.35,x,.285,.35);
+   box(g,color,.07,.14,1.9,x*1.33,.3,.2);
+   box(g,M.white,.012,.06,1.15,x*1.43,.3,-.05);
+   box(g,M.black,.12,.05,.09,x*.93,.99,-.09);
+  }
+  box(g,M.navy,.75,.025,.28,0,.28,1.35);
+  add(g,new T.CylinderGeometry(.09,.12,.22,10),M.metal,0,.02,1.55).rotation.x=PI/2;
+  box(g,M.black,.13,.34,.13,0,.83,-.19).rotation.x=.4;
+  box(g,M.metal,.74,.045,.045,0,.99,-.09);
+  box(g,M.black,.24,.09,.11,0,1,-.13);
+  const screen=box(g,M.glass,.4,.19,.025,0,.84,-.47);screen.rotation.x=.65;
+  add(g,new T.SphereGeometry(.055,8,6),M.lamp,0,.34,-1.53);
   return g;
  }
  function speedBoat(color=M.red,police=false){
@@ -91,7 +125,7 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
 
  const rides={ski:jetSki(),boat:speedBoat()};
  for(const g of Object.values(rides)){g.visible=false;g.rotation.order='YXZ';scene.add(g)}
- let kind=null,vx=0,vz=0,bump=0,clock=0,chase=null,caught=0,offer=null,message='',messageUntil=0,exit=null;
+ let helm=0,kind=null,vx=0,vz=0,bump=0,clock=0,chase=null,caught=0,offer=null,message='',messageUntil=0,exit=null;
  const police=[];
  const say=(text,seconds=3.5)=>{message=text;messageUntil=clock+seconds;notify(text)};
 
@@ -144,7 +178,7 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
   const dock=dockNear();
   const spot=dock?{x:dock.x+dock.dx*17,z:dock.z+dock.dz*17,yaw:dock.yaw}:waterNear();
   if(!spot||p.mode!==0||!p.health||p.crashed||locked())return false;
-  kind=type;p.boat={type};vx=vz=caught=0;exit=null;
+  kind=type;p.boat={type};vx=vz=caught=helm=0;exit=null;
   Object.assign(p,{x:spot.x,z:spot.z,y:SEA,yaw:spot.yaw,view:spot.yaw,orbit:0,pitch:0,speed:0,vx:0,vz:0,vy:0,grounded:true,clearance:0,crouchOn:false});
   rides[type].visible=true;if(dock)dock.parked[type].visible=false;
   motor(1,0);
@@ -178,7 +212,9 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
   const forward=vx*sin(p.yaw)-vz*cos(p.yaw);
   const view=p.yaw+p.orbit;
   // Rudders need water moving past them.
-  p.yaw=wrap(p.yaw+input.turn*k.turn*(.35+min(1,abs(forward)/9)*.65)*(forward<-.5?-1:1)*dt);
+  // Ease the steering so taps and thumb twitches don't snap the hull around.
+  helm=damp(helm,input.turn,input.turn?7:10,dt);
+  p.yaw=wrap(p.yaw+helm*k.turn*(.35+min(1,abs(forward)/9)*.65)*(forward<-.5?-1:1)*dt);
   p.orbit=mouse?wrap(view-p.yaw):damp(p.orbit,0,abs(forward)>3?1.6:0,dt);
   const s=sin(p.yaw),c=cos(p.yaw),top=k.top*(boost?1.22:1);
   let ahead=vx*s-vz*c,side=vx*c+vz*s;
@@ -196,7 +232,7 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
    if(hit>19&&clock>bump){bump=clock+1;hurt(min(35,(hit-17)*1.6))}
   }
   p.speed=vx*sin(p.yaw)-vz*cos(p.yaw);p.vx=vx;p.vz=vz;p.vy=0;p.y=SEA;p.grounded=true;p.clearance=0;p.view=p.yaw+p.orbit;
-  p.steer=input.turn;
+  p.steer=helm;
  }
 
  // Police boats.
@@ -348,10 +384,22 @@ function boatSystem({p,city,scene,world,pursuit,hurt,notify,character,locked}){
   model.position.set(p.x-sin(p.yaw)*k.helm,SEA+.14+k.deck+sin(t*2.3)*.05,p.z+cos(p.yaw)*k.helm);
   model.rotation.set(0,-p.yaw,rides[kind].rotation.z*.6,'YXZ');
  }
+ // Sit the rider on the jet ski, feet in the wells and hands on the bars.
+ const grip=new T.Vector3();
+ function ride(model){
+  if(!p.boat||p.boat.type!=='ski'||!model.userData.ridePose)return;
+  const ski=rides.ski,size=model.scale.y;
+  ski.updateMatrixWorld(true);
+  model.position.set(0,0,.5).applyMatrix4(ski.matrixWorld);
+  model.rotation.copy(ski.rotation);
+  model.userData.ridePose(.7/size,.4/size,.3/size,-.62/size,(p.speed||0)/kinds.ski.top);
+  model.updateMatrixWorld(true);
+  for(const side of [-1,1])model.userData.reachFor(grip.set(side*.33,1,-.07).applyMatrix4(ski.matrixWorld),side,1);
+ }
  function frame(camera){
   const k=kinds[kind],a=p.yaw+p.orbit,d=k.cam[0]*(p.close?.6:1)*(p.zoom||1),h=k.cam[1]*(p.close?.65:1)+p.pitch*8;
   camera.position.set(p.x-sin(a)*d,SEA+max(1.4,h),p.z+cos(a)*d);
   camera.lookAt(p.x+sin(a)*3,SEA+1.4,p.z-cos(a)*3);
  }
- return {update,drive,key,pose,frame,leave,syncAudio,docks,board,model:color=>speedBoat(color),startChase,police,get chase(){return chase}};
+ return {update,drive,key,pose,ride,frame,leave,syncAudio,docks,board,model:color=>speedBoat(color),startChase,police,get chase(){return chase}};
 }

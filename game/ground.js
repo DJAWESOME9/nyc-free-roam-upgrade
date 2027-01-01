@@ -1573,6 +1573,23 @@
       }
     };
     // Skate stance uses the actual deck positions as sole targets.
+    // Seated astride: hip height, foot spread, footwell height and how far ahead the feet sit.
+    root.userData.ridePose=(seat,footX,footY,footZ,pace)=>{
+      strideFrame.rotation.y=0;contactShadow.visible=false;
+      hips.position.set(0,seat,0);hips.rotation.set(0,0,0);
+      const tuck=Math.min(1,Math.abs(pace));
+      chest.rotation.set(-.3-.2*tuck,0,0,'YXZ');head.rotation.set(.25+.16*tuck,0,0);
+      const upper=.41235,lower=.39108;
+      for(const {s,thigh,shin,foot,shade} of pairs){
+        const x=s*footX-s*.096,y=hips.position.y-.074-footY,z=footZ+.045;
+        const down=Math.hypot(y,x),len=clamp(Math.hypot(z,down),.1,upper+lower-.00001);
+        const knee=Math.acos(clamp((len*len-upper*upper-lower*lower)/(2*upper*lower),-1,1));
+        thigh.rotation.set(Math.atan2(-z,down)+Math.atan2(lower*sin(knee),upper+lower*cos(knee))-.04124,0,Math.atan2(x,y),'ZXY');
+        shin.rotation.x=-knee+.11546;
+        foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert();
+        shade.visible=false;
+      }
+    };
     root.userData.skatePose=(front,back,crouch,lean,kick,step)=>{
       strideFrame.rotation.y=0;
       // The face is on -z, so bending forward over the board is a negative pitch.
