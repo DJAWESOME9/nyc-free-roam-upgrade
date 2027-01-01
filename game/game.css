@@ -811,3 +811,7 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 #escapeCard.stunned{--ring:#8fc4ff}
 #escapeCard.stunned #escapeButton{pointer-events:none;opacity:.9}
 #escapeCard.stunned #escapeKey{display:none}
+
+#duckBtn{position:fixed;right:18px;bottom:190px;z-index:7;pointer-events:auto;min-width:78px;min-height:44px;background:#122738e6;color:#fff;border:1px solid #fff6;border-radius:12px;font:700 14px DM,Arial,sans-serif}
+#duckNote{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:7;pointer-events:none;white-space:nowrap;padding:6px 12px;border-radius:10px;background:#122738e6;color:#fff;font:700 13px DM,Arial,sans-serif}
+#duckBtn[hidden],#duckNote[hidden]{display:none}

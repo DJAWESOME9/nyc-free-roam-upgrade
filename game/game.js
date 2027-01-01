@@ -57,10 +57,24 @@ function boot(){
   updateEscapeCard();
  }
  escapeButton.addEventListener('click',tryEscape);
+ // Phones have no Space bar, so driving gets its own Duck button.
+ let duckOn=false;
+ const duckBtn=document.createElement('button'),duckNote=document.createElement('div');
+ duckBtn.id='duckBtn';duckBtn.type='button';duckBtn.hidden=true;duckNote.id='duckNote';duckNote.hidden=true;
+ duckBtn.onclick=()=>{duckBtn.blur();duckOn=!duckOn};
+ document.getElementById('hud').append(duckBtn,duckNote);
+ function showDuck(){
+  const driving=p.mode===1&&!p.paused&&!p.boat&&!p.ride&&!world.tow&&!!p.health&&!p.crashed;
+  duckBtn.hidden=!driving||!matchMedia('(pointer:coarse)').matches;
+  const label=duckOn?'Sit up':'Duck';if(duckBtn.textContent!==label)duckBtn.textContent=label;
+  duckNote.hidden=!driving||!p.ducked;
+  const text=p.wanted&&!p.policeLost?'Ducked · they already have you':'Ducked · police can’t spot you';
+  if(duckNote.textContent!==text)duckNote.textContent=text;
+ }
  // Stunned and free: any quick tap or click helps shake it off.
  window.addEventListener('pointerdown',()=>{if(p.restrained==='Stunned'&&!p.paused)pursuit.resist()},true);
  function updateArrestVisuals(){
-  updateEscapeCard();
+  updateEscapeCard();showDuck();
   const cuffed=!!p.cuffed&&p.mode===0&&p.health>0;
   $('arrestScreen').hidden=!cuffed||!p.arrested||p.paused;
   for(const [index,cuff] of wristCuffs.entries()){
@@ -1005,6 +1019,7 @@ function boot(){
  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
  let selector;
  function clear(){
+  duckOn=false;p.ducked=false;
   selector?.close();pickpocket?.close();
   skate?.cancel?.();keys.clear();touchKeys.clear();stickX=stickY=0;drag=null;sid=null;queuedJump=false;$('stick').firstElementChild.style.transform='none';
  }
@@ -1722,7 +1737,12 @@ function boot(){
  }
  function advance(dt){
   const dir=clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),turn=clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),boost=down('ShiftLeft','ShiftRight');
-  const input={dir,turn,boost,brake:down('Space'),lift:down('KeyE','Space')-down('KeyQ','ControlLeft','KeyF'),jump:queuedJump};
+  // In a car, Space ducks out of sight. Space with brake/reverse is the handbrake; the touch Brake button is unchanged.
+  const driving=p.mode===1&&!p.boat&&!p.ride&&!world.tow&&!!p.health;
+  if(!driving)duckOn=false;
+  p.ducked=driving&&(duckOn||keys.has('Space'));
+  const brake=driving?touchKeys.has('Space')||keys.has('Space')&&dir<0:down('Space');
+  const input={dir,turn,boost,brake:!!brake,lift:down('KeyE','Space')-down('KeyQ','ControlLeft','KeyF'),jump:queuedJump};
   if(seated()){
    if(!(dir||turn||input.jump||input.brake)){queuedJump=false;return}
    p.sitting=null;queuedJump=false;
