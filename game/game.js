@@ -149,7 +149,7 @@ function boot(){
   if(worldLine('civilian',2,distance,origin))lastTrafficShout=time;
  };
  const fx=createImpactFX(scene,city),spray=pondSpray(scene);
- const keys=new Set(),touchKeys=new Map(),sound=soundEngine(multiplayer,soundBlocked,soundSpace,soundSurface),v=new T.Vector3(),aim=new T.Vector3();
+ const keys=new Set(),touchKeys=new Map(),sound=soundEngine(multiplayer,soundBlocked,soundSpace,soundSurface,syncActivityAudio),v=new T.Vector3(),aim=new T.Vector3();
  const chatter=streetChatter($('streetChatter'),walkerChat);
  function openingHeading(){return -.792-clamp((1.33-innerWidth/innerHeight)*.38,0,.32)}
  const start={x:1230,z:2060,y:201,yaw:-.19,view:openingHeading(),orbit:openingHeading()+.19,pitch:0,mode:2,zoom:1,speed:0,vy:0,roll:0,tilt:0,steer:0,close:false};
@@ -163,7 +163,7 @@ function boot(){
  const p={...(lifeMode?streetStart:start),lifeMode,paused:false};
  const footHeight=city.soleHeight||((x,z)=>city.ground(x,z,p.y));
  models.forEach((m,i)=>m.visible=i===p.mode);let t=0,first=true,drag=null,stickX=0,stickY=0,interact=0,ui;
- city.lampPosts=street.lampPosts;city.props.push(...street.props); p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
+ city.lampPosts=street.lampPosts;city.hydrants=street.hydrants;city.props.push(...street.props); p.health=100;let hitUntil=0,healAt=0,fatalSource=null;
  let lastHealth=100;
  const hurtFlash=document.createElement('div');hurtFlash.id='hurtFlash';hurtFlash.setAttribute('aria-hidden','true');document.body.appendChild(hurtFlash);
  function flashDamage(){
@@ -347,7 +347,12 @@ function boot(){
  status.style.cssText='position:fixed;left:50%;top:14%;transform:translateX(-50%);border-radius:18px;background:#142434df;color:white;padding:8px 15px;z-index:5;pointer-events:none;text-align:center;font:bold 14px sans-serif';
  status.hidden=true;document.body.append(status);
  let delayedSteer=0;
- let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null;
+ let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null,packages=null;
+ // Pause stops rendering. Any audio outside the city mixer must receive
+ // pause, mute and visibility changes directly rather than in update().
+ function syncActivityAudio(audible){
+  skate?.syncAudio?.(audible);boats?.syncAudio?.(audible);casino?.syncAudio?.(audible);
+ }
  function notifyPlayer(text){notice=text;noticeEnd=t+3}
  function landedRoof(){
   return !p.plane&&p.mode===2&&p.grounded&&p.y>city.ground(p.x,p.z)+1&&Math.abs(city.obstacle(p.x,p.z,1.26)-p.y)<.3;
@@ -795,9 +800,38 @@ function boot(){
    world.lootCash(8+Math.floor(Math.random()*48));
   }
  }
+ // Sitting on a bench: the player's spot stays put (so standing up never ends
+ // inside the bench) and only the body moves onto the seat.
+ let benches=null;
+ function benchSeat(){
+  if(p.mode!==0||!p.grounded||p.skate||p.roofWalk||p.chute||world.room||world.job||world.busy)return null;
+  benches||=city.props.filter(o=>o.bench);
+  let best=null,near=1.8;
+  for(const ob of benches){
+   if(ob.broken||Math.abs(ob.x-p.x)>3.5||Math.abs(ob.z-p.z)>3.5||Math.abs(p.y-ob.base)>.9)continue;
+   const [fx,fz]=ob.bench.face,reach=ob.bench.half-.4,s=clamp((p.x-ob.x)*-fz+(p.z-ob.z)*fx,-reach,reach);
+   const x=ob.x-fz*s,z=ob.z+fx*s,d=Math.hypot(p.x-x,p.z-z);
+   if(d<near){near=d;best={ob,x,z,y:ob.base+ob.bench.top-.39,yaw:Math.atan2(fx,-fz)}}
+  }
+  return best;
+ }
+ function sit(seat){
+  p.sitting={...seat,px:p.x,pz:p.z,hp:p.health};p.vx=p.vz=p.speed=0;queuedJump=false;
+  const view=p.yaw+p.orbit;p.yaw=seat.yaw;p.orbit=wrap(view-p.yaw);
+ }
+ function seated(){
+  const a=p.sitting;if(!a)return false;
+  if(p.mode!==0||!p.health||p.health<a.hp||p.knockdown||p.restrained||p.crashed||p.ride||p.skate||world.room||a.ob.broken||Math.hypot(p.x-a.px,p.z-a.pz)>.4)p.sitting=null;
+  return !!p.sitting;
+ }
+ function placeOrSeat(){
+  const other=world.nearby();if(other)return other;
+  const seat=benchSeat();if(seat)return ['Sit down',()=>sit(seat),controls.name('KeyE')];
+ }
  function action(showPractice=false){
   if(p.paused||p.crashed||p.ride||p.knockdown||p.restrained||!p.health)return;
   if(p.towing||transfer||bodyLoot)return;
+  if(seated())return ['Stand up',()=>{p.sitting=null},controls.name('KeyE')];
   const till=!world.busy&&!world.onHeist&&!world.job&&city.nearbyRegister(p);
   if(till?.cash)return ['Rob register · $'+till.cash,()=>{
    if(!canLoot())return;
@@ -849,7 +883,7 @@ function boot(){
    if(city.obstacle(p.x+dx*4,p.z+dz*4)<p.y-3)
     return ['Parachute jump',()=>{p.chute=true;p.grounded=false;p.vy=5;p.vx=dx*11;p.vz=dz*11;p.close=false}];
   }
-  if(realNY)return world.nearby();
+  if(realNY)return placeOrSeat();
   for(const v of cityVenues){
    const dx=p.x-v.x,dz=p.z-v.z;
    if(Math.abs(p.y-Math.max(0,v.h))>2)continue;
@@ -867,7 +901,7 @@ function boot(){
     }];
    }
   }
-  return world.nearby();
+  return placeOrSeat();
  }
  function interactHere(showPractice=false){
   if(multiplayer.ride)return true;
@@ -961,7 +995,7 @@ function boot(){
  let selector;
  function clear(){
   selector?.close();pickpocket?.close();
-  keys.clear();touchKeys.clear();stickX=stickY=0;drag=null;sid=null;queuedJump=false;$('stick').firstElementChild.style.transform='none';
+  skate?.cancel?.();keys.clear();touchKeys.clear();stickX=stickY=0;drag=null;sid=null;queuedJump=false;$('stick').firstElementChild.style.transform='none';
  }
  function reset(){
   if(!p.health||p.lifeMode||world.onHeist)return;
@@ -1082,7 +1116,8 @@ function boot(){
   cityClock.automatic=automatic;
   timeChanged=true;
  }
- const display={fps:0,quality:'high',blur:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1,grade:1,minimap:'rotating'};
+ const phoneUI=matchMedia('(pointer:coarse)').matches;
+ const display={fps:0,quality:phoneUI?'medium':'high',blur:matchMedia('(prefers-reduced-motion: reduce)').matches?0:1,grade:1,minimap:'rotating'};
  try{
   const saved=JSON.parse(localStorage.getItem('nyc-display')||'{}');
   if([0,1,2].includes(saved.blur))display.blur=saved.blur;
@@ -1140,7 +1175,8 @@ function boot(){
   }
  }
  function size(){
-  let w=innerWidth,h=innerHeight;if(p.mode==2&&p.x==start.x&&p.z==start.z&&p.yaw==start.yaw&&!drag){p.view=openingHeading();p.orbit=p.view-p.yaw}camera.aspect=w/h;camera.updateProjectionMatrix();
+  // Match the canvas as laid out: on iPhone innerHeight can lag the real box and squash the picture.
+  let w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;if(p.mode==2&&p.x==start.x&&p.z==start.z&&p.yaw==start.yaw&&!drag){p.view=openingHeading();p.orbit=p.view-p.yaw}camera.aspect=w/h;camera.updateProjectionMatrix();
   const scale={high:1,medium:.78,low:.55}[display.quality];
   atmosphere.uniforms.cloudDetail.value={high:2,medium:1,low:0}[display.quality];
   atmosphere.setReflectionScale(scale);
@@ -1149,6 +1185,7 @@ function boot(){
   renderer.setPixelRatio(basePixelRatio);renderer.setSize(w,h,false);first=true;ui.update(t,true)
  }
  size();addEventListener('resize',size);
+ if(window.ResizeObserver){let box='';new ResizeObserver(()=>{const next=canvas.clientWidth+'x'+canvas.clientHeight;if(box&&next!==box)size();box=next}).observe(canvas)}
  function press(e,code){
   if(!code)return;
   if(multiplayer.ride&&!["Escape","KeyP","KeyM","Look"].includes(code))return;
@@ -1242,6 +1279,7 @@ function boot(){
  addEventListener('keydown',e=>{if(!ui.tutorialKeyboard(e))press(e,controls.resolve(e.code))});
  function release(code){
   keys.delete(code);
+  skate?.release?.(code);
   if(code==='KeyQ')selector?.close(true);
  }
  addEventListener('keyup',e=>release(controls.resolve(e.code)));
@@ -1268,7 +1306,7 @@ function boot(){
   p.view=wrap(p.yaw+p.orbit);
   p.pitch=clamp(p.pitch+dy,p.mode===2?-.54:-1.15,.92);interact=t;
  }
- for(const e of ['lostpointercapture','pointercancel','pointerup'])canvas.addEventListener(e,()=>{drag=null;interact=t});
+ for(const e of ['lostpointercapture','pointercancel','pointerup'])canvas.addEventListener(e,ev=>{if(drag&&ev.pointerId!==drag.id)return;drag=null;interact=t});
  canvas.addEventListener('wheel',e=>{e.preventDefault();if(selector?.active){selector.cycle(Math.sign(e.deltaY));return}p.zoom=clamp(p.zoom*Math.exp(e.deltaY*.00086),.77,1.75)},{passive:false});
  function barrelRoll(){
   const left=stickX+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')<-.15;
@@ -1278,7 +1316,7 @@ function boot(){
  $('loopBtn').onclick=()=>physics.startLoop();
  const stick=$('stick');
  function axis(e){
-  const b=stick.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,y=e.clientY-b.y-b.height/2,m=Math.max(b.width*.32,Math.hypot(x,y));
+  const b=stick.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,y=e.clientY-b.y-b.height/2,m=Math.max(b.width*(p.mode===1||p.boat||p.skate?.55:.32),Math.hypot(x,y));
   stickX=x/m;stickY=-y/m;
   if(p.mode===1){
    // A thumb resting near the center or just off an axis shouldn't move the car.
@@ -1288,7 +1326,17 @@ function boot(){
   stick.firstElementChild.style.transform='translate('+stickX*b.width*.28+'px,'+-stickY*b.width*.28+'px)';
  }
  stick.onpointerdown=e=>{sid=e.pointerId;stick.setPointerCapture(sid);axis(e)};stick.onpointermove=e=>{if(e.pointerId===sid)axis(e)};
- stick.onlostpointercapture=()=>{sid=null;stickX=stickY=0;stick.firstElementChild.style.transform='none'};
+ stick.onlostpointercapture=()=>{sid=null;stickX=stickY=0;stick.firstElementChild.style.transform='none';for(const k of ['left','top','right','bottom'])stick.style.removeProperty(k)};
+ // Phones: the joystick appears under the thumb anywhere on the left half.
+ canvas.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'||e.clientX>innerWidth*.5||sid!=null||p.paused||p.crashed||p.callingTow)return;
+  if(!stick.getClientRects().length)return;
+  e.stopImmediatePropagation();
+  const size=stick.offsetWidth,hud=stick.offsetParent?.getBoundingClientRect()||{left:0,top:0};
+  stick.style.setProperty('left',e.clientX-hud.left-size/2+'px','important');stick.style.setProperty('top',e.clientY-hud.top-size/2+'px','important');
+  stick.style.setProperty('right','auto','important');stick.style.setProperty('bottom','auto','important');
+  sid=e.pointerId;stick.setPointerCapture(sid);axis(e);
+ },true);
  const headlightBtn=$('headlightBtn'),lampIndicator=$('lampIndicator');
  // One shared spotlight lights traffic, cyclists, people and street furniture.
  // Keep it in the scene when off to avoid recompiling materials on every toggle.
@@ -1333,10 +1381,10 @@ function boot(){
    el.setPointerCapture(e.pointerId);
    touchKeys.set(key,e.pointerId);
    if(key==='KeyG')missiles.queue();
-   if(p.mode===0&&key==='Space')queuedJump=true;
+   if(p.mode===0&&key==='Space'){if(p.skate)skate.key('Space');else queuedJump=true;}
   };
   el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
-   if(touchKeys.get(key)===e.pointerId)touchKeys.delete(key);
+   if(touchKeys.get(key)===e.pointerId){touchKeys.delete(key);if(key==='Space'){if(e.type==='pointerup')skate?.release?.(key);else skate?.cancel?.()}}
   };
  }
  const down=(...args)=>+args.some(k=>keys.has(k)||touchKeys.has(k));
@@ -1663,6 +1711,10 @@ function boot(){
  function advance(dt){
   const dir=clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),turn=clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),boost=down('ShiftLeft','ShiftRight');
   const input={dir,turn,boost,brake:down('Space'),lift:down('KeyE','Space')-down('KeyQ','ControlLeft','KeyF'),jump:queuedJump};
+  if(seated()){
+   if(!(dir||turn||input.jump||input.brake)){queuedJump=false;return}
+   p.sitting=null;queuedJump=false;
+  }
   if(p.boat){queuedJump=false;boats.drive(dt,input,mouse.desktop);return}
   if(p.skate){queuedJump=false;skate.drive(dt,{...input,mouse:mouse.desktop});return}
   if(casino.active){queuedJump=false;Object.assign(input,{dir:0,turn:0,boost:false,brake:false,lift:0,jump:false})}
@@ -1897,7 +1949,7 @@ function boot(){
  const rearCamera=new T.PerspectiveCamera(31,4,.15,2400);
  let mirrorTime=-1,mirrorVehicle=null,reflectionDeferred=false;
  function mirrorDue(active){
-  mirror.hidden=!!p.towing||p.mode===0||p.crashed||!!p.ride;
+  mirror.hidden=phoneUI||!!p.towing||p.mode===0||p.crashed||!!p.ride;
   if(mirror.hidden){mirrorVehicle=null;return false}
   const rate=display.quality==='high'?20:display.quality==='medium'?15:10;
   return mirrorVehicle!==active||t-mirrorTime>=1/rate;
@@ -1923,10 +1975,11 @@ function boot(){
   active.visible=visible;
  }
  // Docks and the casino are built from Manhattan street data; the regional map keeps its ferries.
- boats=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:boatSystem({p,city,scene,world,pursuit,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
+ boats=!realNY?{update(){},drive(){},pose(){},ride(){},frame(){},leave(){},key:()=>false}:boatSystem({p,city,scene,world,pursuit,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  casino=!realNY?{update(){},key:()=>false,active:false}:casinoSystem({p,city,scene,world,clear,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  mouse.watchCasino();
  bounty=!realNY?{update(){},key:()=>false}:bountySystem({p,city,scene,world,boats,notify:notifyPlayer,locked:()=>!!(world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
+ packages=!realNY?{update(){}}:hiddenPackages({p,city,scene,world,notify:notifyPlayer});
  skate=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:skateSystem({p,city,scene,world,life,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,notify:notifyPlayer,
   available:()=>!ui.practicing&&!multiplayer.ride&&!transfer&&!bodyLoot&&!p.callingTow&&!p.towing});
@@ -2092,8 +2145,14 @@ function boot(){
   const wet=realNY&&p.mode<2&&p.y<.6&&!p.ride?pondAt(p.x,p.z):0;
   active.position.y-=wet*(p.mode===0?.95:.6);
   spray(dt,p.x,p.z,p.speed,wet,p.mode===0?.6:2.1);
-  boats.pose(active,t);skate.pose(active);
+  boats.pose(active,t);
   active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
+  skate.pose(active,p.mode===0);
+  boats.ride(active);
+  if(seated()){
+   const a=p.sitting;active.position.set(a.x,a.y,a.z);active.rotation.set(0,-a.yaw,0,'YXZ');
+   active.userData.seatPose(1,0,.35);
+  }
   if(bodyLoot){
    const age=bodyLoot.elapsed;
    const bend=bodyLoot.register ? .65*T.MathUtils.smoothstep(age,0,.22)*(1-T.MathUtils.smoothstep(age,.63,.85)):
@@ -2125,7 +2184,7 @@ function boot(){
   windowOffset=windowBlend?damp(windowOffset,1.72*windowBlend*(p.windowSide||-1),10,dt):0;
   if(p.mode!==0)models[0].visible=false;
   sonic.update(p,models[p.mode],t);
-  boats.update(t,dt);casino.update(t);skate.update(t,dt);bounty.update(t,dt);crush(t);
+  boats.update(t,dt);casino.update(t);skate.update(t,dt);bounty.update(t,dt);packages.update(t);crush(t);
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();

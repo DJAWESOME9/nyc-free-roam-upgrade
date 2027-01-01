@@ -18,7 +18,8 @@ function roundFloor(M,x,z,y,r,c,n=48){
  }
 }
 function streetBench(breakable,x,z,side=1){
- breakable(x,.2,z,2.53,.68,1.06,8,M=>benchModel(M,0,0,side,-.2));
+ const ob=breakable(x,.2,z,2.53,.68,1.06,8,M=>benchModel(M,0,0,side,-.2));
+ ob.bench={face:[0,-side],half:1.26,top:.5};
 }
 function benchModel(M,x,z,side,offset){
  const iron=0x343a32,oak=0x875934;

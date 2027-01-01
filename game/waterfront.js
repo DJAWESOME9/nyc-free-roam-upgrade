@@ -37,7 +37,7 @@ function pierPark({M,trees,barrier,breakable}){
   for(let i=0;i<11;i++){
    const x=-1813+i*19;
    trees.push([x,153+side*26,8+i%3]);
-   breakable(x,.26,153+side*30,3,.75,.47,8,M=>M.box(0,0,0,3,.47,.75,0x895940));
+   breakable(x,.26,153+side*30,3,.75,.47,8,M=>M.box(0,0,0,3,.47,.75,0x895940)).bench={face:[0,-side],half:1.5,top:.47};
    M.box(x,-4,153+side*37,.19,5.25,.19,0x373f42);
   }
   barrier(-1716,1.18,153+side*37,232,.12,.12,0x40484c,8,.2);

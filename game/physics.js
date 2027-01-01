@@ -37,6 +37,33 @@ function createPhysics(city,p,life,callbacks={}) {
   for(const ob of city.fittings||empty)insert(ob);
   city.nearbyBuildings=(x,z)=>nearby(x,z).filter(ob=>buildings.has(ob));
   for(const rail of city.rails||empty)insert(rail);
+  // Thin street things a skateboard can clip: hydrants, poles, trunks, cans,
+  // signs and benches. Low ones can be jumped. Returns what is in the way of the
+  // step from (x0,z0) to (x1,z1) at board height y, or null.
+  const hydrantCells=new Map(),cell=(x,z)=>key(Math.floor(x/48),Math.floor(z/48));
+  for(const h of city.hydrants||empty){const id=cell(h[0],h[1]);if(!hydrantCells.has(id))hydrantCells.set(id,[]);hydrantCells.get(id).push(h)}
+  city.streetHit=(x0,z0,x1,z1,y,r=.24)=>{
+    const steps=Math.max(1,Math.ceil(Math.hypot(x1-x0,z1-z0)/.15));
+    for(let n=1;n<=steps;n++){
+      const x=x0+(x1-x0)*n/steps,z=z0+(z1-z0)*n/steps,i=Math.floor(x/48),j=Math.floor(z/48);
+      // Something already overlapping the start never pins the board there.
+      const inside=test=>test(x,z)&&!test(x0,z0);
+      for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+        const id=key(i+dx,j+dz);
+        for(const [a,b,base] of hydrantCells.get(id)||empty)
+          if(y<base+.9&&y>base-1&&inside((u,v)=>Math.hypot(u-a,v-b)<.24+r))return 'a hydrant';
+        for(const [a,b] of treesByCell.get(id)||empty)
+          if(inside((u,v)=>Math.hypot(u-a,v-b)<.2+r))return 'a pole';
+      }
+      for(const ob of nearby(x,z)){
+        if(!ob.breakSpeed||ob.broken||y+.25>=ob.h||y+1.35<ob.base)continue;
+        const c=ob.u??1,s=ob.v??0;
+        if(inside((a,b)=>{const dx=a-ob.x,dz=b-ob.z;return Math.abs(dx*c+dz*s)<ob.w+r&&Math.abs(dz*c-dx*s)<ob.d+r}))
+          return ob.w<.2?'a signpost':ob.w<.5&&ob.d<.5?'a trash can':'street furniture';
+      }
+    }
+    return null;
+  };
   let bridgeLift=0;function solid(x,z,w,d,h,base=-5,belowDeck=false){insert({x,z,w,d,belowDeck,h:h+bridgeLift,base:base+bridgeLift});}
   for(const [x,z,h] of [...(city.forest||empty),...(city.trees||empty),...(city.lampPosts||empty)]){
     const id=key(Math.floor(x/48),Math.floor(z/48));

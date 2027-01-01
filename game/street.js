@@ -86,7 +86,7 @@ function breakableMeshes(scene,mat,ground){
 
 // New York street furniture. Each cluster is assembled once and reused at nearby crossings.
 function createStreet(scene, city, nightT, garbageSound) {
-  const {intersections,highway,curbClear,groundMap}=city;
+  const {intersections,highway,curbClear,hydrantClear,groundMap}=city;
   const T=THREE, halfPi=Math.PI*.5;
   const group=new T.Group(); group.name='Street furniture';scene.add(group);
   const pole=0x697373,shine=0xa2a9a5,base=0x374246,amber=0xf5a524,night=0x1a2124;
@@ -395,7 +395,7 @@ function createStreet(scene, city, nightT, garbageSound) {
     p.ns=label(p.mapStreet[0]);
     p.ew=label(p.mapStreet[1]);
   }
-  const atlas=new T.CanvasTexture(cv);atlas.colorSpace=T.SRGBColorSpace;atlas.anisotropy=4;
+  const atlas=phoneRelease(new T.CanvasTexture(cv));atlas.colorSpace=T.SRGBColorSpace;atlas.anisotropy=4;
   const sg=new T.BufferGeometry(),limit=112*4,positions=new T.BufferAttribute(new Float32Array(limit*12),3),
     uv=new T.BufferAttribute(new Float32Array(limit*8),2),indices=[];
   positions.setUsage(T.DynamicDrawUsage);uv.setUsage(T.DynamicDrawUsage);
@@ -517,7 +517,19 @@ function createStreet(scene, city, nightT, garbageSound) {
       for(const p of cells.get(i*65536+j)||[]){const d=(p.x-px)**2+(p.z-pz)**2;if(d<cutoff*cutoff){p.d=d;arr.push(p);}}
     return arr.sort((a,b)=>a.d-b.d);
   }
-  update.streetLabels=crossings;update.lampPosts=lampPosts;update.props=props;return update;
+  update.streetLabels=crossings;update.lampPosts=lampPosts;update.props=props;
+  update.hydrants=[];
+  for(const p of crossings){
+    p.hydrants=[];
+    for(const q of p.corners){
+      const c=[1,0,-1,0][q],s=[0,1,0,-1][q],shift=p.offsets[q];
+      const x=p.x+(c-s)*shift+c*10.77-s*17.1,z=p.z-(s+c)*shift-s*10.77-c*17.1;
+      if(!(hydrantClear||clear)(x,z))continue;
+      p.hydrants[q]={x,z,key:x+','+z+','+q};
+      update.hydrants.push([x,z,upland(x,z)+(realNY?0:.2)]);
+    }
+  }
+  return update;
   function update(timeSeconds,px,pz,player) {
     updateDebris(timeSeconds);
     spill.update(timeSeconds);
@@ -531,15 +543,11 @@ function createStreet(scene, city, nightT, garbageSound) {
           const c=[1,0,-1,0][q],s=[0,1,0,-1][q];
           const x=p.x+(c-s)*p.offsets[q],z=p.z-(s+c)*p.offsets[q];
           place(poles,x,z,q);approach[q%2].push({x,z,q});
-          if(p.d<148**2&&details.count<36){
-            const hx=x+c*10.77-s*17.1,hz=z-s*10.77-c*17.1;
-            // A corner can be shifted to clear a road while the hydrant's
-            // farther offset still lands in a lane on irregular blocks.
-            if(clear(hx,hz)){
-              place(details,x,z,q);
-              contact(hx,hz,1.28);
-              fixtures.push({x:hx,z:hz,key:x+','+z+','+q});
-            }
+          const hydrant=p.hydrants[q];
+          if(hydrant&&p.d<148**2&&details.count<36){
+            place(details,x,z,q);
+            contact(hydrant.x,hydrant.z,1.28);
+            fixtures.push(hydrant);
           }
           const {can,sign,plates}=p.furniture[q];
           if(p.d<148**2&&can&&!can.broken){

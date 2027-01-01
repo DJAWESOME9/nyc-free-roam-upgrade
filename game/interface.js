@@ -41,7 +41,7 @@ function makeInterface(city,p,actions){
  const north=$('miniBtn').querySelector('.north'),northYaw=realNY?-29*PI/180:0;
  const atlas=document.createElement('canvas');atlas.width=5400;atlas.height=5610;let a=atlas.getContext('2d'),unit=.3;
  if(realNY){
-  atlas.width=2400;atlas.height=5400;unit=.2;a.scale(unit,unit);a.translate(6000,13500);
+  unit=matchMedia('(pointer:coarse)').matches?.14:.2;atlas.width=12000*unit;atlas.height=27000*unit;a.scale(unit,unit);a.translate(6000,13500);
   a.fillStyle='#122c41';a.fillRect(-6000,-13500,12000,27000);drawManhattan(a,city);
  }else{
  // Map the actual coastline, lots, runways and transport corridors.
@@ -134,6 +134,13 @@ function makeInterface(city,p,actions){
    if(Math.hypot(x-210,z-210)<36)continue;
    map.beginPath();map.arc(x,z,6,0,TAU);map.fillStyle='#e7e4ce';map.fill();map.lineWidth=3;map.strokeStyle='#142c3e';map.stroke();
   }
+  // Uncollected hidden packages show as gold diamonds once they are within map range.
+  for(const a of window.nycPackages?.left()||[]){
+   const x=210+(a.x-p.x)*210/radius,y=210+(a.z-p.z)*210/radius;
+   if(Math.hypot(x-210,y-210)>190)continue;
+   map.beginPath();map.moveTo(x,y-11);map.lineTo(x+9,y);map.lineTo(x,y+11);map.lineTo(x-9,y);map.closePath();
+   map.fillStyle='#ffc832';map.fill();map.lineWidth=3;map.strokeStyle='#5a1f14';map.stroke();
+  }
   if(p.navigation){
    const k=210/radius;drawGPS(map,p.navigation,210-p.x*k,210-p.z*k,k,true);
   }else if(p.destination){
@@ -149,13 +156,18 @@ function makeInterface(city,p,actions){
   }
   if(p.police){
    const scale=210/radius;
+   // Every cone is filled once, as one shape per layer. Filling them one by one
+   // stacked their tints until a high wanted level painted the whole map blue.
+   const at=c=>[210+(c.x-p.x)*scale,210+(c.z-p.z)*scale];
+   const sector=c=>{const [x,y]=at(c),a=c.yaw-PI/2;map.moveTo(x,y);map.arc(x,y,c.range*scale,a-c.half,a+c.half);map.closePath()};
+   for(const [air,fill,line] of [[true,'#359aff17','#68beff66'],[false,'#359aff42','#68beffb0']]){
+    map.beginPath();for(const c of actions.pursuit.cones)if(!!c.air===air)sector(c);
+    map.fillStyle=fill;map.fill();map.strokeStyle=line;map.lineWidth=2;map.stroke();
+   }
    for(const c of actions.pursuit.cones){
-    const x=210+(c.x-p.x)*scale,y=210+(c.z-p.z)*scale;
-    map.save();map.translate(x,y);map.rotate(c.yaw-PI/2);
-    map.beginPath();map.moveTo(0,0);map.arc(0,0,c.range*scale,-c.half,c.half);map.closePath();
-    map.fillStyle='#359aff55';map.strokeStyle='#68beff';map.lineWidth=2;map.fill();map.stroke();
-    if(c.foot){map.fillStyle='#56beff';map.fillRect(-5,-5,10,10);map.strokeStyle='white';map.strokeRect(-5,-5,10,10);map.restore();continue}
-    map.beginPath();map.arc(0,0,c.air?9:6,0,TAU);map.fillStyle='#1472f2';map.fill();map.strokeStyle='white';map.stroke();map.restore();
+    const [x,y]=at(c);
+    if(c.foot){map.fillStyle='#56beff';map.fillRect(x-5,y-5,10,10);map.strokeStyle='white';map.strokeRect(x-5,y-5,10,10);continue}
+    map.beginPath();map.arc(x,y,c.air?9:6,0,TAU);map.fillStyle='#1472f2';map.fill();map.strokeStyle='white';map.stroke();
    }
    if(!realNY)for(const h of hideouts){
     const x=210+(h.x-p.x)*scale,y=210+(h.z-p.z)*scale;

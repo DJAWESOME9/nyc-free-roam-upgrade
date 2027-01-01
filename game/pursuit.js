@@ -2098,7 +2098,7 @@ function createPursuit(scene,city,p,life,hurt,shootDown,gunshot,line=()=>{},radi
   indoorShelter=null;
  }
  function updateIndoorSearch(dt,t){
-  if(!p.police||!p.health)return '';
+  if(!p.police||!p.health){if(pending?.spot.indoorRegister)pending=null;return ''}
   if(pending?.spot.indoorRegister||indoorShelter&&p.wanted>=4){now=t;tickReport(dt)}
   if(!p.wanted)return '';
   if(p.wanted<4||!indoorShelter)return 'Police searching outside';

@@ -1,6 +1,8 @@
 'use strict';
 // Geographic streets are a separate world so regional scenery never obstructs a real block.
-const realNY=new URLSearchParams(location.search).has('manhattan');
+// The regional map is too big for a phone browser tab, so phones open Manhattan unless ?regional=1.
+const pageQuery=new URLSearchParams(location.search);
+const realNY=pageQuery.has('manhattan')||!pageQuery.has('regional')&&typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
 const streetName=s=>s.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 function roadKey(q){
  return q.toUpperCase().replace(/\b(EAST|WEST|NORTH|SOUTH)\b/g,s=>s[0]).replace(/(\d+)(ST|ND|RD|TH)\b/g,'$1')
@@ -21,7 +23,7 @@ function manhattanGroundMap(buildings){
  for(const [x,z,w] of buildings){
   ctx.fillStyle='#7ac400';ctx.fillRect(x-w/2-1,z-w/2-1,w+2,w+2);
  }
- const tex=new T.CanvasTexture(canvas);tex.flipY=false;return tex;
+ const tex=new T.CanvasTexture(canvas);tex.flipY=false;return phoneRelease(tex);
 }
 function realCity(scene,renderer,atmos){
  const {names,roads,land,parks,buildings}=manhattanData;
@@ -69,6 +71,51 @@ function realCity(scene,renderer,atmos){
   const p=(t,w)=>[x1+(t*dx-w*dz)/len,y,z1+(t*dz+w*dx)/len];
   M.quad(p(begin,l),p(begin,h),p(end,h),p(end,l),color,color===0x454953?-61:color===0xb9b3a6?-3:-1,1,1,[0,1,0]);
  }
+ // Clip paint where a second carriageway covers it, including shallow merges.
+ function roadOverlap(x,z,dx,dz,begin,end,road,margin){
+  const along=((x-road.x1)*road.dx+(z-road.z1)*road.dz)/road.len;
+  const across=((z-road.z1)*road.dx-(x-road.x1)*road.dz)/road.len;
+  const alongRate=(dx*road.dx+dz*road.dz)/road.len;
+  const acrossRate=(dz*road.dx-dx*road.dz)/road.len;
+  for(const [origin,rate,low,high] of [
+   [along,alongRate,-.55-margin,road.len+.55+margin],
+   [across,acrossRate,-road.width/2-margin,road.width/2+margin]
+  ]){
+   if(Math.abs(rate)<1e-8){
+    if(origin<low||origin>high)return null;
+    continue;
+   }
+   const a=(low-origin)/rate,b=(high-origin)/rate;
+   begin=Math.max(begin,Math.min(a,b));end=Math.min(end,Math.max(a,b));
+   if(end<=begin)return null;
+  }
+  return [begin,end];
+ }
+ function paint(r,l,h,y,color,begin,end,neighbors){
+  const offset=(l+h)/2,dx=r.dx/r.len,dz=r.dz/r.len;
+  const x=r.x1-offset*dz,z=r.z1+offset*dx;
+  const cuts=[];
+  for(const other of neighbors){
+   const cut=roadOverlap(x,z,dx,dz,begin,end,other,(h-l)/2+.12);
+   if(cut)cuts.push(cut);
+  }
+  cuts.sort((a,b)=>a[0]-b[0]);
+  for(const [a,b] of cuts){
+   if(a-begin>.15)strip(r,l,h,y,color,begin,a);
+   begin=Math.max(begin,b);
+  }
+  if(end-begin>.15)strip(r,l,h,y,color,begin,end);
+ }
+ function joinBend(r,previous,width,y,color,material){
+  const turn=previous.dx*r.dz-previous.dz*r.dx;
+  if(Math.abs(turn)<.001*previous.len*r.len)return;
+  const side=-Math.sign(turn)*width;
+  const center=[r.x1,y,r.z1];
+  const a=[r.x1-side*previous.dz/previous.len,y,r.z1+side*previous.dx/previous.len];
+  const b=[r.x1-side*r.dz/r.len,y,r.z1+side*r.dx/r.len];
+  const [left,right]=turn>0?[b,a]:[a,b];
+  M.quad(center,left,right,right,color,material,1,1,[0,1,0]);
+ }
  const chunks=new Map();
  function chunk(x,z){
   const id=Math.floor(x/600)*100+Math.floor(z/600);
@@ -77,13 +124,16 @@ function realCity(scene,renderer,atmos){
  }
  for(const [name,kind,width,dir,...points] of roads){
   const path=kind===6||kind===7;
+  let previous=null;
   for(let i=2;i<points.length;i+=2){
    const x1=points[i-2],z1=points[i-1],x2=points[i],z2=points[i+1],dx=x2-x1,dz=z2-z1,len=Math.hypot(dx,dz);
    if(len<.01)continue;
-   const r={name,kind,width,dir,x1,z1,x2,z2,dx,dz,len,path};
+   const r={name,kind,width,dir,x1,z1,x2,z2,dx,dz,len,path,previous};
+   previous=r;
    streets.push(r);chunk(x1,z1).push(r);
-   for(let x=Math.min(x1,x2)-25;x<=Math.max(x1,x2)+125;x+=100)
-    for(let z=Math.min(z1,z2)-25;z<=Math.max(z1,z2)+125;z+=100)index(links,x,z,r);
+   const pad=Math.max(25,width/2+4);
+   for(let x=Math.floor((Math.min(x1,x2)-pad)/100)*100;x<=Math.max(x1,x2)+pad;x+=100)
+    for(let z=Math.floor((Math.min(z1,z2)-pad)/100)*100;z<=Math.max(z1,z2)+pad;z+=100)index(links,x,z,r);
    if(path)continue;
    for(const [x,z] of [[x1,z1],[x2,z2]]){
     const id=x+','+z;
@@ -104,6 +154,10 @@ function realCity(scene,renderer,atmos){
     const w=r.width/2;
     if(!r.path)strip(r,-w-2.5,w+2.5,-.026,0xb9b3a6,-1,r.len+1);
     strip(r,-w,w,r.path?-.013:0,r.path?0xcbb490:0x454953,-.55,r.len+.55);
+    if(r.previous&&!r.path){
+     joinBend(r,r.previous,w+2.5,-.026,0xb9b3a6,-3);
+     joinBend(r,r.previous,w,0,0x454953,-61);
+    }
     if(r.kind===1&&r.len>45){
      if(Math.min(Math.abs(r.dx),Math.abs(r.dz))<1.1)walks.push(r);
      for(let u=20;u<r.len-15;u+=34){
@@ -129,11 +183,15 @@ function realCity(scene,renderer,atmos){
      }
     }
     if(!r.path&&r.len>26){
-     for(const sign of [-1,1])strip(r,w*sign-.12,w*sign+.12,.012,0xc4c3b8,8,r.len-8);
-     if(w>=4)for(let t=9;t<r.len-11;t+=10)strip(r,-.09,.09,.018,r.dir?0xe6e6e1:0xe6bb53,t,t+4);
+     const neighbors=new Set();
+     for(let x=Math.floor((Math.min(r.x1,r.x2)-w)/100)*100;x<=Math.max(r.x1,r.x2)+w;x+=100)
+      for(let z=Math.floor((Math.min(r.z1,r.z2)-w)/100)*100;z<=Math.max(r.z1,r.z2)+w;z+=100)
+       for(const other of links.get(key(x,z))||[])if(other!==r&&!other.path)neighbors.add(other);
+     for(const sign of [-1,1])paint(r,w*sign-.12,w*sign+.12,.012,0xc4c3b8,8,r.len-8,neighbors);
+     if(w>=4)for(let t=9;t<r.len-11;t+=10)paint(r,-.09,.09,.018,r.dir?0xe6e6e1:0xe6bb53,t,t+4,neighbors);
      if(r.kind===1&&r.len>55)for(let j=0;j<6;j++){
       const k=w*2/6;
-      strip(r,-w+j*k+.14,-w+(j+1)*k-.14,.016,0xe1dfd6,9,12);
+      paint(r,-w+j*k+.14,-w+(j+1)*k-.14,.016,0xe1dfd6,9,12,neighbors);
      }
     }
     continue;
@@ -249,8 +307,18 @@ function realCity(scene,renderer,atmos){
  function onLand(x,z){
   let inside=false;
   for(const [X,Z,U,V] of landRows.get(Math.floor(z/100))||[])if((Z>z)!==(V>z)&&x<X+(U-X)*(z-Z)/(V-Z))inside=!inside;
-  if(inside)return true;
+  if(inside||inPark(x,z))return true;
   const p=closest(x,z);return !!p&&p.d<p.r.width/2+2;
+ }
+ // Parks drawn past the coastline polygons are still solid ground: no boats or jet skis on the grass or ponds.
+ function inPark(x,z){
+  for(const {ring,minX,maxX,minZ,maxZ} of parkShapes){
+   if(x<minX||x>maxX||z<minZ||z>maxZ)continue;
+   let yes=false;
+   for(let i=0,j=ring.length-2;i<ring.length;j=i,i+=2)if((ring[i+1]>z)!==(ring[j+1]>z)&&x<ring[i]+(ring[j]-ring[i])*(z-ring[i+1])/(ring[j+1]-ring[i+1]))yes=!yes;
+   if(yes)return true;
+  }
+  return false;
  }
  // The river needs frequent reflection updates only within view of the shore.
  function nearWater(x,z,radius){
@@ -294,6 +362,20 @@ function realCity(scene,renderer,atmos){
   }
   return true;
  }
+ function hydrantClear(x,z){
+  if(!curbClear(x,z))return false;
+  let sidewalk=false;
+  for(const road of links.get(key(x,z))||[]){
+   if(road.path)continue;
+   const dx=x-road.x1,dz=z-road.z1;
+   const along=(dx*road.dx+dz*road.dz)/road.len;
+   const across=Math.abs((dz*road.dx-dx*road.dz)/road.len);
+   const half=road.width/2;
+   if(along>=-1&&along<=road.len+1&&across<half+.75)return false;
+   if(along>=0&&along<=road.len&&across>=half+.75&&across<=half+2.1)sidewalk=true;
+  }
+  return sidewalk;
+ }
  function groundSurface(x,y,z){
   if(y>2)return 'pavement';
   if(pondAt(x,z))return 'puddle';
@@ -310,7 +392,7 @@ function realCity(scene,renderer,atmos){
   }
   return 'pavement';
  }
- return {real:true,nearWater,props,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
+ return {real:true,nearWater,props,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,hydrantClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
   roads:walks,bridges:[],rampPaths:routes,updates:[updateDebris,shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
 }
 
@@ -333,10 +415,10 @@ function drawManhattan(a,city){
 function worldSwitch(){
  const button=document.createElement('button');
  button.className='switchWorld';
- button.textContent=realNY?'Return to NYC Free Roam':'Manhattan · Real streets';
+ button.textContent=realNY?(matchMedia('(pointer:coarse)').matches?'Big map (may crash phones)':'Return to NYC Free Roam'):'Manhattan · Real streets';
  button.onclick=()=>{
   const url=new URL(location.href);
-  if(realNY)url.searchParams.delete('manhattan');else url.searchParams.set('manhattan','1');
+  if(realNY){url.searchParams.delete('manhattan');url.searchParams.set('regional','1')}else{url.searchParams.delete('regional');url.searchParams.set('manhattan','1')}
   location.assign(url.href);
  };
  return button;

@@ -232,7 +232,7 @@ function shopSigns(){
   g.fillStyle='#ffe7ba';g.font='bold 39px Georgia';g.textAlign='center';g.fillText(text,256,78,455);
   g.restore();
  });
- const tex=new T.CanvasTexture(canvas);tex.flipY=false;tex.anisotropy=4;return tex;
+ const tex=new T.CanvasTexture(canvas);tex.flipY=false;tex.anisotropy=4;return phoneRelease(tex);
 }
 function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,clerks,registers){
  const nx=side<2?0:sign,nz=side<2?sign:0;

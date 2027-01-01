@@ -70,7 +70,7 @@ function facadeAtlas(){
   }
   g.restore();
  }
- const tex=new T.CanvasTexture(canvas);tex.anisotropy=4;return tex;
+ const tex=new T.CanvasTexture(canvas);tex.anisotropy=4;return phoneRelease(tex);
 }
 const lobbyNames=['ASTOR','MERCER','ATRIUM','HOLLIS','MADISON','MONROE','PARK','WAVERLY','STUDIO','WALDEN','WEST','GALLERY','CARLTON','UNION','ALBA','BOWERY'];
 function bladeAtlas(){
@@ -84,7 +84,7 @@ function bladeAtlas(){
   for(let j=0;j<name.length;j++)g.fillText(name[j],64,256+(j-(name.length-1)*.5)*63);
   g.restore();
  });
- const map=new T.CanvasTexture(c);map.anisotropy=4;return map;
+ const map=new T.CanvasTexture(c);map.anisotropy=4;return phoneRelease(map);
 }
 function retailAtlas(){
  const c=document.createElement('canvas');c.width=2048;c.height=2048;const g=c.getContext('2d');
@@ -206,7 +206,7 @@ function retailAtlas(){
   g.fillText(lobbyNames[id],256,99,132);
   g.restore();
  }
- const tex=new T.CanvasTexture(c);tex.anisotropy=4;return tex;
+ const tex=new T.CanvasTexture(c);tex.anisotropy=4;return phoneRelease(tex);
 }
 function cityMaterial(atmos,shadowSize=phone?2048:4096){
  const depth=new T.DepthTexture(shadowSize,shadowSize,T.UnsignedIntType);
@@ -684,6 +684,9 @@ function channels(c){if(Array.isArray(c))return c;if(!colorTable.has(c)){let v=t
 // Phones reload the tab when the city takes too much memory.
 const phone=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
 function uploaded(){this.array=null}
+// Static painted textures: phones free the source canvas once the graphics chip has its copy.
+// Never use this on a canvas that gets redrawn or read again.
+function phoneRelease(tex){if(phone)tex.onUpdate=()=>{tex.image.width=tex.image.height=1;tex.onUpdate=null};return tex}
 // Positions stay readable for building damage. The rest is packed smaller, and
 // phones drop their copy once the graphics chip has it.
 function cityGeometry(v,indices,keepAttributes=false){

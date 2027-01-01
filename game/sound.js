@@ -14,7 +14,7 @@ function bulletSurface(part){
   const small=new Off(1,1,22050),decode=small.decodeAudioData.bind(small);
   Base.prototype.decodeAudioData=decode;
 })();
-function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
+function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activityVolume) {
   let ctx,master,bus,noise,wind,engine,exhaust,rotor,bladeRate,turbine,wash,
     skid,gravel,overrun,echoSend,on=false,audible=false;
   let lastTime=-1,oldSpeed=0,oldMode=-1,load=0,decel=0,gear=0,lastShift=-1;
@@ -278,7 +278,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
     for(const name of [...Object.keys(starts),'driver','player','horn','ticket','walker-voices','ferry-guard']){
-      fetch(name+'.wav'+(name==='civilian'?'?v=dialogue2':name==='player'?'?v=2':name==='walker-voices'?'?v=chatter1':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
+      fetch(name+'.wav'+(name==='civilian'?'?v=dialogue2':name==='player'?'?v=2':name==='walker-voices'?'?v=chatter2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
     }
     if(typeof carRadio==='function')radio=carRadio(ctx,bus);
     if(typeof castVoice==='function')cast=castVoice(ctx,bus,()=>!!voice||!!activitySource);
@@ -322,6 +322,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   }
   function volume(p) {
     audible=!!(ctx&&on&&!p.paused&&!document.hidden);
+    activityVolume?.(audible);
     if(!ctx)return;
     for(const clip of [siren,streets,rain]){
       if(audible)clip.source.play().catch(()=>{});
@@ -742,7 +743,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface) {
   }
   function activityVoice(folder,id){
     if(!audible)return;
-    const path=folder+'/'+id+'.wav?v=dialogue2';
+    const path=folder+'/'+id+'.wav?v=kokoro1';
     stopActivityVoice();cast?.stop();
     const cue=activityCue;
     if(!activityBuffers.has(path)){
