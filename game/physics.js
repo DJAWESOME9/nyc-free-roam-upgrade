@@ -475,10 +475,12 @@ function createPhysics(city,p,life,callbacks={}) {
     if(floor<0&&!tunnelAt(p.x,p.z))return crash(true);
     if(jumpFlight){
       const distance=hypot(p.x-jumpFlight.x,p.z-jumpFlight.z);
-      callbacks.landed?.(distance,jumpFlight.seconds);
+      callbacks.landed?.(distance,jumpFlight.seconds,jumpFlight.ramp);
+      var soft=jumpFlight.ramp!==undefined;
       jumpFlight=null;
     }
-    const strength=limit((-p.vy-8)/26,0,1);
+    // Stunt ramps are meant to be landed, so they are kinder to the car.
+    const strength=limit((-p.vy-8)/26,0,1)*(soft?0:1);
     if(strength>0){
       p.damage=min(1,p.damage+strength*.75);
       p.disabled=p.damage>=1;
@@ -594,6 +596,21 @@ function createPhysics(city,p,life,callbacks={}) {
     const ax=(p.vx-oldVx)/dt,az=(p.vz-oldVz)/dt;
     p.accel=damp(p.accel,limit(ax*s-az*c,-55,40),13,dt);
     p.lateral=damp(p.lateral,limit(ax*c+az*s,-48,48),10,dt);
+    // Manhattan stunt ramps (stunts.js) can face any direction.
+    for(const r of (city.real&&typeof window!=="undefined"&&window.nycRamps)||empty){
+     const dx=p.x-r.x,dz=p.z-r.z,u=dx*r.ux+dz*r.uz,v=dz*r.ux-dx*r.uz;
+     if(abs(v)>r.half+.35||u<0||u>r.len+4)continue;
+     const forward=p.vx*r.ux+p.vz*r.uz,rise=p.y-r.y;
+     if(forward<4||forward<abs(p.vz*r.ux-p.vx*r.uz)||rise<-.5||rise>r.len*r.slope+.8||rise<.2&&u>2.5)continue;
+     p.y=r.y+.04+r.slope*min(r.len,u);
+     p.tilt=Math.atan(r.slope);
+     if(u>=r.len){
+      p.grounded=false;p.vy=r.slope*forward;
+      jumpFlight={x:p.x,z:p.z,seconds:0,ramp:window.nycRamps.indexOf(r)};
+      callbacks.launched?.(p.vy);
+     }
+     return;
+    }
     for(const [x,z,d=1,slope=.31] of (city.real?empty:jumps)){
       const u=(p.x-x)*d;
       if(abs(p.z-z)>3||u<0||(oldX-x)*d>12||p.vx*d<=0)continue;
