@@ -278,7 +278,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
     for(const name of [...Object.keys(starts),'driver','player','horn','ticket','walker-voices','ferry-guard']){
-      fetch(name+'.wav'+(name==='civilian'?'?v=dialogue2':name==='player'?'?v=2':name==='walker-voices'?'?v=chatter2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
+      fetch(name+'.wav'+(name==='civilian'||name==='officer'||name==='driver'?'?v=shouts1':name==='player'?'?v=2':name==='walker-voices'?'?v=chatter2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
     }
     if(typeof carRadio==='function')radio=carRadio(ctx,bus);
     if(typeof castVoice==='function')cast=castVoice(ctx,bus,()=>!!voice||!!activitySource);
