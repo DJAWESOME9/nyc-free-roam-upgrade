@@ -130,6 +130,13 @@ function makeInterface(city,p,actions){
    if(Math.hypot(x-210,z-210)<36)continue;
    map.beginPath();map.arc(x,z,6,0,TAU);map.fillStyle='#e7e4ce';map.fill();map.lineWidth=3;map.strokeStyle='#142c3e';map.stroke();
   }
+  // Uncollected hidden packages show as gold diamonds once they are within map range.
+  for(const a of window.nycPackages?.left()||[]){
+   const x=210+(a.x-p.x)*210/radius,y=210+(a.z-p.z)*210/radius;
+   if(Math.hypot(x-210,y-210)>190)continue;
+   map.beginPath();map.moveTo(x,y-11);map.lineTo(x+9,y);map.lineTo(x,y+11);map.lineTo(x-9,y);map.closePath();
+   map.fillStyle='#ffc832';map.fill();map.lineWidth=3;map.strokeStyle='#5a1f14';map.stroke();
+  }
   if(p.navigation){
    const k=210/radius;drawGPS(map,p.navigation,210-p.x*k,210-p.z*k,k,true);
   }else if(p.destination){
