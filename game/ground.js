@@ -2878,11 +2878,21 @@
       return y>=0&&abs(y-height)<.6&&city.obstacle(x,z,.35)<=y+.25;
     }
     const walkerCars=new Map();
+    // Where each car was last frame, so a walker knows whether the one over them is moving.
+    const carTrail=new WeakMap();
     function addWalkerCar(car,y=car?.y,half=2.4,width=1.05,yaw=car?.yaw??0){
       if(!car)return;
-      const {x,z}=car,key=tile(x,z);
+      const {x,z}=car,key=tile(x,z),time=update.towTime,last=carTrail.get(car),dt=time-last?.time;
+      let vx=last?.vx??0,vz=last?.vz??0;
+      if(dt>0){
+        vx=dt<.2?(x-last.x)/dt:0;vz=dt<.2?(z-last.z)/dt:0;
+        if(Math.hypot(vx,vz)>70)vx=vz=0;
+      }
+      // Traffic that has driven is a threat even while it waits. Parked cars never are.
+      const driven=!!last?.driven||Math.hypot(vx,vz)>1;
+      if(!(dt===0))carTrail.set(car,{x,z,time,vx,vz,driven});
       if(!walkerCars.has(key))walkerCars.set(key,[]);
-      walkerCars.get(key).push({x,y:y??0,z,c:cos(yaw),s:sin(yaw),half,width});
+      walkerCars.get(key).push({x,y:y??0,z,c:cos(yaw),s:sin(yaw),half,width,vx,vz,driven});
     }
     function walkerCarAt(x,y,z){
       for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
@@ -2927,7 +2937,7 @@
       const nx=sign*(sideHit?c:s),nz=sign*(sideHit?s:-c);
       const strength=vx*nx+vz*nz;
       if(strength<1.3)return;
-      const fall=strength>=5;
+      const fall=strength>=2.5;
       const shove=fall?Math.min(10,1+strength*.3):.6+strength*.18;
       const contactSide=side-sideTravel*clamp(entry,0,1);
       ped.panic=null;
@@ -2941,8 +2951,10 @@
         carriedWalkers.add(ped);
         carryWalker(ped,end,time);
       }else{
-        if(!sideHit&&strength>=8){
-          const sideShove=(Math.sign(contactSide)||1)*Math.min(6,strength*.36);
+        // Throw them clear of the car's path so it can't keep pushing them.
+        if(!sideHit&&strength>=2.5){
+          const sideShove=(Math.sign(contactSide)||1)*Math.max(3.5,Math.min(6,strength*.36));
+          if(hit.fall&&hit.up<1.8)hit.flight=.3;
           hit.vx+=c*sideShove;hit.vz+=s*sideShove;
         }
         if(hit.down)medical.report(ped);
@@ -2991,11 +3003,44 @@
       return {x,z,floor,y:floor+lift+.18*sin(tilt),tilt,
         yaw:hit.yaw??Math.atan2(hit.vx,hit.vz),recovered:recover===1};
     }
+    // A moving car knocks a walker off to the side instead of carrying them along on its bumper.
+    function knockAside(ped,car,x,y,z,time){
+      const speed=Math.hypot(car.vx,car.vz);
+      if(ped.impact||speed<1.2)return false;
+      const ux=car.vx/speed,uz=car.vz/speed,dx=x-car.x,dz=z-car.z;
+      // Only the front bumper hits. Someone brushing a side or the back just steps clear.
+      if(dx*ux+dz*uz<car.half-.7||speed<2.2)return false;
+      const side=dx*uz-dz*ux<0?-1:1,along=Math.min(speed,8)*.3;
+      ped.panic=null;
+      ped.impact={vehicle:true,time,x,y,z,vx:side*uz*3.8+ux*along,vz:-side*ux*3.8+uz*along,
+        up:0,flight:.3,fall:true,down:false,fatal:false};
+      return true;
+    }
+    // Anyone beside or in front of a car that is rolling, or waiting on top of them, scrambles clear.
+    function scramble(ped,x,y,z,time){
+      if(ped.impact||ped.panic?.until>=time)return;
+      for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+        for(const car of walkerCars.get(tile(x,z)+i*2048+j)||[]){
+          if(!car.driven||abs(y-car.y)>1.45)continue;
+          const speed=Math.hypot(car.vx,car.vz),rolling=speed>.5;
+          // Face the way the car is going, which is its nose unless it is backing up.
+          const ux=rolling?car.vx/speed:car.s,uz=rolling?car.vz/speed:-car.c;
+          const dx=x-car.x,dz=z-car.z,ahead=dx*ux+dz*uz,across=dx*uz-dz*ux;
+          const reach=car.half+(rolling?1+speed*.55:1.1),wide=car.width+(rolling?1.3:.7);
+          if(ahead<(rolling?-car.half:0)||ahead>reach||abs(across)>wide)continue;
+          const side=across<0?-1:1,height=city.ground(x,z,y);
+          const way=walkClear(x+uz*side*2,z-ux*side*2,height)?side:-side;
+          ped.panic={x,z,start:time,until:time+1.2,run:true,fx:uz*way,fz:-ux*way,traffic:true};
+          return;
+        }
+      }
+    }
     function placeWalker(p,x,y,z,dt){
       const previous=previousFooting(p);
       let X=previous?.x??x,Z=previous?.z??z;
+      scramble(p,X,y,Z,update.towTime);
       const car=walkerCarAt(X,y,Z);
-      if(car){
+      if(car&&!knockAside(p,car,X,y,Z,update.towTime)){
         // A moving car can occupy the last safe point. Step out through the nearest clear edge.
         const dx=X-car.x,dz=Z-car.z,side=dx*car.c+dz*car.s,front=dx*car.s-dz*car.c;
         const w=car.width+.36,h=car.half+.36;
