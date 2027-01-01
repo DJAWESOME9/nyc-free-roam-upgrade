@@ -251,8 +251,18 @@ function realCity(scene,renderer,atmos){
  function onLand(x,z){
   let inside=false;
   for(const [X,Z,U,V] of landRows.get(Math.floor(z/100))||[])if((Z>z)!==(V>z)&&x<X+(U-X)*(z-Z)/(V-Z))inside=!inside;
-  if(inside)return true;
+  if(inside||inPark(x,z))return true;
   const p=closest(x,z);return !!p&&p.d<p.r.width/2+2;
+ }
+ // Parks drawn past the coastline polygons are still solid ground: no boats or jet skis on the grass or ponds.
+ function inPark(x,z){
+  for(const {ring,minX,maxX,minZ,maxZ} of parkShapes){
+   if(x<minX||x>maxX||z<minZ||z>maxZ)continue;
+   let yes=false;
+   for(let i=0,j=ring.length-2;i<ring.length;j=i,i+=2)if((ring[i+1]>z)!==(ring[j+1]>z)&&x<ring[i]+(ring[j]-ring[i])*(z-ring[i+1])/(ring[j+1]-ring[i+1]))yes=!yes;
+   if(yes)return true;
+  }
+  return false;
  }
  // The river needs frequent reflection updates only within view of the shore.
  function nearWater(x,z,radius){
