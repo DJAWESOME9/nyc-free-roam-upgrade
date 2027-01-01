@@ -1114,8 +1114,9 @@ function heistSystem(api){
   }});
  function busy(){api.say('End your work shift first');return false}
  goal.lastChild.onclick=()=>{const s=score();if(tale)story.begin();else if(turf.active)api.mark(turf.spot);else if(fares.active){if(fares.spot)api.mark(fares.spot)}else if(race)api.mark(race.points[race.next]);else if(boost)api.mark(boost.to);else if(s)api.mark(steps[s.step](s).a)};
- // Street races: beams mark the checkpoints and the clock starts when you first roll.
- let beams=null;
+ // Street races: beams mark the checkpoints. In Manhattan three rivals line up with you.
+ let beams=null,rivals=null;
+ const places=['1st','2nd','3rd','4th'];
  function showBeams(){
   beams??=[0,1].map(i=>{
    const m=new T.Mesh(new T.CylinderGeometry(i?3:7,i?3:7,i?28:60,24,1,true),new T.MeshBasicMaterial({color:i?0x63ebbf:0xffc02e,transparent:true,opacity:i?.22:.38,side:T.DoubleSide,depthWrite:false,fog:false}));
@@ -1138,31 +1139,55 @@ function heistSystem(api){
   }
   if(points.length<3)return api.say('No room for a race here · Move closer to the middle of town');
   const limit=Math.round(18+length/13);
-  endBoost();race={points,next:0,limit,left:limit,started:false};
-  radio('DEZ','One lap. You’ve got '+limit+' seconds. The clock starts when you roll.');
+  endBoost();race={points,next:0,limit,left:limit,started:false,count:3,line:{x:p.x,z:p.z}};
   // On foot, your car is brought round to the curb.
-  if(p.mode===0){if(api.inside)api.mark(points[0]);api.getaway();radio('DEZ','Car’s at the curb. You’ve got '+limit+' seconds for the lap. Clock starts when you roll.')}
-  api.mark(points[0]);showBeams();
+  if(p.mode===0){if(api.inside)api.mark(points[0]);api.getaway()}
+  if(api.city.real&&typeof raceRivals==='function'){
+   rivals??=raceRivals({city:api.city,scene:api.scene,p});
+   window.nycRivals=()=>rivals.cars;
+   window.nycRaceLine=()=>race?.field?rivals.line(race.next):[];
+   race.field=rivals.start({x:p.x,z:p.z},points);
+  }
+  // With rivals on the road the timer is only a backstop.
+  if(race.field)race.left=limit*2;
+  radio('DEZ',race.field?'Three of my drivers against you. Top two get paid.':'One lap. You’ve got '+limit+' seconds. The clock starts when you roll.');
+  guide();showBeams();
  }
- function endRace(){if(race)api.clearActivitySave('side');race=null;api.clearGPS();showBeams();goal.hidden=true}
+ // Against rivals the minimap draws their racing line, since GPS would obey one-way streets.
+ function guide(){if(race.field)api.clearGPS();else api.mark(race.points[race.next])}
+ function endRace(){rivals?.stop();if(race)api.clearActivitySave('side');race=null;api.clearGPS();showBeams();goal.hidden=true}
  function raceTick(dt){
-  const r=race;
-  r.started||=p.mode===1&&Math.abs(p.speed)>2;
+  const r=race,field=r.field&&rivals?.active;
+  if(!field)r.started||=p.mode===1&&Math.abs(p.speed)>2;
+  else if(!r.started&&p.mode===1&&p.health&&(r.hold||distance(r.line)<70)){
+   // On the grid: face down the route and hold still for the count.
+   if(!r.hold){r.hold={x:p.x,z:p.z};p.yaw=rivals.cars[0].yaw;p.orbit=0}
+   r.count-=dt;p.x=r.hold.x;p.z=r.hold.z;p.speed=p.vx=p.vz=0;
+   if(r.count>0)rivals.flash(String(Math.ceil(r.count)));
+   else{r.started=true;rivals.go();rivals.flash('GO!',.9)}
+  }
   if(r.started)r.left-=dt;
+  if(field){
+   r.clock=(r.clock||0)+dt;rivals.fade(dt);
+   rivals.update(r.clock,dt,rivals.progress(r.next,distance(r.points[r.next])));
+  }
   if(!p.health||r.left<=0){
    const got=r.next;endRace();result(false,'RACE LOST','Dez keeps the money',[['Checkpoints',got+' of '+r.points.length]],'$0');return;
   }
   const at=r.points[r.next];
-  put(goal.firstChild,'STREET RACE · '+Math.ceil(r.left)+'s · '+(r.next+1)+'/'+r.points.length);
-  put(goal.children[1],p.mode!==1?'Get in a car. Any car, even a borrowed one.':!r.started?'Drive to the gold beam. The clock starts when you move.':Math.round(distance(at))+' m to the gold beam.');
+  const spot=field?rivals.position(rivals.progress(r.next,distance(at))):0;
+  put(goal.firstChild,field?'STREET RACE · '+places[spot-1]+' of 4 · '+(r.next+1)+'/'+r.points.length:'STREET RACE · '+Math.ceil(r.left)+'s · '+(r.next+1)+'/'+r.points.length);
+  put(goal.children[1],p.mode!==1?'Get in a car. Any car, even a borrowed one.':!r.started?(field?(distance(r.line)<70?'Hold on for the count.':'Get back to the start line.'):'Drive to the gold beam. The clock starts when you move.'):Math.round(distance(at))+' m to the gold beam.');
   if(!r.started||p.mode!==1||distance(at)>16)return;
-  if(++r.next<r.points.length){api.mark(r.points[r.next]);showBeams();return}
-  const time=r.limit-r.left,gold=r.left>r.limit*.25,pay=gold?5000:3000,d=api.data,best=d.raceBest;
+  if(++r.next<r.points.length){guide();showBeams();return}
+  const finish=field?rivals.position(rivals.progress(r.next-1,0)):0,time=(field?r.limit*2:r.limit)-r.left,d=api.data,best=d.raceBest;
+  if(finish>2){endRace();result(false,'RACE LOST','Dez keeps the money',[['Finished',places[finish-1]+' of 4'],['Your time',time.toFixed(1)+'s']],'$0');return}
+  const gold=field?finish===1:r.left>r.limit*.25,pay=gold?5000:field?2000:3000;
   if(!p.lifeMode)d.lootTotal=(d.lootTotal||0)+pay;
   endRace();
   d.raceBest=Math.min(best||Infinity,time);d.races=(d.races||0)+1;save();
   earn(pay,'Street race');
-  result(true,gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],['Target',r.limit+'s']],'Your take '+money(pay));
+  result(true,field?(gold?'FIRST PLACE':'SECOND PLACE'):gold?'GOLD':'RACE WON','Street race · '+(best&&time>=best?'Best '+best.toFixed(1)+'s':'New best time'),[['Your time',time.toFixed(1)+'s'],field?['Finished',places[finish-1]+' of 4']:['Target',r.limit+'s']],'Your take '+money(pay));
  }
  const orderType=b=>b.anyCar?'Any stolen car':b.suv?'Stolen SUV':'Stolen sedan or taxi';
  const orderRequest=b=>b.anyCar?'a stolen car':b.suv?'a stolen SUV':'a stolen sedan or taxi';
@@ -1364,7 +1389,7 @@ function heistSystem(api){
    close();startBoost();
   });
   if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
-  else row('Street race','Dez sets a lap of the blocks · Gold pays '+money(5000)+(d.raceBest?' · Best '+d.raceBest.toFixed(1)+'s':''),'Start',()=>{close();startRace()});
+  else row('Street race','Race three drivers round the blocks · First pays '+money(5000)+(d.raceBest?' · Best '+d.raceBest.toFixed(1)+'s':''),'Start',()=>{close();startRace()});
   specialHeists(d);
  }
  function directory(){
@@ -1766,7 +1791,8 @@ function heistSystem(api){
    truck.restore(saved.truck);
   }else if(saved.turf)turf.restore(saved.turf);
   else if(saved.race?.points[saved.race.next]){
-   race=saved.race;api.mark(race.points[race.next]);showBeams();
+   // Rivals don't survive a reload: finish it as a time trial.
+   race=saved.race;if(race.field){race.field=false;race.left=Math.min(race.left,race.limit)}api.mark(race.points[race.next]);showBeams();
   }else if(saved.boost){
    const to=doors.find(a=>a.b&&key(a)===saved.boost.to);
    if(to){boost={...saved.boost,to};placeOrderVince();api.mark(to)}

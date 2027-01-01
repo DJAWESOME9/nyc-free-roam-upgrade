@@ -815,3 +815,8 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 #duckBtn{position:fixed;right:18px;bottom:190px;z-index:7;pointer-events:auto;min-width:78px;min-height:44px;background:#122738e6;color:#fff;border:1px solid #fff6;border-radius:12px;font:700 14px DM,Arial,sans-serif}
 #duckNote{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:7;pointer-events:none;white-space:nowrap;padding:6px 12px;border-radius:10px;background:#122738e6;color:#fff;font:700 13px DM,Arial,sans-serif}
 #duckBtn[hidden],#duckNote[hidden]{display:none}
+
+/* Street race countdown */
+#raceCount{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:30;pointer-events:none;font:900 clamp(64px,14vmin,150px)/1 system-ui,sans-serif;color:#ffc832;-webkit-text-stroke:3px #101a24;text-shadow:0 8px 30px #0009;animation:raceCount .45s cubic-bezier(.2,1.6,.4,1) both}
+#raceCount[hidden]{display:none}
+@keyframes raceCount{from{opacity:0;transform:translate(-50%,-50%) scale(1.8)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
