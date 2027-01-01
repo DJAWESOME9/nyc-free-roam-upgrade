@@ -74,13 +74,34 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
 
  // Every skate sound is made here. A few looping layers follow what the board is
  // doing (speed, carving, grinding, air) and short hits mark each event.
- let audio,hiss,master,voices=null,seam=0,kicked=false;
+ let audio,hiss,master,voices=null,seam=0,kicked=false,crunch=0,under='sidewalk';
+ // Overall level of every skate sound.
+ const LOUD=.55;
+ // What the wheels sit on: [filter, pitch, pitch per speed, Q, roll level, texture pitch, texture level, joint spacing, joint level].
+ const grounds={
+  road:    ['bandpass',250,12,.8,1.15,2400,0,7,.5],
+  sidewalk:['bandpass',850,28,1.2,.85,2400,0,1.8,1.25],
+  grass:   ['lowpass', 420,8,.6,.8,3800,.3,0,0],
+  dirt:    ['bandpass',620,10,.5,.75,1700,.35,0,0],
+  wet:     ['bandpass',1250,30,.5,.7,4200,.55,0,0],
+  wood:    ['bandpass',230,14,.7,1,2400,0,0,0]
+ };
+ function surfaceUnder(){
+  if(rampAt(p.x,p.z))return 'wood';
+  const surface=city.groundSurface(p.x,p.y,p.z);
+  if(surface==='grass')return 'grass';
+  if(surface==='gravel')return 'dirt';
+  if(surface==='puddle'||p.weather==='Rain')return 'wet';
+  const near=city.closest?.(p.x,p.z);
+  return near&&!near.r.path&&near.d<=near.r.width*.5?'road':'sidewalk';
+ }
+ const soft=()=>under==='grass'||under==='dirt';
  const muted=()=>p.paused||document.hidden||document.getElementById('audioBtn')?.getAttribute('aria-label')==='Turn sound on';
  const levels={};
  function hush(){for(const k in voices){const g=voices[k].gain.gain,t=audio.currentTime;g.cancelScheduledValues(t);g.value=0;levels[k]=0}}
  function syncAudio(audible){
   if(!master)return;
-  master.gain.value=audible?1:0;
+  master.gain.value=audible?LOUD:0;
   if(!audible)hush();
  }
  function sound(){
@@ -88,7 +109,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   try{
    if(!audio){
     const Audio=window.AudioContext||window.webkitAudioContext;
-    audio=new Audio();master=audio.createGain();master.connect(audio.destination);
+    audio=new Audio();master=audio.createGain();master.gain.value=LOUD;master.connect(audio.destination);
     hiss=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
     const d=hiss.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
     const layer=(type,hz,q)=>{
@@ -97,7 +118,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
      source.connect(filter);filter.connect(gain);gain.connect(master);source.start(0,Math.random());
      return {filter,gain};
     };
-    voices={roll:layer('bandpass',480,.7),carve:layer('bandpass',1900,1.6),grind:layer('bandpass',2900,7),wind:layer('lowpass',650,.5)};
+    voices={roll:layer('bandpass',480,.7),carve:layer('bandpass',1900,1.6),grind:layer('bandpass',2900,7),wind:layer('lowpass',650,.5),texture:layer('bandpass',2400,.6)};
    }
    if(audio.state==='suspended')audio.resume().catch(()=>{});
   }catch{audio=null;voices=null}
@@ -122,20 +143,31 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   if(muted()){if(voices)hush();return}
   if(!sound())return;
   const pace=min(1,speed/16),ground=!air&&!grind,moving=speed>.35;
-  // Wheels: louder and brighter with speed, hollow on a wooden kicker.
-  const wood=ground&&!!rampAt(p.x,p.z);
-  set('roll',ground&&moving?min(.075,.008+speed*.0045):0,(wood?230:300)+speed*(wood?14:30));
-  // Carving scrapes the urethane, harder the faster and tighter the turn.
-  set('carve',ground&&speed>2?min(.11,abs(lean)*pace*.17):0,1500+abs(lean)*900+speed*40);
+  // Wheels: louder and brighter with speed, with their own voice on each surface.
+  if(ground)under=surfaceUnder();
+  const [type,base,rise,q,gain,grit,gritLevel,gap,joint]=grounds[under],rolling=ground&&moving;
+  const level=rolling?min(.075,.008+speed*.0045):0;
+  if(voices.roll.filter.type!==type)voices.roll.filter.type=type;
+  voices.roll.filter.Q.value=q;
+  set('roll',level*gain,base+speed*rise);
+  // Blades brushing, loose grit or spray, depending on the ground. It flutters so it does not sound like a steady hiss.
+  set('texture',level*gritLevel*(.75+.25*sin(clock*31)*sin(clock*12.7)),grit+speed*40);
+  // Carving scrapes the urethane, harder the faster and tighter the turn. Grass and dirt swallow it.
+  set('carve',ground&&speed>2?min(.045,abs(lean)*pace*.07)*(soft()?.15:1):0,1500+abs(lean)*900+speed*40);
   set('grind',grind?.11+.035*sin(clock*47)+.02*sin(clock*71):0,2500+speed*90);
   set('wind',air?.02+min(.05,abs(vy)*.006+abs(spin)*.008):0,420+speed*35+abs(vy)*60);
-  // Seams in the pavement clack front wheels then back, quicker as you go faster.
-  if(ground&&moving&&!wood){
+  // Joints clack front wheels then back: every slab on a sidewalk, only now and then on the road.
+  if(rolling&&gap){
    seam+=speed*dt;
-   if(seam>3.4){seam=0;knock(720,.035+pace*.09,.035);knock(640,.025+pace*.07,.035,min(.12,.5/speed))}
+   if(seam>gap){seam=0;knock(720,(.035+pace*.09)*joint,.035);knock(640,(.025+pace*.07)*joint,.035,min(.12,.5/speed))}
+  }
+  // Loose stones tick and crackle under the wheels on dirt paths.
+  if(rolling&&under==='dirt'){
+   crunch-=speed*dt;
+   if(crunch<0){crunch=.25+Math.random()*.6;knock(1300+Math.random()*3000,.05+Math.random()*.08+pace*.05,.02+Math.random()*.02,0,0,3)}
   }
   // The rear foot scuffs the ground once per push.
-  if(ground&&stride>.28&&stride<.6){if(!kicked){kicked=true;knock(520,.2+(1-pace)*.12,.2,0,980,1)}}
+  if(ground&&stride>.28&&stride<.6){if(!kicked){kicked=true;knock(soft()?300:520,.2+(1-pace)*.12,.2,0,soft()?600:980,1)}}
   else kicked=false;
  }
 
@@ -297,7 +329,8 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   const hard=min(1,abs(vy)/10+airTime*.25);
   air=false;vy=0;p.y=y;landing=1;
   // Both trucks hit, heavier the further you fell.
-  knock(380-hard*200,.3+hard*.5,.1+hard*.09);knock(900,.18+hard*.25,.07,.035);
+  under=surfaceUnder();
+  knock(380-hard*200,.3+hard*.5,.1+hard*.09);knock(soft()?450:900,(.18+hard*.25)*(soft()?.35:1),.07,.035);
   if(stopOnLand){stopOnLand=false;dismount()}
  }
 
@@ -513,5 +546,5 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   camera.lookAt(p.x+sin(a)*2,base+1,p.z-cos(a)*2);
  }
  window.nycSkate=plazas;
- return {update,drive,key,release,cancel,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get audio(){return {audio,master,levels}},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
+ return {update,drive,key,release,cancel,pose,frame,leave,mount,syncAudio,plazas,letters,get run(){return run},get audio(){return {audio,master,levels,under}},get state(){return {air,grind:!!grind,speed,combo,chain,score,spin}}};
 }

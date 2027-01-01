@@ -568,7 +568,9 @@ body.onCall button:not(#roadside button){pointer-events:none!important}
 @media(max-height:540px){#roadside:not([hidden]){gap:4px;padding:9px 13px}#roadside .caller{width:46px;height:46px;margin:6px 0}#roadside .caller svg{width:30px;height:30px}#roadside article{padding:8px}#roadside .hangup{margin:2px 0}}
 @media(max-height:390px){#roadside .caller,#roadside footer{display:none}#roadside h2{font-size:18px}}
 
-#crosshair[data-hit]{border-color:#ffd070;box-shadow:0 0 0 2px #30190086}
+#crosshair[data-on]{border-color:#ff3b30;border-width:2px;box-shadow:0 0 0 1px #3a060699,0 0 8px #ff3b30aa}
+#crosshair[data-on]::after{background:#ff3b30}
+#crosshair[data-hit]{border-color:#ffd070;border-width:3px;box-shadow:0 0 0 2px #30190086;transform:translate(-50%,-50%) scale(1.35)}
 #heist .pick{flex-wrap:wrap}
 #heist .pick button{pointer-events:auto;flex:1 1 auto;font-size:14px;padding:8px 10px}
 #heist .pick button:nth-child(2){background:#284457;color:#c8ecff}
