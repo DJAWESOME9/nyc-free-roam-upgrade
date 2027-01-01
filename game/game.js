@@ -324,7 +324,7 @@ function boot(){
  status.style.cssText='position:fixed;left:50%;top:14%;transform:translateX(-50%);border-radius:18px;background:#142434df;color:white;padding:8px 15px;z-index:5;pointer-events:none;text-align:center;font:bold 14px sans-serif';
  status.hidden=true;document.body.append(status);
  let delayedSteer=0;
- let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null;
+ let drinks=0,nextDrink=0,soberAt=0,notice='',noticeEnd=0,boats=null,casino=null,bounty=null,skate=null,packages=null;
  // Pause stops rendering. Any audio outside the city mixer must receive
  // pause, mute and visibility changes directly rather than in update().
  function syncActivityAudio(audible){
@@ -1911,6 +1911,7 @@ function boot(){
  casino=!realNY?{update(){},key:()=>false,active:false}:casinoSystem({p,city,scene,world,clear,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  mouse.watchCasino();
  bounty=!realNY?{update(){},key:()=>false}:bountySystem({p,city,scene,world,boats,notify:notifyPlayer,locked:()=>!!(world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
+ packages=!realNY?{update(){}}:hiddenPackages({p,city,scene,world,notify:notifyPlayer});
  skate=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:skateSystem({p,city,scene,world,life,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,notify:notifyPlayer,
   available:()=>!ui.practicing&&!multiplayer.ride&&!transfer&&!bodyLoot&&!p.callingTow&&!p.towing});
@@ -2087,7 +2088,7 @@ function boot(){
   windowOffset=windowBlend?damp(windowOffset,1.72*windowBlend*(p.windowSide||-1),10,dt):0;
   if(p.mode!==0)models[0].visible=false;
   sonic.update(p,models[p.mode],t);
-  boats.update(t,dt);casino.update(t);skate.update(t,dt);bounty.update(t,dt);crush(t);
+  boats.update(t,dt);casino.update(t);skate.update(t,dt);bounty.update(t,dt);packages.update(t);crush(t);
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
