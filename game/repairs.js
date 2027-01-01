@@ -1,6 +1,7 @@
 'use strict';
 function buildingRepairs(scene,city,player,notify,life,fx,impact){
  const jobs=[],cube=new T.BoxGeometry(),cone=new T.CylinderGeometry(.045,.18,.55,10);
+ const arrivalDelay=14,rebuildDelay=30,walkTime=4,walkSpeed=1.55;
  const colors=new Map(),orange=0xff5915,gold=0xffbd17,navy=0x233342;
  const img=document.createElement('canvas');img.width=img.height=512;
  const g=img.getContext('2d');
@@ -41,23 +42,32 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
   for(const s of [-1,1])part(lift,s*1.74,.5,1.6,.07,1,.07,gold);
   const mast=part(equipment,0,0,1.5,.21,1,.22,navy);
   const crew=[-1,1].map(s=>{
-   const body=group(stage),arm=group(body);
-   part(body,0,1.08,0,.47,.62,.31,orange);
-   part(body,0,.98,0,.49,.085,.33,0xebff7d);
-   part(body,0,1.56,0,.32,.34,.32,s<0?0xa36c50:0xd59a70);
-   part(body,0,1.76,0,.39,.18,.39,gold);part(body,0,1.7,-.05,.45,.05,.52,gold);
-   part(body,s*.3,1.09,0,.14,.52,.17,navy);
-   arm.position.set(-s*.27,1.32,0);
-   part(arm,0,0,-.31,.16,.16,.62,navy);part(arm,0,.1,-.62,.06,.43,.06,0xb87b44);
-   part(arm,0,.31,-.62,.14,.11,.27,0x65707b);
-   const legs=[-1,1].map(k=>{const leg=group(body);leg.position.set(.13*k,.8,0);part(leg,0,-.39,0,.19,.78,.23,navy);return leg});
+   const hand=-s;
+   const body=createWalker(0,s<0?0:1,false,[
+    '','','NYC WORKS',s<0?0xe36b21:0xa5bc30,navy,0xdbe3d6,'construction'
+   ]);
+   stage.add(body);
+   const tool=group(body.sockets.hands[hand>0?1:0]);
+   part(tool,0,.055,0,.028,.25,.028,0x98643e);
+   part(tool,0,.17,0,.06,.057,.16,0x4e565c);
    part(equipment,s*1.95,.06,1.84,.46,.085,.46,navy);
    part(equipment,s*1.95,.37,1.84,1,1,1,orange,cone);
    part(equipment,s*1.95,.39,1.84,.23,.09,.23,0xffffff);
-   return {body,arm,legs,s};
+   return {body,tool,s,hand,last:null};
   });
   const debris=Array.from({length:48},(_,i)=>part(root,0,0,0,1,1,1,i%2?0x875645:0x958d83));
   const job={root,hole,crew,stage,lift,mast,equipment,debris};jobs.push(job);return job;
+ }
+ function animateCrew(j,t,offset,working){
+  for(const worker of j.crew){
+   const {body,tool,s,hand}=worker;
+   body.position.set(s*(.69+Math.abs(offset)*walkSpeed),.06,.86);
+   body.rotation.y=offset?s*Math.sign(-offset)*1.57:s*.22;
+   body.userData.update(t,clamp(t-(worker.last??t-1/60),0,.05),offset?walkSpeed:0);
+   if(working)body.userData.repairPose(hand,Math.sin(t*8+s));
+   tool.visible=working;
+   worker.last=t;
+  }
  }
  // Resolve the first surface crossed in the final one-metre missile step.
  const panels=squareResources.get(scene)?.panels||[];
@@ -286,7 +296,7 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
   j.root.position.set(b.x,floor,b.z+b.d+.2);j.root.rotation.y=0;
   sites.set(b,{b,floor,original:b.h,start:time,j,parts,last:-1});
   dispatch(sites.get(b));
-  notify('Building collapsing · Rebuild crew dispatched');
+  notify('Building collapsing · Emergency response dispatched');
   return true;
  }
  function rebuild(t){
@@ -295,10 +305,11 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
    let age=t-site.start;
    emergency(site,age,t);
    // Keep the foundation clear until the player has left the lot.
-   if(age>=9&&site.last<=9&&Math.abs(player.x-b.x)<b.w+2&&Math.abs(player.z-b.z)<b.d+2&&player.y<floor+4){
-    site.start=t-9;age=9;
+   const startWork=rebuildDelay+walkTime;
+   if(age>=startWork&&site.last<=startWork&&Math.abs(player.x-b.x)<b.w+2&&Math.abs(player.z-b.z)<b.d+2&&player.y<floor+4){
+    site.start=t-startWork;age=startWork;
    }
-   const fall=age<3,duration=32+Math.min(65,H*.29),progress=clamp((age-9)/duration,0,1);
+   const fall=age<3,duration=32+Math.min(65,H*.29),progress=clamp((age-startWork)/duration,0,1);
    const height=fall?H*(1-(age/3)**2):Math.min(H,Math.floor(progress*H/1.8)*1.8);
    if(site.height!==height||progress===1){
     reshape(site,floor+height,fall,progress===1);site.height=height;
@@ -317,19 +328,15 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
     m.position.set(Math.sin(i*42)*(b.w*.9+site.radius*Math.min(1,age/2)),.3+Math.abs(Math.sin(i))*(1.2+Math.max(0,age*(2-age))*6),-b.d+Math.cos(i*13)*(b.d+site.radius*Math.min(1,age/2)));
     m.scale.set(1+i%4,.65+i%2,1+i%3);m.rotation.set(i,.5*i,.23*i);
    });
-   j.stage.visible=age>=4;j.equipment.visible=age>=7;
-   j.crane.visible=j.boom.visible=age>=7;
+   j.stage.visible=age>=rebuildDelay;
+   j.equipment.visible=j.crane.visible=j.boom.visible=age>=startWork;
+   if(!j.stage.visible)continue;
    j.crane.position.x=j.boom.position.x=-b.w*.8;
    j.crane.scale.y=height+7;j.boom.position.y=height+7;
    j.boom.scale.x=Math.max(7,b.w*1.7);j.boom.rotation.y=.65+.55*Math.sin(age*.6);
    j.stage.position.y=Math.max(0,height-1.4);j.lift.visible=j.mast.visible=height>1;
    j.mast.scale.y=Math.max(.01,height-1.4);j.mast.position.y=j.mast.scale.y/2;
-   for(const {body,s,legs,arm} of j.crew){
-    body.position.set(s*(.7+Math.max(0,7-age)*1.5),.06,.86);
-    body.rotation.y=s*(age<7?1.4:.22);
-    legs[0].rotation.x=age<7?.55*Math.sin(age*10):0;legs[1].rotation.x=-legs[0].rotation.x;
-    arm.rotation.x=age<7?-1:.2+.67*Math.sin(age*9+s);
-   }
+   animateCrew(j,t,Math.min(0,age-startWork),age>=startWork);
   }
  }
  function hit(ob,x,y,z,speed,time,blast=false,roof=false,collateral=false,light=false){
@@ -374,7 +381,7 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
   }else if(j&&!j.light&&!blast&&(j.blast||time-j.start<1))return;
   if(!j)j=jobs.find(a=>!a.active)||(jobs.length<8?create():jobs.reduce((a,b)=>a.start<b.start?a:b));
   Object.assign(j,{start:time,active:true,ob,blast,roof,light,size,height,rise:Math.max(0,height-1.25)});
-  if(blast)damage.get(ob).until=time+21+size*1.35+Math.min(6,j.rise/5);
+  if(blast)damage.get(ob).until=time+arrivalDelay+walkTime+15+size*1.35+Math.min(6,j.rise/5);
   j.root.position.set(X,roof?ob.h:floor,Z);j.root.rotation.y=roof?0:Math.atan2(nx,nz);
   j.hole.rotation.x=roof?-Math.PI/2:0;
   j.hole.position.y=roof?.09:height;
@@ -387,22 +394,19 @@ function buildingRepairs(scene,city,player,notify,life,fx,impact){
   }
   for(const j of jobs){
    if(!j.active)continue;
-   const a=t-j.start,travel=Math.min(6,j.rise/5),begin=6+travel,end=begin+5+j.size*1.35+(j.blast?10:0);
-   j.active=a<end+travel+3;
+   const a=t-j.start,travel=Math.min(6,j.rise/5),atSite=arrivalDelay+walkTime,begin=atSite+travel,end=begin+5+j.size*1.35+(j.blast?10:0);
+   j.active=a<end+travel+walkTime;
    j.root.visible=j.active&&Math.hypot(player.x-j.root.position.x,player.z-j.root.position.z)<(j.blast?1250:420);
    if(!j.root.visible)continue;
    const progress=clamp((a-begin)/(end-begin),0,1),working=a>=begin&&a<end;
    j.hole.visible=progress<1;j.hole.scale.setScalar(j.size*(1-progress));
-   const away=clamp(Math.max(6-a,a-end-travel)/3,0,1);
-   j.stage.visible=away<1;j.equipment.visible=away===0;
-   const up=j.rise*clamp(Math.min(a-6,end+travel-a)/(travel||1),0,1);
-   j.stage.position.y=up;j.lift.visible=j.mast.visible=up>.05;
-   j.mast.scale.y=Math.max(.01,up);j.mast.position.y=up/2;
-   for(const {body,s,legs,arm} of j.crew){
-    body.position.set(s*(.69+away*5),.06,.86+away);
-    body.rotation.y=away?s*(a<6?1.38:-1.38):s*.24;
-    legs[0].rotation.x=away?.55*Math.sin(a*10):0;legs[1].rotation.x=-legs[0].rotation.x;
-    arm.rotation.x=working?.18+.66*Math.sin(a*9+s):-1;
+   j.stage.visible=a>=arrivalDelay;
+   j.equipment.visible=a>=atSite&&a<end+travel;
+   if(j.stage.visible){
+    const up=j.rise*clamp(Math.min(a-atSite,end+travel-a)/(travel||1),0,1);
+    j.stage.position.y=up;j.lift.visible=j.mast.visible=up>.05;
+    j.mast.scale.y=Math.max(.01,up);j.mast.position.y=up/2;
+    animateCrew(j,t,Math.min(0,a-atSite)+Math.max(0,a-end-travel),working);
    }
    j.debris.forEach((m,i)=>{
     const count=j.light?3:j.blast?48:18;

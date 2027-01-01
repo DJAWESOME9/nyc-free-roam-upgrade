@@ -1043,10 +1043,11 @@ function freeLife(ctx){
   if(!p.police)pursuit.enable(true);
   pursuit.reportStoreRobbery(1,'indoor:'+key,false,false,inside);
   lootCash(registerCash(register),'Register cash');
-  ctx.notify('The clerk is calling the police');
+  ctx.notify(register.cashier.userData.shotDown?'Register emptied':'The clerk is calling the police');
  }
  function enter(a,n=0,arrival=null){
   if(menu)close();
+  setClerkThreat(null);
   if(room)room.dispose();
   registerGrab=null;
   if(!inside&&a.kind!=='Garage'&&!heists.indoors)pursuit.enterShelter(a);
@@ -1133,7 +1134,7 @@ function freeLife(ctx){
   registerGrab=null;
   heists.cancelLock();
   pursuit.leaveShelter();
-  room?.dispose();room=inside=null;heists.aimAtCashier(0,false);hideCity(false,walking||drivingOut);
+  setClerkThreat(null);room?.dispose();room=inside=null;heists.aimAtCashier(0,false);hideCity(false,walking||drivingOut);
  }
  function topFloor(a){
   return a.kind!=='Mall'&&!smallShops[a.kind]&&a.b&&a.b.h-a.y>12?Math.max(1,Math.floor((a.b.h-a.y)/4)-1):0;
@@ -1606,7 +1607,7 @@ function freeLife(ctx){
   if(heists.indoors){
    room.render(camera,renderer,t,dt,heists.grabbed||picking?0:dir,heists.grabbed||picking?0:strafe,picking?0:turn,picking?0:dragX,picking?0:dragY,ctx.down('ShiftLeft','ShiftRight'),armed?(heists.weapon||indoorAimPose):null,models[0],p.crouch);
    dragX=dragY=0;
-   stepIndoorFire(t,ready);heists.updateRoom(dt);return true;
+   indoorClerkThreat(t,ready);stepIndoorFire(t,ready);heists.updateRoom(dt);return true;
   }
   if(jail>0){jail=Math.max(0,jail-dt);bar.firstChild.textContent='In custody · '+Math.ceil(jail)+'s';if(!jail){leave();say('Released from custody')} }
   if(policeNote)bar.firstChild.textContent=policeNote;
@@ -1617,6 +1618,7 @@ function freeLife(ctx){
   if(crossed?.floor!==undefined){if(!jail)rideTo(crossed.floor);return true}
   if(crossed&&!jail){leave(true);return true}
   stepIndoorFire(t,ready);
+  indoorClerkThreat(t,ready);
   heists.aimAtCashier(dt,ready);
   liftButtons();
   const register=nearbyIndoorRegister(),robButton=bar.querySelector('.storeRegister');
@@ -2019,6 +2021,47 @@ function freeLife(ctx){
    const n=Math.min(data.reserve[i],gearList[i][2]-data.mag[i]);data.mag[i]+=n;data.reserve[i]-=n;save();wheel.refresh(i);
   }
  }
+ const clerkDialogue={
+  threat:["Okay! Please, don't shoot.", "Easy! I've got my hands up."],
+  hit:["I'm hit! Please stop!", "Help! Somebody call for help!"],
+  down:["Ah!", "Oh!"]
+ };
+ function clerkLine(clerk,event){
+  const take=clerk.voiceTake??=Math.floor(Math.random()*2);
+  sound.clerkLine(event,take);
+  ctx.notify('Clerk · '+clerkDialogue[event][take]);
+ }
+ let threatenedClerk=null;
+ function setClerkThreat(clerk,street=false){
+  if((threatenedClerk?.clerk??null)===clerk)return;
+  if(threatenedClerk){
+   threatenedClerk.state.threatened=false;
+   if(!threatenedClerk.street&&heists.run?.phase!=='collect')threatenedClerk.state.surrender=false;
+   if(threatenedClerk.street)threatenedClerk.state.animate(clerkThreatTime,0);
+  }
+  threatenedClerk=clerk?{clerk,state:street?clerk:clerk.userData,street}:null;
+  if(threatenedClerk){
+   const {state}=threatenedClerk;
+   state.threatened=true;
+   if(street)state.animate(clerkThreatTime,0);
+   else state.surrender=true;
+   if(clerkThreatTime>=(state.nextPlea??0)){
+    state.nextPlea=clerkThreatTime+4;
+    clerkLine(state,'threat');
+   }
+  }
+ }
+ let clerkThreatTime=0;
+ function indoorClerkThreat(t,ready){
+  clerkThreatTime=t;
+  const target=ready&&(!heists.indoors||heists.run.phase==='approach')?room.aimTarget(camera,12):null;
+  setClerkThreat(target?.userData.storeClerk?target:null);
+ }
+ function reportClerkHit(down,entrance,id){
+  if(down)p.reportMurder();
+  else p.reportCrime(18,false,null,false,0,pursuit.citations.shooting);
+  if(p.police)pursuit.reportStoreRobbery(down?2:1,id,false,true,entrance);
+ }
  function stepIndoorFire(t,ready){
   if(ready&&!loading&&t>=nextShot&&(queued||held||ctx.down('KeyG'))){
    const i=data.gear;
@@ -2031,15 +2074,16 @@ function freeLife(ctx){
     nextShot=t+rate;
     data.mag[i]--;save();
     ctx.worldGunshot(p,.65,i);multiplayer.fireSound(i);
-    if(heists.hitCashier())confirmHit(t);
-    else{
-     const impact=room.shotImpact(camera,range,t,officerDamage[i],heists.run?.store?.response);
-     if(impact?.person){
-      if(impact.down)p.reportMurder();
-      else p.reportCrime(18,false,null,false,0,pursuit.citations.shooting);
-      confirmHit(t);
-     }else if(impact)ctx.worldBulletImpact(impact.point,'wall',officerDamage[i]);
-    }
+    const impact=room.shotImpact(camera,range,t,officerDamage[i],heists.run?.store?.response);
+    if(impact?.person){
+     if(impact.person.userData.storeClerk){
+      clerkLine(impact.person.userData,impact.down?'down':'hit');
+      heists.hitCashier(impact);
+      reportClerkHit(impact.down,inside,'clerk:'+inside.name);
+     }else if(impact.down)p.reportMurder();
+     else p.reportCrime(18,false,null,false,0,pursuit.citations.shooting);
+     confirmHit(t);
+    }else if(impact)ctx.worldBulletImpact(impact.point,'wall',officerDamage[i]);
     const hand=i===9&&leftShot?-1:1;
     for(const weapon of weapons){
      weapon.flash.visible=!weapon.firstPerson&&weapon.side===hand;
@@ -2117,6 +2161,10 @@ function freeLife(ctx){
    const pt=actor.position.clone();pt.y+=1;
    if(exposed(pt))life.medical.hit(pt,t,true,false);
   }
+  if(p.parkedVehicle?.fuelLeak&&v.distanceTo(p.parkedVehicle)<8.5){
+   const a=p.parkedVehicle;a.heat??={started:t,ventAt:t,hissAt:t,fireAt:null};
+   a.heat.fireAt=Math.min(a.heat.fireAt??Infinity,t+.55);
+  }
   for(const car of life.nearby)if(car.model?.visible&&exposed(car))pursuit.missileHit(car.model.position,t,true);
   repairs.missile(v,new T.Vector3(0,-1,0),t);ctx.streetIncident(v,'blast',1,false);
  }
@@ -2129,20 +2177,32 @@ function freeLife(ctx){
   if(!power)return true;
   const tire=Math.abs(x)>.62&&Math.hypot(Math.abs(z)-1.43,h-.34)<.46;
   const glass=h>.92&&!tire,engine=z< -1.25&&h>.28&&!tire&&!glass;
+  const fuel=!tire&&!glass&&!engine&&Math.abs(x)>.7&&z>1.0&&z<1.9&&h>.42&&h<.88;
   if(tire){
    a.tireMask=(a.flatTires?a.tireMask||15:0)|((x<0?1:2)<<(z<0?0:2));
    a.flatTires=true;
   }
-  const strength=power*(tire?.0005:engine?.0055:glass?.0009:.002);
-  if(engine){
+  const strength=power*(tire?.0005:fuel?.014:engine?.0065:glass?.0009:.002);
+  if(engine||fuel){
    const old=a.crashDamage||{engine:0,fl:0,fr:0,rl:0,rr:0};
-   a.crashDamage={...old,engine:Math.min(1,old.engine+power*.0125)};
+   a.crashDamage={...old,engine:Math.min(1,old.engine+power*(fuel?.018:.014))};
   }
   a.damage=Math.min(1,(a.damage||0)+strength);
   a.disabled=a.damage>=1||a.crashDamage?.engine>=1;
   if(a.disabled)a.damage=1;
+  if(fuel){
+   if(a.fuelLeak){
+    a.heat??={started:t,ventAt:t,hissAt:t,fireAt:null};
+    a.heat.fireAt=Math.min(a.heat.fireAt??Infinity,t+.6);
+   }else a.fuelLeak=true;
+   fx.spark(v.x,v.y,v.z,0,1.2,0,.85);
+   fx.engineSmoke(v.x,v.y+.1,v.z,0,0,'fire',Math.min(1,.55+(a.damage||0)*.45));
+  }else if(engine){
+   const stage=(a.crashDamage?.engine||0)>.75?'fire':'steam';
+   fx.engineSmoke(v.x,v.y+.12,v.z,0,0,stage,Math.min(1,.3+(a.crashDamage?.engine||0)*.7));
+  }
   const mark=dir&&!glass&&!tire?[h,dir.x*c+dir.z*s,dir.y,dir.z*c-dir.x*s]:null;
-  models[1].userData.damageHit(x,z,glass?0:strength,glass?Math.min(.83,power*.028):0,mark);
+  models[1].userData.damageHit(x,z,tire||glass?0:strength,glass?Math.min(.83,power*.028):0,mark);
   models[1].userData.update(t,.04,0,0,a);
   rememberCar(a);confirmHit(t);
   return tire?'rubber':glass?'glass':'metal';
@@ -2231,9 +2291,21 @@ function freeLife(ctx){
     const previous=r.travel,s=r.travel=Math.min(stop,previous+.12);
     const v=roundPoint(r,s,r.point);
     hit=true;
-    if(city.obstacle(v.x,v.z,0)>v.y){worldRoundImpact(r,previous,'wall');break}
+    const cover=r.shop?.cover(v);
+    if(cover??(city.obstacle(v.x,v.z,0)>v.y)){
+     if(cover)surface='wood';
+     else worldRoundImpact(r,previous,'wall');
+     break;
+    }
     if(v.y<city.ground(v.x,v.z,v.y)){worldRoundImpact(r,previous,'road');break}
     power=Math.round(r.power*(1-.26*Math.max(0,s/r.range-.4)));
+    const clerk=power&&r.shop?.target(v);
+    if(clerk){
+     const down=clerk.hit(power,t);
+     clerkLine(clerk,down?'down':'hit');
+     reportClerkHit(down,p,'street:'+clerk.id);
+     confirmHit(t);break;
+    }
     if(repairs.panelHit(v,t,true)){surface='metal';break}
     if(heists.truck.hit(v,power)){confirmHit(t);surface='metal';break}
     const parked=parkedHit(v,t,power,r.dir);
@@ -2289,12 +2361,13 @@ function freeLife(ctx){
   if(i===8){throwGrenade(t,dir);return}
   const focus=range+camera.position.distanceTo(new T.Vector3(p.x,p.y,p.z));
   const aim=new T.Vector3();
+  const shop=firearms.includes(i)?city.storeCombat(p):null;
   const limit=pursuit.aimDistance(camera.position,dir,focus);
   // Trace from the camera for aim, then fire from the player to respect nearby cover.
   const origin=camera.position;
   for(let d=Math.min(.2,limit);;){
    aim.copy(origin).addScaledVector(dir,d);
-   if(city.obstacle(aim.x,aim.z,.05)>aim.y||aim.y<=city.ground(aim.x,aim.z,aim.y)||heists.truck.hit(aim,0)||parkedHit(aim,t)||life.missileHit(aim,t,false,true)||
+   if(shop?.target(aim)||(shop?.cover(aim)??(city.obstacle(aim.x,aim.z,.05)>aim.y))||aim.y<=city.ground(aim.x,aim.z,aim.y)||heists.truck.hit(aim,0)||parkedHit(aim,t)||life.missileHit(aim,t,false,true)||
       pursuit.missileHit(aim,t,false,true,false,0)||d>=limit)break;
    d=Math.min(limit,d+.25);
   }
@@ -2324,7 +2397,7 @@ function freeLife(ctx){
   if(muzzleRay.dot(dir)>.01)dir.copy(muzzleRay).normalize();
   if(driving)windowGun.quaternion.setFromUnitVectors(barrelAxis,dir);
   const speed=[0,300,365,425,350,815,395,900,0,350,710,765][i];
-  const shot={start,dir,range,speed,power:i===1?0:officerDamage[i],travel:0,point:start.clone()};
+  const shot={start,dir,range,speed,shop,power:i===1?0:officerDamage[i],travel:0,point:start.clone()};
   rounds.push(shot);
   if(driving){
    shot.muzzle=windowGun.userData.muzzle+.08;
@@ -2335,6 +2408,27 @@ function freeLife(ctx){
  // A brief sweep of the sight should not panic the whole sidewalk.
  let aimedPed=null,aimTime=0,nextCry=0;
  const aimRay=new T.Vector3(),probe=new T.Vector3(),eye=new T.Vector3(),point=new T.Vector3();
+ function streetClerkThreat(t,enabled){
+  clerkThreatTime=t;
+  const shop=enabled&&city.storeCombat(p);
+  if(shop){
+   sight.ray(camera,aimRay);
+   for(let d=.15;d<=12;d+=.15){
+    point.copy(camera.position).addScaledVector(aimRay,d);
+    if(shop.cover(point))break;
+    const clerk=shop.target(point);
+    if(!clerk)continue;
+    eye.set(p.x,p.y+1.34-(p.eyeDrop||0),p.z);
+    const distance=eye.distanceTo(point);
+    for(let step=.15;step<distance;step+=.15){
+     probe.lerpVectors(eye,point,step/distance);
+     if(shop.cover(probe)!==false){setClerkThreat(null);return}
+    }
+    setClerkThreat(clerk,true);return;
+   }
+  }
+  setClerkThreat(null);
+ }
  function intimidate(dt,t,enabled){
   let nearest=null,along=Infinity;
   if(enabled){
@@ -2428,6 +2522,7 @@ function freeLife(ctx){
   phone.hidden=!!tow||!p.health||p.crashed||!!p.ride;
   const i=data.gear;p.scope=foot&&i===7&&!loading&&!motion;
   cross.hidden=!canFire||!i||!!loading||!!motion;
+  streetClerkThreat(t,foot&&!cross.hidden&&!wheel.active&&!p.restrained&&firearms.includes(i));
   intimidate(dt,t,!cross.hidden&&!wheel.active&&!p.restrained&&firearms.includes(i)&&(!driving||!!windowGun));
   stepReload(dt);
 

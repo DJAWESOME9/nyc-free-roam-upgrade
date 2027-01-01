@@ -1,7 +1,7 @@
 'use strict';
 // A short-lived volume, a pool of advected smoke and vapor, and ballistic particles.
 // The volume and the smaller, shaded wisps sample the same repeating 3D density field.
-function createImpactFX(scene,city) {
+function createImpactFX(scene,city,onBlast) {
   const T=THREE, group=new T.Group(), twice=Math.PI*2, random=Math.random;
   const sat=n=>Math.min(1,Math.max(0,n)),range=(lo,hi)=>lo+(hi-lo)*random();
   const floorAt=(x,z)=>Math.max(city.ground(x,z),city.obstacle(x,z));
@@ -231,6 +231,7 @@ function createImpactFX(scene,city) {
   const heliMetal=[0xe49b1b,0x26333d,0x252729,0xffb216,0x939a9b,0x222c39,0x3e4248];
   const carMetal=[0xff590e,0x718590,0x263238,0x111518,0x252e39];
   function blast(x,y,z,vx=0,vy=0,vz=0,water=false) {
+    if(!water)onBlast?.(x,y,z);
     const surface=floorAt(x,z),close=water||Math.abs(surface-y)<3.51;
     const base=water?-2.92:y+.753;
     const ratio=Math.min(1,49/Math.max(1,Math.hypot(vx,vz)));
@@ -584,5 +585,9 @@ function createImpactFX(scene,city) {
     group.visible=false;pieces.count=cloudGeom.instanceCount=streakGeom.instanceCount=tireGeom.instanceCount=0;
   }
   clear();
-  return {blast,engineSmoke,spark,glass,bulletImpact,update,clear};
+  function fuelStreak(ax,ay,az,bx,by,bz){
+    group.visible=true;
+    add(tracks,trackCap,{ax,ay:ay+.025,az,bx,by:by+.025,bz,alpha:.64,born:elapsed});
+  }
+  return {blast,engineSmoke,spark,glass,bulletImpact,fuelStreak,update,clear};
 }

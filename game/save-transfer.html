@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NYC Free Roam Save Transfer</title>
+<style>
+body{color:#e4eaf1;background:#151b24;font:1rem system-ui,sans-serif;max-width:45rem;margin:3rem auto;padding:0 1rem}
+textarea{display:block;width:100%;box-sizing:border-box;margin:.6rem 0 1rem;background:#222d3d;color:inherit;padding:.75rem}
+button{font:inherit;margin:0 .5rem .5rem 0;padding:.5rem}
+a{color:#9ed4ff}
+</style>
+</head>
+<body>
+<h1>Save Transfer</h1>
+<p>Close any other game windows using this copy of the game. To move your save, select Export and copy the text. Open Save Transfer in the destination, paste the text, and select Import.</p>
+<label for="save">Save data</label>
+<textarea id="save" rows="9" spellcheck="false"></textarea>
+<button id="export">Export</button><button id="import">Import</button>
+<a href="./?manhattan=1">Return to Manhattan</a>
+<p id="status" role="status"></p>
+<script>
+const field=document.querySelector('#save'),status=document.querySelector('#status');
+const gameKey=key=>/^nyc[.\-]/i.test(key);
+document.querySelector('#export').onclick=()=>{
+ try{
+  const entries=Object.entries(localStorage).filter(([key])=>gameKey(key));
+  if(!entries.length){status.textContent='No NYC Free Roam save data found here.';return}
+  field.value=JSON.stringify({version:1,entries});
+  field.focus();field.select();
+  status.textContent='Save data selected. Press Command+C to copy.';
+ }catch{status.textContent='Save data could not be read.'}
+};
+document.querySelector('#import').onclick=()=>{
+ try{
+  const {version,entries}=JSON.parse(field.value);
+  if(version!==1||!Array.isArray(entries)||!entries.length||!entries.every(entry=>
+   Array.isArray(entry)&&entry.length===2&&typeof entry[0]==='string'&&gameKey(entry[0])&&typeof entry[1]==='string'))throw Error();
+  if(!confirm('Replace matching NYC Free Roam saves and settings with the imported data?'))return;
+  for(const [key,value] of entries)localStorage.setItem(key,value);
+  status.textContent='Save imported. Return to Manhattan to play.';
+ }catch{status.textContent='Import failed. Check that you pasted the complete export.'}
+};
+</script>
+</body>
+</html>

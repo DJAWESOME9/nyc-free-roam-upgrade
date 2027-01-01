@@ -6,11 +6,11 @@ Open **Play NYC.command** in Finder if the server has stopped. Keep its Terminal
 
 ## Mac app
 
-Open **NYC Free Roam** from the Dock or your Applications folder. The app starts the local server and opens Manhattan in a dedicated Chrome window. It uses the existing Chrome profile and the same local address as the original launcher, so saves and settings stay in place.
+Run **Build NYC Mac App.command**, then open **Builds/NYC Free Roam.app** in Finder. You can move the app to Applications and pin it to the Dock. The native window uses WebKit and loads the bundled game through a private loopback server. It plays offline and has no Chrome dependency. Rerun the build script to package later game changes.
 
-The Mac app checks GitHub’s `main` branch when you open it. It uses the latest complete download for offline play and falls back to the packaged game on a fresh install. If **Play NYC.command** is already running, close its Terminal server and reopen the app to play the GitHub build.
+The first launch opens **Fifth and 38th in the Rain**. Reopen it from the **Game** menu, or choose **Continue Manhattan** for your ordinary save. The showcase starts at 7:05 PM with rain, scanned asphalt and brick, wet-road reflections, fog-lit headlights, imported sedans, brighter shopfronts, and up to eight nearby rigged pedestrians. Pedestrians outside the showcase use the regular crowd. The preview does not write your saved position.
 
-Run **Build NYC Mac App.command** to install updates to the launcher itself.
+To bring over browser progress, run **Play NYC.command** and open [Save Transfer](http://127.0.0.1:8726/save-transfer.html) in the Chrome profile you used to play. Select **Export** and copy the selected text. In the Mac app, choose **Game → Save Transfer**, paste the text, and select **Import**. The app and browser save separately after the transfer.
 
 ## Shared city multiplayer
 

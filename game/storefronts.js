@@ -42,7 +42,7 @@ function streetShops(scene,material,map){
    gl_FragColor=vec4(reflection,.095+grazing*.44);
   }`
  });
- let count=0;
+ let count=0,featuredCenter=null;
  function register(M,x,y,z,width,height,length,kind,roof=null){
   const first=M.v.length;
   M.box(x,y,z,width,height,length,0xffffff,kind,roof);
@@ -88,7 +88,9 @@ function streetShops(scene,material,map){
   }
   // Limit uploads when travelling quickly or teleporting to another district.
   for(let n=0;n<2&&queue.length;n++){
-   const spec=queue.pop(),room=shopFloor(spec,cube,pane,glass,nightT,signs,clerks,registers);
+   const spec=queue.pop();
+   const featured=featuredCenter&&Math.hypot(spec.b.x-featuredCenter.x,spec.b.z-featuredCenter.z)<86;
+   const room=shopFloor(spec,cube,pane,glass,nightT,signs,clerks,registers,!!featured);
    scene.add(room);live.set(spec.id,room);
    room.userData.site=spec.b;
   }
@@ -159,7 +161,8 @@ function streetShops(scene,material,map){
   }
   for(let i=calls.length-1;i>=0;i--){
    const {till,started}=calls[i],age=t-started;
-   if(age>=4.5){
+   if(age>=4.5||!till.hp){
+    till.calling=false;
     till.react(t,dt,0,0);
     calls.splice(i,1);
    }else{
@@ -168,6 +171,8 @@ function streetShops(scene,material,map){
    }
   }
   for(const room of live.values())for(const door of room.userData.walk.doors){
+   const till=door.till;
+   if(till&&(till.threatened||till.hitAt!==undefined)&&!till.calling)till.animate(t,dt);
    if(door.till&&refillRegister(door.till,now))dirty=true;
    const want=walking&&Math.hypot(p.x-door.x,p.z-door.z)<2.6?1:0;
    if(door.open===want)continue;
@@ -175,6 +180,24 @@ function streetShops(scene,material,map){
    door.leaves.forEach((leaf,i)=>leaf.position.x=door.s+(i?1:-1)*door.half*(.5+door.open*.92));
   }
   if(dirty)saveRegisters();
+ }
+ // Firearms use the actual height of furniture inside a furnished storefront.
+ function combatRoom(p){
+  const room=occupied(p);
+  if(!room)return null;
+  const {doors,solids,depth,width}=room.userData.walk;
+  return {
+   cover(point){
+    const [x,d]=local(room,point.x,point.z),y=point.y-room.position.y;
+    if(d<0||d>depth||Math.abs(x)>width/2-d)return null;
+    return solids.some(([X,D,hw,hd,low,high])=>Math.abs(x-X)<hw&&Math.abs(d-D)<hd&&y>=low&&y<=high);
+   },
+   target(point){
+    const [x,d]=local(room,point.x,point.z),y=point.y-room.position.y;
+    return doors.find(({till})=>till?.hp&&Math.abs(x-till.person.position.x)<.31&&
+     Math.abs(d+till.person.position.z)<.27&&y>=.06&&y<1.85-(till.threatened?.2:0))?.till;
+   }
+  };
  }
  function nearbyRegister(p){
   if(p.mode!==0||p.roofWalk||p.ride)return null;
@@ -185,7 +208,7 @@ function streetShops(scene,material,map){
   if(!door)return null;
   const till=door.till;
   return {
-   id:till.id,cash:till.balance.cash,
+   id:till.id,cash:till.balance.cash,staffed:!!till.hp,
    x:door.x-nx*till.depth,z:door.z-nz*till.depth,
    take(){
     const {balance}=till,amount=balance.cash;
@@ -197,14 +220,14 @@ function streetShops(scene,material,map){
     registers.set(till.id,balance);
     saveRegisters();
     till.drawer.position.z=-till.depth+.32;
-    calls.push({till,started:clock});
+    if(till.hp){till.calling=true;calls.push({till,started:clock});}
     if(!robberies.has(room))robberies.set(room,[]);
     robberies.get(room).push(till);
     return amount;
    }
   };
  }
- return {register,update(t,p){update(t,p);walk(t,p)},free,inside:p=>!!occupied(p),leave,nearbyRegister};
+ return {register,featured(center){featuredCenter=center},update(t,p){update(t,p);walk(t,p)},free,inside:p=>!!occupied(p),leave,nearbyRegister,combatRoom};
 }
 
 function refillRegister(till,t){
@@ -234,7 +257,7 @@ function shopSigns(){
  });
  const tex=new T.CanvasTexture(canvas);tex.flipY=false;tex.anisotropy=4;return phoneRelease(tex);
 }
-function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,clerks,registers){
+function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,clerks,registers,featured){
  const nx=side<2?0:sign,nz=side<2?sign:0;
  if(b.host?.venue){
   // The venue draws its own room; only its front wall opens.
@@ -251,7 +274,7 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
  ctx.scale(256/width,64/depth);ctx.translate(width*.5,0);
  const solids=[],checkouts=[];
  function box(x,y,d,w,h,l,color,type=0,angle=0){
-  if(y<.5&&h>.3&&type!==1&&!angle&&d>.12)solids.push([x,d,w/2,l/2]);
+  if(y<.5&&h>.3&&type!==1&&!angle&&d>.12)solids.push([x,d,w/2,l/2,y,y+h]);
   offset.push(x,y+h/2,-d);span.push(w,h,l);
   paint.push(...channels(color));finish.push(type,angle);
   if(y<.02&&type!==1&&h>.08){
@@ -284,6 +307,20 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
    return [(a+z)/2,z-a];
   }
   if(i)box(start,0,depth/2,.1,ceiling,depth,ivory,2);
+  if(featured&&!lobby&&ceiling>2.65){
+   // A projecting fascia and a recessed light strip sit above the existing door.
+   const trim=cafe?0x2c514b:boutique?0x41302a:0x23343d;
+   box(center,ceiling-.36,-.13,bay-.12,.31,.33,trim);
+   box(center,ceiling-.35,-.304,Math.min(4.2,bay-.22),.25,.022,ivory,style+10);
+   box(center,ceiling-.40,-.30,bay-.20,.023,.053,0xffdfaa,3);
+   if(cafe){
+    box(center,ceiling-.45,-.52,bay-.16,.068,.92,trim);
+    box(center,ceiling-.60,-.96,bay-.16,.17,.07,trim);
+    for(let panel=0;panel<9;panel++)
+     box(start+bay*(panel+.5)/9,ceiling-.59,-1.003,bay*.055,.14,.018,0xd6c7a9);
+   }
+   for(const end of [-1,1])box(center+end*(bay*.5-.09),.13,-.04,.12,ceiling-.49,.18,trim);
+  }
   if(!lobby){
    for(let j=0;j<=6;j++)box(start+bay*(19+j*79)/512,0,.042,.076,ceiling,.1,iron);
    box(center,ceiling-.11,.06,bay,.12,.12,iron);
@@ -427,9 +464,9 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
  for(const [name,array,n] of [['offset',offset,3],['span',span,3],['paint',paint,3],['finish',finish,2]])
   geo.setAttribute(name,new T.InstancedBufferAttribute(new Float32Array(array),n));
  geo.instanceCount=offset.length/3;
- geo.boundingSphere=new T.Sphere(new T.Vector3(0,ceiling/2,-depth/2),Math.hypot(width,ceiling,depth)/2+.4);
+ geo.boundingSphere=new T.Sphere(new T.Vector3(0,ceiling/2,-depth/2),Math.hypot(width,ceiling,depth)/2+(featured?1.25:.4));
  const contact=new T.CanvasTexture(floor);contact.flipY=false;
- const mat=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{nightT,signs:{value:signs},contact:{value:contact},roomSize:{value:new T.Vector3(width,depth,bay)}},
+ const mat=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{nightT,featured:{value:+featured},signs:{value:signs},contact:{value:contact},roomSize:{value:new T.Vector3(width,depth,bay)}},
   vertexShader:shopVertex,fragmentShader:shopFragment});
  const room=new T.Mesh(geo,mat);room.name='Furnished storefront';
  room.position.set(b.x+nx*b.width/2,b.y+.15,b.z+nz*b.length/2);room.rotation.y=Math.atan2(nx,nz);
@@ -467,7 +504,10 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
    room.add(idle);
    let clerk,phone,ear;
    function react(t,dt,duck,calling){
-    if(!duck&&!calling){
+    const hitAge=t-(till.hitAt??-Infinity);
+    const down=!till.hp;
+    const stagger=hitAge>=0&&hitAge<.45?Math.sin(Math.PI*hitAge/.45):0;
+    if(!duck&&!calling&&!down&&!stagger&&!till.threatened){
      clerk?.removeFromParent();clerk=phone=ear=null;
      idle.visible=true;return;
     }
@@ -481,12 +521,24 @@ function shopFloor({b,side,id,width,length,sign},cube,pane,glass,nightT,signs,cl
      clerk.sockets.hands[1].add(phone);
      ear=new T.Vector3();
     }
-    clerk.userData.pose=calling?'calling':'ducking';
-    clerk.userData.update(t,dt,0,0,{crouch:duck});
-    phone.visible=calling>.1;
-    clerk.userData.reachFor(clerk.localToWorld(ear.set(-.13,1.6-.44*duck,.02)),1,calling);
+    clerk.userData.surrender=till.threatened&&!down;
+    clerk.userData.pose=down?'down':till.threatened?'surrender':calling?'calling':'ducking';
+    clerk.rotation.x=down?1.52*T.MathUtils.smoothstep(hitAge,0,.38):0;
+    clerk.userData.update(t,dt,0,0,{crouch:down?0:duck,stagger});
+    phone.visible=!down&&!till.threatened&&calling>.1;
+    if(phone.visible)clerk.userData.reachFor(clerk.localToWorld(ear.set(-.13,1.6-.44*duck,.02)),1,calling);
    }
-   door.till={id:tillId,depth:checkoutDepth,drawer,react,base,balance};
+   const till=door.till={id:tillId,depth:checkoutDepth,drawer,react,base,balance,person:idle,hp:40,
+    animate(t,dt){
+     react(t,dt,0,0);
+     if(till.hp&&t-till.hitAt>=.45)delete till.hitAt;
+    },
+    hit(power,t){
+     till.hp=Math.max(0,till.hp-power);
+     till.hitAt=t;
+     return !till.hp;
+    }
+   };
   }
   door.x=room.position.x+nz*door.s;door.z=room.position.z-nx*door.s;
  }
@@ -509,7 +561,7 @@ const shopVertex=`
   gl_Position=projectionMatrix*modelViewMatrix*vec4(P,1.);
  }`;
 const shopFragment=`
- uniform float nightT;
+ uniform float nightT,featured;
  uniform vec3 roomSize;
  uniform sampler2D contact,signs;
  varying vec3 P,N,C,local;
@@ -556,7 +608,8 @@ const shopFragment=`
   float ao=.69+.31*smoothstep(0.,.42,P.y);
   if(kind==1.)ao=.55+.45*smoothstep(0.,.62,min(depth-d,bay*.5-abs(x)));
   vec3 rgb=base*light*ao*(.89+.12*N.y+.075*N.z-.065*N.x);
-  if(kind==3.)rgb=base*(1.+.12*nightT);
+  rgb*=1.+featured*nightT*.34*exp(-max(d,0.)*.27);
+  if(kind==3.)rgb=base*(1.+nightT*(.12+.90*featured));
   if(kind>=10.){
    float id=kind-10.;
    vec2 uv=vec2(mod(id,4.),floor(id*.25))+vec2(.5+local.x,.5-local.y)*.988+.006;

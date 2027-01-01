@@ -270,7 +270,8 @@ function cityDetails(scene,city){
    put(tops,x+r*Math.cos(a),g+h*(.62+j*.056),z+r*Math.sin(a),h*.283,h*.314,h*.245,tint[(i+j%2)%6],a*.12,a,.12*j);
   }
  }
- for(const group of [green,city.forest||[]])for(const [x,z,h] of group)add(x,z,{x,z,h,tree:true,seed:Math.floor(rnd()*255),ground:upland(x,z)});
+ // Forest trees already have complete models in the baked map.
+ for(const [x,z,h] of green)add(x,z,{x,z,h,tree:true,seed:Math.floor(rnd()*255),ground:upland(x,z)});
  city.extraTrees=green;
  function furniture(a){
   const {x,z,seed,ground:y,type}=a,s=a.rot===0?1:-1,c=colors[seed%6];

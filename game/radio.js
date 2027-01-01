@@ -7,8 +7,16 @@ function carRadio(ctx,out){
     {name:'BLUE HOUR 88.1',style:'Late night jazz',bpm:116},
     {name:'WRECK ROCK 101',style:'Loud guitars',bpm:138}
   ];
+  // Spoken durations in radio.wav slot order, including a short tail.
+  const lengths=[3.16,3.26,3.40,2.74,3.30,3.36,4.80,3.32,2.80,3.06,2.46,3.28,2.46,2.20,3.64,4.06,4.88,5.02,3.70,4.52];
   const music=ctx.createGain(),talk=ctx.createGain(),noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);
-  music.gain.value=0;music.connect(out);talk.gain.value=.9;talk.connect(out);
+  music.gain.value=0;music.connect(out);talk.gain.value=1.05;talk.connect(out);
+  const hostFilter=ctx.createBiquadFilter(),dispatchFilter=ctx.createBiquadFilter(),voiceLevel=ctx.createDynamicsCompressor();
+  hostFilter.type='highpass';hostFilter.frequency.value=110;hostFilter.Q.value=.7;
+  dispatchFilter.type='bandpass';dispatchFilter.frequency.value=1700;dispatchFilter.Q.value=.6;
+  voiceLevel.threshold.value=-18;voiceLevel.knee.value=9;voiceLevel.ratio.value=2.5;
+  voiceLevel.attack.value=.004;voiceLevel.release.value=.11;
+  hostFilter.connect(voiceLevel);dispatchFilter.connect(voiceLevel);voiceLevel.connect(talk);
   {const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
   const drive=ctx.createWaveShaper(),driveCut=ctx.createBiquadFilter(),driveOut=ctx.createGain();
   drive.curve=Float32Array.from({length:512},(_,i)=>Math.tanh((i/256-1)*5));
@@ -92,8 +100,12 @@ function carRadio(ctx,out){
   function hush(){if(speech){try{speech.stop()}catch{}speech=null}}
   function say(slot){
     if(!voices||speech)return false;
-    speech=ctx.createBufferSource();speech.buffer=voices;speech.connect(talk);
-    speech.onended=()=>speech=null;speech.start(0,slot*SLOT,SLOT-.1);return true;
+    const source=ctx.createBufferSource();
+    source.buffer=voices;source.connect(slot>=16?dispatchFilter:hostFilter);
+    speech=source;
+    source.onended=()=>{if(speech===source)speech=null};
+    source.start(ctx.currentTime+.06,slot*SLOT,lengths[slot]);
+    return true;
   }
   function fresh(){
     hush();step=0;next=ctx.currentTime+.06;talkAt=ctx.currentTime+1.2;shownUntil=ctx.currentTime+4;
@@ -120,7 +132,7 @@ function carRadio(ctx,out){
     if(wanted>=2&&wanted>heard&&now>newsAt&&say(16+Math.floor(Math.random()*4))){heard=wanted;newsAt=now+45}
     if(wanted<2)heard=0;
     if(now>talkAt&&say(station*4+said[station]%4)){said[station]++;talkAt=now+32+Math.random()*16}
-    music.gain.setTargetAtTime(speech?.16:.42,now,.25);
+    music.gain.setTargetAtTime(speech?.09:.42,now,speech?.035:.28);
     const d=15/s.bpm;
     if(next<now)next=now+.03;
     while(next<now+.45){play(station,step,next,d);step++;next+=d}

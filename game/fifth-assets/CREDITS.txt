@@ -1,0 +1,17 @@
+Fifth and 38th art preview
+
+Asphalt 04, Brick Wall 001, and Trashbag, Poly Haven (CC0).
+https://polyhaven.com/a/asphalt_04
+https://polyhaven.com/a/brick_wall_001
+https://polyhaven.com/a/trashbag
+
+“Man in Hoodie”, “Woman in Denim Jacket”, “Older Man in Cardigan”, and
+“Woman in Puffer Jacket” by vinish.dev, CC BY 4.0. Bundled without modification.
+https://vinish.dev/free-3d-models/casual-people
+https://creativecommons.org/licenses/by/4.0/
+
+Three.js r160 loader and utility modules, Three.js Authors (MIT).
+See THREE-LICENSE.txt. Imports were adapted to share the bundled Three.js instance.
+
+Silver Sedan Car by Mint, CC0. Bundled model scaled at runtime to fit the traffic fleet.
+https://mint.gg/free-3d-models/silver-sedan-car

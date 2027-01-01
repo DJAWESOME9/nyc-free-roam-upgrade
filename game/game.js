@@ -5,7 +5,8 @@ function boot(){
  // Phones drop their copy of the city after upload, so a lost context needs a reload.
  if(matchMedia('(pointer:coarse)').matches)canvas.addEventListener('webglcontextrestored',()=>location.reload());
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(51,innerWidth/innerHeight,.19,17500);
- const atmosphere=makeAtmosphere(scene,renderer,camera),city=(realNY?realCity:createCity)(scene,renderer,atmosphere);
+ const fifthPreview=realNY&&new URLSearchParams(location.search).has('fifth');
+ const atmosphere=makeAtmosphere(scene,renderer,camera),city=(realNY?realCity:createCity)(scene,renderer,atmosphere,fifthPreview);
  const weather=weatherSystem(scene,camera,atmosphere);
  if(!realNY)createLiberty(scene);
  const models=[createWalker(),createCar(),createHelicopter()];models.forEach(a=>scene.add(a));models.forEach((a,i)=>a.visible=i==2);
@@ -138,7 +139,7 @@ function boot(){
  });
  document.body.appendChild(picker);
  const scenery=cityDetails(scene,city);
- const leaves=createLeaves(scene,[...city.trees,...(city.forest||[]),...city.extraTrees]);
+ const leaves=createLeaves(scene,[...city.trees,...city.extraTrees]);
  const ferry=ferryService();
  const life=createLife(scene,city.roads,city.bridges,city.rampPaths,city),street=createStreet(scene,city,atmosphere.uniforms.nightT,
   (kind,origin,speed)=>sound.garbageImpact(kind,origin,audioListener(),speed)),harbor=realNY?()=>{}:createHarbor(scene,ferry);
@@ -148,7 +149,7 @@ function boot(){
   const distance=Math.hypot(origin.x-p.x,origin.z-p.z);
   if(worldLine('civilian',2,distance,origin))lastTrafficShout=time;
  };
- const fx=createImpactFX(scene,city),spray=pondSpray(scene);
+ const fx=createImpactFX(scene,city,blastKnockback),spray=pondSpray(scene);
  const keys=new Set(),touchKeys=new Map(),sound=soundEngine(multiplayer,soundBlocked,soundSpace,soundSurface,syncActivityAudio),v=new T.Vector3(),aim=new T.Vector3();
  const chatter=streetChatter($('streetChatter'),walkerChat);
  function openingHeading(){return -.792-clamp((1.33-innerWidth/innerHeight)*.38,0,.32)}
@@ -157,6 +158,22 @@ function boot(){
   const at=city.start||city.intersections[0],point=city.nearest(at.x,at.z,0);
   Object.assign(start,{...point,mode:1,y:0,view:point.yaw,orbit:0});
   models.forEach((m,i)=>m.visible=i===1);
+ }
+ if(fifthPreview){
+  const {x,z}=city.start;
+  const road=city.closest(x,z,true).r;
+  const alongX=road.dx/road.len,alongZ=road.dz/road.len;
+  const direction=Math.hypot(road.x1-x,road.z1-z)<2?1:-1;
+  for(const side of [-1,1]){
+   const offset=side*(road.width*.5+1.25);
+   const sx=x+alongX*direction*15-alongZ*offset;
+   const sz=z+alongZ*direction*15+alongX*offset;
+   if(!city.onLand(sx,sz)||city.obstacle(sx,sz,.35)>0)continue;
+   const yaw=Math.atan2(alongX*direction,-alongZ*direction);
+   const orbit=-side*direction*.32;
+   Object.assign(start,{x:sx,z:sz,yaw,view:yaw+orbit,orbit,mode:0});
+   break;
+  }
  }
  const streetStart=realNY?start:{...start,x:1160,y:0,z:1220.5,yaw:-PI/2,view:-PI/2,orbit:0,mode:1};
  const lifeMode=savedLifeMode();
@@ -179,6 +196,16 @@ function boot(){
   p.downUntil=t+2;
   fatalSource=Number.isFinite(source?.x)&&Number.isFinite(source?.z)?{x:source.x,z:source.z}:null;
  }
+ function blastKnockback(x,y,z){
+  if(p.mode!==0||!p.health||p.paused||p.ride||p.boat||transfer||world.room||world.busy||multiplayer.ride)return;
+  const dx=p.x-x,dz=p.z-z,horizontal=Math.hypot(dx,dz);
+  const distance=Math.hypot(horizontal,p.y+.8-y),strength=1-distance/8;
+  if(strength<=0||soundBlocked({x,y,z},{x:p.x,y:p.y,z:p.z,room:null}))return;
+  const force=strength**1.25;
+  if(p.skate)skate.leave();
+  physics.knockDown(horizontal>.01?dx/horizontal:-Math.sin(p.yaw),
+   horizontal>.01?dz/horizontal:Math.cos(p.yaw),.9+12*force,.35+5.4*force);
+ }
  // Five quiet seconds after the last hit, health creeps back and the bar glows.
  function recoverHealth(dt){
   const regaining=p.health>0&&p.health<100&&!p.crashed&&t>=healAt;
@@ -192,8 +219,8 @@ function boot(){
  }
  life.vehicleFX={
   smoke:(x,y,z,...args)=>{if(Math.hypot(x-p.x,y-p.y,z-p.z)<145)fx.engineSmoke(x,y,z,...args)},
-  hiss:(x,y,z,level)=>sound.vehicleHiss({x,y,z},audioListener(),level),
-  spark:fx.spark,glass:fx.glass,
+  hiss:(x,y,z,level,length)=>sound.vehicleHiss({x,y,z},audioListener(),level,length),
+  spark:fx.spark,glass:fx.glass,fuelStreak:fx.fuelStreak,
   explode:(x,y,z,vx,vy,vz)=>{
    const distance=Math.hypot(x-p.x,y-p.y,z-p.z);
    if(distance<210)fx.blast(x,y,z,vx,vy,vz);
@@ -277,12 +304,15 @@ function boot(){
  function throwRider(){
   thrown=false;
   if(p.mode!==1||p.crashed||!p.health||transfer||p.ride||world.job||!riding())return;
+  const {vx,vz}=p,speed=Math.hypot(vx,vz),yaw=p.yaw;
   parkCurrentCar();
   const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
   let x=p.x,z=p.z;
   for(const side of [-1,1]){const nx=p.x+side*1.5*c,nz=p.z+side*1.5*s;if(allowed(nx,nz,0)){x=nx;z=nz;break}}
   Object.assign(p,{mode:0,x,z,close:false,orbit:0,pitch:0,view:p.yaw});
-  restart();p.flatTires=false;p.knockdown=trafficKnockdownTime;
+  restart();p.flatTires=false;
+  physics.knockDown(speed>.1?vx/speed:Math.sin(yaw),speed>.1?vz/speed:-Math.cos(yaw),
+   clamp(speed*.56,2,12),clamp(speed*.13,1.3,4.2));
   notifyPlayer('Thrown off the bike');
  }
  function impact(hit){
@@ -295,20 +325,21 @@ function boot(){
   if(strength>0)hurt(p.police?Math.min(5,Math.ceil(5*strength)):strength*65);
   models[1].userData.damageHit(localX,localZ,strength,glassShock,null,profile);
   if(strength>.3&&p.mode===1&&riding())thrown=true;
-  fx.spark(x,y,z,vx,vy,vz,Math.max(strength,(profile?.scrape||0)*.42));
-  if(glassShock>.35&&!(riding()||p.workRig))fx.glass(x,y+.38,z,vx,vz,glassShock);
+  fx.spark(x,y,z,vx,vy,vz,Math.min(1,Math.max(strength*1.25,(profile?.scrape||0)*.5)));
+  if(strength>.16&&!(riding()||p.workRig))fx.engineSmoke(x,y+.25,z,vx*.25,vz*.25,strength>.5?'fire':'steam',Math.min(1,.35+strength));
+  if(glassShock>.22&&!(riding()||p.workRig))fx.glass(x,y+.38,z,vx,vz,Math.min(1,glassShock*1.15));
   if(hit.impactKind!=='garbage')sound.crashImpact(impactSpeed,slide,riding()||p.workRig?0:glassShock);
   shake=Math.max(shake,Math.min(.25,.038+strength*.48));
  }
- function crash(hit,damage=p.police&&p.mode===1?5:75){
-  const {x,y,z,vx,vy,vz,water}=hit;
+ function crash(hit){
+  const {x,y,z,vx,vy,vz,water,destroyedVehicle}=hit;
   if(p.lifeMode&&p.mode===1){p.damage=1;p.disabled=true;if(water)p.burned=true;world.rememberCar()}
-  if(p.mode===2){
-   // Aircraft destruction always uses hospital treatment, even during hit immunity.
+  if(p.mode===2||destroyedVehicle){
+   // Vehicle destruction is fatal even during hit immunity.
    p.health=0;p.downUntil=t+respawnTime;
    p.speed=p.vx=p.vy=p.vz=p.throttle=0;
    pursuit.reset();
-  }else hurt(damage);
+  }else hurt(p.police&&p.mode===1?5:75);
   crashEye.copy(camera.position);p.recoverIn=respawnTime;p.waterImpact=water;
   streetIncident(hit,'crash',Math.min(1,Math.hypot(vx,vy,vz)/34),false);
   fx.blast(x,y,z,vx,vy,vz,water);sound.crashImpact(Math.hypot(vx,vy,vz),0,0,water);sound.blast(water);
@@ -351,7 +382,7 @@ function boot(){
  // Pause stops rendering. Any audio outside the city mixer must receive
  // pause, mute and visibility changes directly rather than in update().
  function syncActivityAudio(audible){
-  skate?.syncAudio?.(audible);boats?.syncAudio?.(audible);casino?.syncAudio?.(audible);
+  skate?.syncAudio?.(audible);boats?.syncAudio?.(audible);casino?.syncAudio?.(audible);window.liftSyncAudio?.(audible);
  }
  function notifyPlayer(text){notice=text;noticeEnd=t+3}
  function landedRoof(){
@@ -393,9 +424,14 @@ function boot(){
   }
   notifyPlayer('No clear exit · Move to a flat, open spot');
  }
+ life.onPlayerVehicleShot=(lx,lz,strength,glassShock,bullet)=>{
+  if(!models[1]||p.mode!==1||riding()||p.workRig)return;
+  models[1].userData.damageHit(lx,lz,strength,glassShock,bullet);
+  shake=Math.max(shake,Math.min(.14,.025+strength*.35));
+ };
  function parkCurrentCar(){
   world.rememberCar();
-  parkedCar=p.parkedVehicle={x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
+  parkedCar=p.parkedVehicle={x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,fuelLeak:!!p.fuelLeak,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
  }
  let parkedCar=null,transfer=null;
  function nearCar(){
@@ -428,7 +464,7 @@ function boot(){
    return;
   }
   if(!enter&&(!p.grounded||Math.abs(p.speed)>(forcedSide?1.5:1)))return notifyPlayer('Stop before getting out');
-  const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
+  const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,fuelLeak:!!p.fuelLeak,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
   const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
   const preferred=enter&&((p.x-car.x)*c+(p.z-car.z)*s)>0?1:-1;
   // Try the doors, then other spots around the car, then the doors again ignoring
@@ -450,6 +486,7 @@ function boot(){
    if(!here&&(!allowed(x,z,.38)||city.obstacle((x+car.x)/2,(z+car.z)/2,.32)>car.y+.15||seatFooting(x,z,car.y)===null||
       checkTraffic&&carAt(x,z)))continue;
    if(!enter){
+    if(p.stolen?.cruiser)p.stolen.siren=false;
     world.rememberCar();parkedCar=car;
     Object.assign(p,{mode:0,x,z,close:false,orbit:0,pitch:0,view:car.yaw});
     restart();p.flatTires=false;
@@ -483,7 +520,7 @@ function boot(){
   runner.jack=null;jack.car.jacking=false;
   scene.remove(runner.o);runner=null;p.jackGrapple=0;
   models[1].userData.door(0,0);
-  selectCar(jack.style);
+  selectCar(jack.style,jack.theft?.cruiser);
   p.stolen=jack.theft;parkedCar=p.parkedVehicle=jack.parked;
   if(parkedCar){
    p.vehiclePlate=parkedCar.plate||p.vehiclePlate;
@@ -633,11 +670,17 @@ function boot(){
   avatar.rotation.y=jackPose?jackYaw+(T.MathUtils.euclideanModulo(seatYaw-jackYaw+Math.PI,Math.PI*2)-Math.PI)*turn:seatYaw;
   avatar.rotation.x=-.17*bend;
   if(u<1)return;
+  const cruiserEntry=transfer.cruiserEntry;
   transfer=null;
   if(enter){
    Object.assign(p,car,{mode:1,view:car.yaw,orbit:0,close:false,pitch:0});
    p.vehiclePlate=car.plate||p.vehiclePlate;
    restart();Object.assign(p,car);parkedCar=p.parkedVehicle=null;
+   if(cruiserEntry){
+    p.stolen.witnessed=cruiserEntry.witnessed||pursuit.seesCruiserTheft();
+    if(p.stolen.witnessed)pursuit.reportCruiserTheft();
+    notifyPlayer(p.stolen.witnessed?'Police saw you take the cruiser':'Stolen cruiser · '+controls.name('KeyF')+' toggles the siren');
+   }
   }
  }
  const garagePlate=index=>'NYC '+(7180+index*13);
@@ -661,12 +704,19 @@ function boot(){
   }
   if(life.wrecks.active.some(w=>Math.hypot(w.x-p.x,w.z-p.z)<3.2))models[1].lift=Math.max(models[1].lift||0,.8);
  }
- function selectCar(index){
+ let cruiserModel;
+ function selectCar(index,police=false){
   if(runner?.jack)cancelJack();
   parkedCar=transfer=null;p.stolen=null;
+  models[1].userData.door(0,0);
   models[1].visible=false;
-  if(!cars[index]){cars[index]=createCar(index);scene.add(cars[index])}
-  models[1]=cars[index];models[1].userData.paint(world.data.colors[index]);
+  if(police){
+   if(!cruiserModel){cruiserModel=createCar(index,false,true);scene.add(cruiserModel)}
+   models[1]=cruiserModel;cruiserModel.userData.paint(0xe7edf4);
+  }else{
+   if(!cars[index]){cars[index]=createCar(index);scene.add(cars[index])}
+   models[1]=cars[index];models[1].userData.paint(world.data.colors[index]);
+  }
   p.vehiclePlate=garagePlate(index);models[1].userData.setPlate?.(p.vehiclePlate);
   p.carStyle=index;
  }
@@ -686,10 +736,13 @@ function boot(){
  // Carjacking: pull the driver out of whatever just stopped next to you.
  let runner=null;
  function jackable(){
-  if(p.mode!==0||p.restrained||p.towing||transfer||world.job||world.room||!p.grounded)return null;
+  if(p.mode!==0||p.restrained||p.towing||transfer||world.job||world.room||!p.grounded||!p.health||p.crashed||p.ride)return null;
   let best=null,near=3.7;
   for(const a of life.nearby){
-   if(!a.car||Math.abs((a.y||0)-p.y)>1.4||Math.abs(a.car.speed)>2.5)continue;
+   if(a.car){
+    if(a.police&&!a.car.driverLeft||Math.abs(a.car.speed)>2.5)continue;
+   }else if(!pursuit.vacantCruiser(a))continue;
+   if(Math.abs(a.y-p.y)>1.4)continue;
    const d=Math.hypot(a.x-p.x,a.z-p.z);
    if(d<near){near=d;best=a}
   }
@@ -697,28 +750,36 @@ function boot(){
  }
  function jack(){
   const a=jackable();if(!a)return;
-  const {car,x,z,yaw}=a,old=parkedCar,oldTheft=p.stolen,was=p.carStyle||0,c=Math.cos(yaw),s=Math.sin(yaw);
+  const cruiser=a.police||!a.car;
+  const {x,z,yaw}=a,car=a.car||a,old=parkedCar,oldTheft=p.stolen,was=p.carStyle||0,c=Math.cos(yaw),s=Math.sin(yaw);
   // Keep the body you saw: SUVs stay SUVs, sedans and taxis become the sedan.
   // The garage choice is not saved over, so your own car is still yours.
-  selectCar(car.kind===2?2:5);
+  selectCar(car.kind===2?2:5,cruiser);
   // The model is shared by every car of this shape, so clear the last one's dents.
   models[1].userData.repair();
   const parts=car.damageParts,engine=Math.max(0,1-(parts?.engine??85)/85);
   const wear=Math.max(0,1-(parts?.body??car.maxHP??150)/(car.maxHP??150));
   const tireMask=[-1,1,-2,2].reduce((mask,id,i)=>mask|(parts?.tires.has(id)?1<<i:0),0);
-  car.speed=0;
   const index=life.nearby.indexOf(a);
   life.nearby.splice(index,1);
   parkedCar=p.parkedVehicle={x,y:a.y,z,yaw,damage:wear,crashDamage:engine?{engine,fl:0,fr:0,rl:0,rr:0}:null,
-   heat:car.heat,burnUntil:car.burnUntil,disabled:!!car.disabled,burned:false,flatTires:!!tireMask,tireMask,tilt:0,roll:0};
+   heat:car.heat,burnUntil:car.burnUntil,disabled:!!car.disabled,burned:false,flatTires:!!tireMask,tireMask,fuelLeak:!!car.fuelLeak,tilt:0,roll:0};
   models[1].position.set(x,parkedCar.y,z);models[1].rotation.set(0,-yaw,0);models[1].visible=true;
-  car.plate??='NYC '+(1300+Math.floor(Math.random()*5400));
+  car.plate??=cruiser?'NYC '+(81+(car.index??6)):'NYC '+(1300+Math.floor(Math.random()*5400));
   p.vehiclePlate=parkedCar.plate=car.plate;models[1].userData.setPlate?.(car.plate);
-  if(car.col!=null)models[1].userData.paint(car.col?.getHex?.()??car.col);
+  if(!cruiser&&car.col!=null)models[1].userData.paint(car.col?.getHex?.()??car.col);
   switchSeat(true);
   if(!transfer){
-   selectCar(was);p.stolen=oldTheft;p.vehiclePlate=old?.plate||p.vehiclePlate;models[1].userData.setPlate?.(oldTheft?.replacementPlate||p.vehiclePlate,!!oldTheft?.replacementPlate);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;
-   car.returnAt=0;life.nearby.splice(index,0,a);return;
+   selectCar(was,oldTheft?.cruiser);p.stolen=oldTheft;p.vehiclePlate=old?.plate||p.vehiclePlate;models[1].userData.setPlate?.(oldTheft?.replacementPlate||p.vehiclePlate,!!oldTheft?.replacementPlate);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;
+   life.nearby.splice(index,0,a);return;
+  }
+  car.speed=0;
+  if(cruiser){
+   if(a.car)car.returnAt=Infinity;
+   else pursuit.takeCruiser(car);
+   p.stolen={cruiser:true,originalPlate:car.plate,siren:false,witnessed:false};
+   transfer.cruiserEntry={witnessed:pursuit.seesCruiserTheft()};
+   return;
   }
   if(car.driverLeft){
    car.returnAt=Infinity;p.stolen={originalPlate:car.plate};
@@ -789,7 +850,7 @@ function boot(){
     world.lootCash(amount,'Register cash');
     if(!p.police)pursuit.enable(true);
     pursuit.reportStoreRobbery(1,'street:'+register.id,false);
-    notifyPlayer('The clerk is calling the police');
+    notifyPlayer(current.staffed?'The clerk is calling the police':'Register emptied');
    }
    return;
   }
@@ -852,7 +913,9 @@ function boot(){
   if(vince)return vince;
   const lootBag=!world.onHeist&&!world.job&&multiplayer.nearbyBag(cityPose());
   if(lootBag)return ['Pick up loot bag',()=>multiplayer.pickupBag(lootBag),controls.name('KeyE')];
-  if(world.onHeist)return nearCar()?['Get in',()=>switchSeat(true),controls.name('KeyE')]:jackable()?['Jack car',jack,controls.name('KeyE')]:undefined;
+  const targetCar=jackable();
+  const theftAction=targetCar?[targetCar.police||!targetCar.car?'Steal police cruiser':'Jack car',jack,controls.name('KeyE')]:undefined;
+  if(world.onHeist)return nearCar()?['Get in',()=>switchSeat(true),controls.name('KeyE')]:theftAction;
   const order=!world.busy&&world.orderInteraction();
   if(order)return order;
   if(p.mode===1&&(world.canReplacePlates()||p.lifeMode&&world.needsRepair())&&world.atShop()&&!p.windowAim)
@@ -861,7 +924,7 @@ function boot(){
    return ['Customize car',()=>world.open('Auto shop'),controls.name('KeyK')];
   if(!world.job&&nearAircraft()&&(!nearCar()||Math.hypot(p.x-p.parkedAircraft.x,p.z-p.parkedAircraft.z)<Math.hypot(p.x-parkedCar.x,p.z-parkedCar.z)))return ['Enter '+p.parkedAircraft.name,boardAircraft,controls.name('KeyE')];
   if(!world.job&&nearCar())return [riding()?'Ride bike':'Enter car',()=>switchSeat(true),controls.name('KeyE')];
-  if(jackable())return ['Jack car',jack,controls.name('KeyE')];
+  if(theftAction)return theftAction;
   if(p.destination?.shiftName||world.job?.bay){
    const work=world.nearby();
    if(work)return work;
@@ -965,7 +1028,7 @@ function boot(){
   p.ride=null;ferry.update(t,p);
   clear();history.length=0;recordAt=t;shake=0;p.recoverIn=0;
   delayedSteer=0;missiles.clear();physics.reset();fx.clear();
-  p.heat=null;p.burnUntil=0;p.burned=false;
+  p.heat=null;p.burnUntil=0;p.burned=false;p.fuelLeak=false;p.lastLeak=null;
   if(p.lifeMode&&p.mode===1&&!parkedCar)world.restoreCar();
   else if(!parkedCar&&!p.lifeMode)models[1].userData.repair();
   models.forEach((m,i)=>m.visible=i===p.mode||i===1&&!!parkedCar);
@@ -1263,7 +1326,7 @@ function boot(){
   if(code==='KeyX'){barrelRoll();return}
   if(code==='KeyB'){physics.startLoop();return}
   if(code==='KeyY'&&p.mode===1&&!p.ride&&!p.crashed){sound.honk();multiplayer.hornSound();return}
-  if(code==='KeyF'&&p.mode===1){toggleHeadlights();return}
+  if(code==='KeyF'&&p.mode===1){if(!e.repeat)toggleVehicleSignal();return}
   if(code=='KeyR'){
    if(pickpocket.key())return;
    if(p.mode===1&&!p.crashed){
@@ -1349,11 +1412,20 @@ function boot(){
   const night=atmosphere.uniforms.nightT.value;
   const tunnel=driving&&p.y<1&&!!tunnelAt(p.x,p.z);
   const on=driving&&(manualLights??(night>.29||tunnel));
-  if(p.headlights!==on||lampIndicator.hidden===driving){
+  const cruiser=driving&&!!models[1].userData.sirenLights;
+  const siren=cruiser&&!!p.stolen?.siren&&!p.ride;
+  if(cruiserModel){
+   cruiserModel.userData.sirenLights.forEach((lamp,i)=>lamp.visible=siren&&Math.floor(t*8)%2===i);
+  }
+  const label=cruiser?'Siren':'Headlights',pressed=cruiser?siren:on;
+  const title=label+' '+(pressed?'on':'off')+' ('+controls.name('KeyF')+')';
+  if(lampIndicator.title!==title||lampIndicator.hidden===driving){
    lampIndicator.hidden=!driving;
-   lampIndicator.setAttribute('aria-pressed',on);
-   lampIndicator.title='Headlights '+(on?'on':'off')+' (F)';
-   headlightBtn.setAttribute('aria-pressed',on);
+   lampIndicator.setAttribute('aria-pressed',pressed);
+   lampIndicator.setAttribute('aria-label',label);
+   lampIndicator.title=title;
+   headlightBtn.textContent=label;
+   headlightBtn.setAttribute('aria-pressed',pressed);
   }
   p.headlights=on;
   const {headlamp,beamDir}=atmosphere.uniforms;
@@ -1368,12 +1440,15 @@ function boot(){
   headlamp.value.copy(headlights.position).w=strength;
   beamDir.value.set(dx,grade,dz);
  }
- function toggleHeadlights(){
-  if(p.mode!==1||p.paused||p.crashed||!p.health)return;
-  manualLights=!p.headlights;
+ function toggleVehicleSignal(){
+  if(p.mode!==1||p.paused||p.crashed||!p.health||p.ride)return;
+  if(p.stolen?.cruiser&&models[1].userData.sirenLights){
+   p.stolen.siren=!p.stolen.siren;
+   notifyPlayer(p.stolen.siren?'Siren on':'Siren off');
+  }else manualLights=!p.headlights;
   updateHeadlights();
  }
- headlightBtn.onclick=lampIndicator.onclick=toggleHeadlights;
+ headlightBtn.onclick=lampIndicator.onclick=toggleVehicleSignal;
  for(const el of document.querySelectorAll('[data-key]')){
   const key=el.dataset.key;
   el.onpointerdown=e=>{
@@ -1589,6 +1664,7 @@ function boot(){
   }catch{}
  }
  function savePosition(){
+  if(fifthPreview)return;
   if(!p.health||p.crashed||p.cuffed||p.boat||p.ride||p.towing||transfer||multiplayer.ride||
      ui.practicing||p.chute)return;
   const indoor=world.indoorPosition();
@@ -1626,13 +1702,18 @@ function boot(){
  }
  if(!p.lifeMode&&world.data.chase)pursuit.enable(true);
  if(p.lifeMode||world.data.car)applyMode();
- const savedPosition=restorePosition();
+ const savedPosition=fifthPreview?null:restorePosition();
+ if(fifthPreview){
+  Object.assign(p,start,{weather:'Rain',fifthPreview:true});
+  setTime(19*60+5,false);
+  restart();
+ }
  if(p.lifeMode)world.resumeTow();
  if(!world.tow&&!world.inside&&!world.job){
   const {activity,job,heist,side,indoor}=savedPosition||{};
   if(activity&&(job||heist||side)){
    if((heist||side)&&activity.stolen!=null&&Number.isInteger(activity.style)&&garageCars[activity.style]){
-    selectCar(activity.style);p.stolen=activity.stolen;
+    selectCar(activity.style,activity.stolen?.cruiser);p.stolen=activity.stolen;
     if(p.stolen?.originalPlate)p.vehiclePlate=p.stolen.originalPlate;
     models[1].userData.setPlate?.(p.stolen?.replacementPlate||p.vehiclePlate,!!p.stolen?.replacementPlate);
     p.damage=p.mode===1?activity.stolenDamage||0:0;
@@ -2012,21 +2093,31 @@ function boot(){
   const car=occupied?p:parkedCar;
   if(!car||p.towing)return;
   const {x,y,z,yaw}=car;
+  if(car.fuelLeak&&!car.burned){
+   const tx=x+Math.cos(yaw)*.72-Math.sin(yaw)*1.45,tz=z+Math.sin(yaw)*.72+Math.cos(yaw)*1.45;
+   const prev=car.lastLeak;
+   if(prev&&Math.hypot(tx-prev.x,tz-prev.z)>.35){
+    fx.fuelStreak(prev.x,prev.y,prev.z,tx,y,tz);
+    car.lastLeak={x:tx,y,z:tz};
+   }else if(!prev)car.lastLeak={x:tx,y,z:tz};
+  }else if(car.lastLeak)car.lastLeak=null;
+  if(!car.damage&&car.fuelLeak)car.fuelLeak=false;
   const before=car.heat?.fireAt;
   const destroyed=vehicleDamage.heat(car,t,life.vehicleFX,x,y,z,yaw,car.damage||0,car.crashDamage?.engine||0);
   if(before==null&&car.heat?.fireAt!=null&&occupied)notifyPlayer('Engine hissing · Stop and get out');
   if(!destroyed)return;
   life.wrecks.destroy(x,y,z,yaw,'player',t,models[1]);
+  models[1].visible=false;
   car.burned=true;car.damage=1;car.disabled=true;
   if(occupied){
    const {vx,vy,vz}=p;
    p.crashed=true;p.speed=p.vx=p.vy=p.vz=p.throttle=0;
-   crash({x,y,z,vx,vy,vz,water:false},85);
+   crash({x,y,z,vx,vy,vz,water:false,destroyedVehicle:true});
   }else{
    if(transfer?.driver?.jack)cancelJack();
    if(transfer){models[1].userData.door(0,0);transfer=null;p.changingSeat=false}
    world.rememberCar(car);
-   parkedCar=p.parkedVehicle=null;models[1].visible=false;
+   parkedCar=p.parkedVehicle=null;
    life.vehicleFX.explode(x,y,z);
    const distance=Math.hypot(p.x-x,p.y-y,p.z-z);
    if(distance<7&&!world.room)hurt((7-distance)*9,car);
@@ -2055,7 +2146,7 @@ function boot(){
   city.flights?.update(t);
   if(cityClock.automatic)cityClock.minutes=(cityClock.minutes+dt*1440/1800)%1440;
   weather.advance(p.paused?0:dt,p);
-  atmosphere.cycle(cityClock.minutes/60);
+  p.cityNight=atmosphere.cycle(cityClock.minutes/60).night;
   recoverHealth(dt);
   if(p.health===0){
    if(deathAt===null){
@@ -2069,6 +2160,10 @@ function boot(){
     else deathHeading=at.yaw;
     fatalSource=null;
     deathTravel=clamp(.48+Math.abs(p.speed)*.075,.48,.95);
+    if(p.mode===0&&!p.bodyFall&&!world.room&&!world.busy&&!p.ride&&!p.boat&&!ride){
+     if(p.skate)skate.leave();
+     physics.knockDown(Math.sin(deathHeading),-Math.cos(deathHeading),deathTravel*2.4,0);
+    }
     if(transfer){
      if(transfer.driver?.jack)cancelJack();
      models[1].userData.door(0,0);
@@ -2104,8 +2199,11 @@ function boot(){
     recover();
    }
   }else if(p.health>0&&!ride&&!p.ride&&!transfer&&!p.towing&&!bodyLoot)advance(dt);
-  if(!p.health&&p.knockdown>.46)p.knockdown=Math.max(.46,p.knockdown-dt);
-  const fall=p.knockdown?Math.min(T.MathUtils.smoothstep(trafficKnockdownTime-p.knockdown,0,.23),
+  else if(!p.health&&p.mode===0&&p.bodyFall&&!ride&&!p.ride){
+   const steps=Math.ceil(dt*120);
+   for(let i=0;i<steps;i++)physics.tumble(dt/steps);
+  }
+  const fall=p.knockdown&&!p.bodyFall?Math.min(T.MathUtils.smoothstep(trafficKnockdownTime-p.knockdown,0,.23),
    T.MathUtils.smoothstep(p.knockdown,0,.46)):0;
   p.eyeDrop=p.mode===0?.44*p.crouch+.67*(p.stagger||0)+.9*fall:0;
   if(p.mode===0&&!transfer)world.blockDoor(p);
@@ -2146,7 +2244,7 @@ function boot(){
   active.position.y-=wet*(p.mode===0?.95:.6);
   spray(dt,p.x,p.z,p.speed,wet,p.mode===0?.6:2.1);
   boats.pose(active,t);
-  active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
+  active.userData.update(t,dt,!p.health||p.bodyFall||fall||p.boat||p.skate?0:p.speed,p.steer,p);
   skate.pose(active,p.mode===0);
   boats.ride(active);
   if(seated()){
@@ -2159,7 +2257,11 @@ function boot(){
     T.MathUtils.smoothstep(age,0,.38)*(1-T.MathUtils.smoothstep(age,1.05,1.43));
    active.userData.lootPose(bend,Math.sin(age*17)*bend);
   }
-  if(deathAt!==null&&p.mode===0&&!p.ride&&!ride){
+  if(p.bodyFall&&p.mode===0&&!p.ride&&!ride){
+   const body=p.bodyFall,floor=p.y-Math.max(0,p.clearance);
+   active.userData.collapse(body.age,floor,p.yaw,0,body.heading,null,body,
+    p.health?T.MathUtils.smoothstep(p.knockdown,0,.46):1);
+  }else if(deathAt!==null&&p.mode===0&&!p.ride&&!ride){
    if(!p.grounded&&p.clearance>0){
     const drop=Math.min(p.clearance,-p.vy*dt+7.7*dt*dt);
     p.vy-=15.4*dt;p.y-=drop;p.clearance-=drop;
@@ -2188,7 +2290,7 @@ function boot(){
   fx.update(dt,p);updateShadow();
   for(const update of city.updates)update(t,p);
   positionCamera();
-  p.parkedVehicle=parkedCar;life(dt,t,p.x,p.z,p,camera);playPedestrianReaction();
+  p.parkedVehicle=parkedCar;life.quality=display.quality;life(dt,t,p.x,p.z,p,camera);playPedestrianReaction();
   run(dt);if(parkedCar&&p.mode===0)life.nearby.push(parkedCar);parkLife(t);stands.update(t);pursuit.update(dt,t,world.inside?.kind==='Garage'?(world.atShop()||world.inside):p.mode===1&&p.stolen?world.atShop():null);life.medical.audio(p);repairs.update(t);scenery(p.x,p.z,p.y,t,display.quality);leaves(p.x,p.z,p.y,t,p.weather==='Rain');street(t,p.x,p.z,p);harbor(t,camera.position,dt);
   // A fixed pedestrian near plane loses centimetre-scale road layers at altitude.
   // Keep the nearest part of the aircraft in view when zoomed or pushed by walls.
@@ -2207,25 +2309,27 @@ function boot(){
   atmosphere.uniforms.clockT.value=t;
   const forceReflection=first||timeChanged;
   const mirrorActive=models[p.mode],updateMirror=mirrorDue(mirrorActive);
-  let drewReflection=false;
+  const beforeReflections=renderer.info.render.frame;
+  const wetStreet=city.wetReflection?.(renderer,camera,t,display.quality,atmosphere.water,weather.streaks,forceReflection);
+  let drewReflection=renderer.info.render.frame!==beforeReflections;
   const {x:eyeX,z:eyeZ}=camera.position;
   if(city.nearWater&&(forceReflection||(eyeX-reflectionX)**2+(eyeZ-reflectionZ)**2>32**2)){
    reflectionX=eyeX;reflectionZ=eyeZ;
    nearReflectionWater=city.nearWater(eyeX,eyeZ,280);
   }
-  if(forceReflection||t-prevT>1/reflectionRate()){
+  if(!drewReflection&&(!wetStreet||nearReflectionWater)&&(forceReflection||t-prevT>1/reflectionRate())){
    // Give an overdue reflection the next frame even when the mirror is due again.
    if(updateMirror&&!forceReflection&&!reflectionDeferred)reflectionDeferred=true;
    else{
     const before=renderer.info.render.frame;
     atmosphere.update(t,mirrorActive,forceReflection);
-    drewReflection=renderer.info.render.frame!==before;
+    drewReflection||=renderer.info.render.frame!==before;
     prevT=t;reflectionDeferred=false;
    }
   }
   pursuit.poseGrip(models[0],t);
   updateArrestVisuals();
-  if(updateMirror&&(!drewReflection||forceReflection))rearView(mirrorActive);
+  if(updateMirror&&(!drewReflection||forceReflection||wetStreet&&t-mirrorTime>.25))rearView(mirrorActive);
   if(active===models[p.mode]&&!transfer)active.visible=!ride&&!p.crashed&&!p.ride?.ferry&&!(p.mode===0&&p.close&&p.health>0&&!p.knockdown&&!p.cuffing&&!bodyLoot&&!pursuit.escapeGrip());
   drawPocketArm(active);
   const before=renderer.info.render.frame;renderer.render(scene,camera);
@@ -2264,7 +2368,7 @@ function boot(){
      atmosphere.cycle(cityClock.minutes/60);
      weather.drawRain(0,display.quality);
      updateHeadlights();
-     atmosphere.update(t,active,true);
+     if(!city.wetReflection?.(renderer,camera,t,display.quality,atmosphere.water,weather.streaks,true))atmosphere.update(t,active,true);
      active.visible=visible;
      renderer.render(scene,camera);
     }

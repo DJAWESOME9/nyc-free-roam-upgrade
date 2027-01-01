@@ -134,6 +134,20 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     i+=8*again;
     return playVoice(role,3*i+start,2.9-start,distance,undefined,origin,listener);
   }
+  let clerkSpeech=null;
+  function clerkLine(event,take){
+    if(!audible||!dialogue['store-clerk'])return;
+    clerkSpeech?.stop();
+    const source=ctx.createBufferSource(),level=gain(.86,bus);
+    source.buffer=dialogue['store-clerk'];
+    source.connect(level);clerkSpeech=source;
+    source.onended=()=>{
+      source.disconnect();level.disconnect();
+      if(clerkSpeech===source)clerkSpeech=null;
+    };
+    const slot={threat:0,hit:2,down:4}[event]+take;
+    source.start(0,slot*3,3);
+  }
   function playerLine(group,after){
     const share=cityAudio?.connected;
     if(!audible&&!share)return false;
@@ -277,7 +291,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     limiter.attack.value=.003;limiter.release.value=.162;
     limiter.connect(master);
     bus=filter('highpass',28,.34);bus.connect(limiter);
-    for(const name of [...Object.keys(starts),'driver','player','horn','ticket','walker-voices','ferry-guard']){
+    for(const name of [...Object.keys(starts),'driver','player','horn','ticket','walker-voices','ferry-guard','store-clerk']){
       fetch(name+'.wav'+(name==='civilian'?'?v=dialogue2':name==='player'?'?v=2':name==='walker-voices'?'?v=chatter2':'?v=3')).then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes)).then(b=>dialogue[name]=b).catch(()=>{});
     }
     if(typeof carRadio==='function')radio=carRadio(ctx,bus);
@@ -331,7 +345,7 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     const t=ctx.currentTime;
     master.gain.cancelScheduledValues(t);
     master.gain.setTargetAtTime(audible?(p.mapOpen?.14:.573):0,t,audible?.044:.019);
-    if(!audible){stopWalkerLine();stopActivityVoice();cast?.stop();selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
+    if(!audible){clerkSpeech?.stop();clerkSpeech=null;stopWalkerLine();stopActivityVoice();cast?.stop();selectEcho(null);voice?.stop();voice=null;clearRemoteVoices();clearSpatialTails();clearWorldSounds();horn.source.pause();horn.source.currentTime=0;lastTime=-1;stepPhase=0}
   }
   function toggle(p) {
     if(!ctx)try{if(!start())return false}catch(_){ctx=null;return false}
@@ -569,15 +583,23 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     }
   }
   let lastVehicleHiss=-Infinity;
-  function vehicleHiss(origin,listener,strength){
-    if(!audible||ctx.currentTime-lastVehicleHiss<.24)return;
+  function vehicleHiss(origin,listener,strength,length=1.2){
+    if(!audible||length<.04||ctx.currentTime-lastVehicleHiss<.24)return;
     const volume=distanceGain(origin,listener,26,0)*strength;
     if(volume<.012)return;
     lastVehicleHiss=ctx.currentTime;
     const output=spatialTail(origin,listener,1,.07);
-    accent('bandpass',4350,2600,volume*.43,.98,0,.09,.8,false,output);
-    accent('highpass',6790,4720,volume*.2,.86,.025,.13,.65,false,output);
-    accent('bandpass',1840,925,volume*.09,.62,.048,.03,1.2,false,output);
+    const start=ctx.currentTime+.002,end=start+length;
+    const source=ctx.createBufferSource(),shaping=filter('bandpass',3100,.6);
+    const env=gain(0,output);
+    source.buffer=noise;source.loop=true;source.connect(shaping);shaping.connect(env);
+    env.gain.setValueAtTime(0,start);
+    env.gain.linearRampToValueAtTime(volume*.24,start+length*.26);
+    env.gain.linearRampToValueAtTime(volume*.18,start+length*.64);
+    env.gain.linearRampToValueAtTime(0,end);
+    source.onended=()=>{source.disconnect();shaping.disconnect();env.disconnect()};
+    source.start(start,rnd(0,noise.duration));
+    source.stop(end);
   }
   function blast(water=false,origin=null,listener=null) {
     if(!audible||ctx.currentTime-lastBlast<.58)return;
@@ -646,15 +668,16 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     const flying=p.mode===2&&!p.crashed,walking=p.mode===0;
     const target=(param,value,smooth=.073)=>param.setTargetAtTime(value,time,smooth);
     const indoor=roomSpeed!=null||document.body.classList.contains('inRoom');
-    const distance=p.sirenDistance??Infinity;
+    const playerSiren=movingCar&&!p.ride&&p.stolen?.cruiser&&p.stolen.siren;
+    const distance=playerSiren?0:p.sirenDistance??Infinity;
     // Muffle outdoor sources together. Footsteps and dialogue stay clear.
     target(exterior.frequency,indoor?950:p.mode===1?4300:18000,.18);
-    const emergency=(p.wanted||p.emsSiren)&&distance<200;
-    const sirenPitch=emergency?doppler(p.sirenSource,cityAudio?.ride??p):1;
+    const emergency=(playerSiren||p.wanted||p.emsSiren)&&distance<200;
+    const sirenPitch=emergency&&!playerSiren?doppler(p.sirenSource,cityAudio?.ride??p):1;
     const rate=siren.source.playbackRate;
     siren.source.playbackRate=swapped?sirenPitch:rate+(sirenPitch-rate)*(1-Math.exp(-dt*15));
     target(siren.level.gain,emergency?(indoor?.18:p.mode===1?.65:.78)/(1+(distance/48)**2):0,.085);
-    target(pan.pan,Math.max(-1,Math.min(1,p.sirenPan||0)),.1);
+    target(pan.pan,Math.max(-1,Math.min(1,playerSiren?0:p.sirenPan||0)),.1);
     const wet=p.weather==='Rain';
     target(rain.level.gain,wet?(indoor?.65:p.mode===2?.8:p.mode===1?3.7:5):0,.3);
     target(streets.level.gain,indoor?.04:p.mode===2?.025:p.mode===1?.13:.24,.36);
@@ -784,5 +807,5 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     if(played)ferryGuardSource=voice;
     return played;
   }
-  return {vehicleHiss,ferryGuard,walkerLine,lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  return {vehicleHiss,ferryGuard,walkerLine,clerkLine,lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

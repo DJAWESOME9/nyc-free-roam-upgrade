@@ -25,7 +25,7 @@ function manhattanGroundMap(buildings){
  }
  const tex=new T.CanvasTexture(canvas);tex.flipY=false;return phoneRelease(tex);
 }
-function realCity(scene,renderer,atmos){
+function realCity(scene,renderer,atmos,fifthPreview){
  const {names,roads,land,parks,buildings}=manhattanData;
  const {mat,bake}=cityMaterial(atmos,2048),casters=[],elevations=new WeakMap();
  const shops=streetShops(scene,mat,'manhattan');
@@ -354,6 +354,10 @@ function realCity(scene,renderer,atmos){
   return node?.label&&Math.hypot(x-node.x,z-node.z)<24?node.label:streetName(names[r.name]);
  }
  const start=intersections.find(a=>a.keys.includes('5AVE')&&a.keys.includes('W38ST'))||intersections.find(a=>a.keys.includes('5AVE')&&a.keys.includes('E38ST'));
+ const showcase=fifthPreview&&start;
+ if(showcase)fifthAvenueMaterial(mat,start);
+ const wetReflection=showcase?fifthAvenueReflection(scene,mat):null;
+ if(showcase)shops.featured(start);
  function curbClear(x,z){
   if(obstacle(x,z,.35)>0||!onLand(x,z))return false;
   for(const r of links.get(key(x,z))||[]){
@@ -392,7 +396,8 @@ function realCity(scene,renderer,atmos){
   }
   return 'pavement';
  }
- return {real:true,nearWater,props,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,hydrantClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
+ if(showcase)fifthAvenueProps(scene,{start,closest,hydrantClear,soleHeight});
+ return {real:true,wetReflection,nearWater,props,soleHeight,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,storeCombat:shops.combatRoom,groundMap:mat.uniforms.groundMap.value,chunks:casters,closest,curbClear,hydrantClear,start,streets,trees,intersections,colliders,nearest,obstacle,onLand,district,ground:(x,z)=>onLand(x,z)?0:-3,
   roads:walks,bridges:[],rampPaths:routes,updates:[updateDebris,shadows,shops.update,blockDetails(scene,{colliders,closest,elevations},mat),cityBirds(scene,streets,(x,z)=>onLand(x,z)?0:-3,obstacle)],landmarks:[],crossing:()=>null,highway:()=>null};
 }
 

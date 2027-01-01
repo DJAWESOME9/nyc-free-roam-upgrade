@@ -174,7 +174,7 @@ function createPhysics(city,p,life,callbacks={}) {
     mode=p.mode;spin=yawRate=springV=hitDelay=reverseDelay=pedal=boostLevel=handbrakeSlip=0;
     Object.assign(p,{vx:0,vy:0,vz:0,speed:0,throttle:0,tilt:0,roll:0,steer:0,accel:0,lateral:0,
       braking:false,slip:0,damage:0,crashDamage:null,disabled:false,crashed:false,suspension:0,
-      clearance:0,landing:0,knockdown:0,grounded:true});
+      clearance:0,landing:0,knockdown:0,bodyFall:null,grounded:true});
     if(mode===2){
       const surface=terrain(p.x,p.z,p.y);
       p.clearance=max(0,p.y-surface.h);p.grounded=!surface.water&&p.clearance<.001;
@@ -193,7 +193,39 @@ function createPhysics(city,p,life,callbacks={}) {
     return false;
   }
 
+  function knockDown(nx,nz,speed,lift){
+    const strength=limit(speed/11,0,1);
+    p.bodyFall={heading:Math.atan2(nx,-nz),age:0,strength,landing:0};
+    p.knockdown=trafficKnockdownTime;
+    p.vx=nx*speed;p.vz=nz*speed;
+    p.vy=max(p.vy||0,lift);
+    if(p.vy>.1)p.grounded=false;
+    p.sitting=null;p.crouchOn=false;p.chute=false;
+  }
+
+  function tumble(dt){
+    const fall=p.bodyFall;
+    fall.age+=dt;
+    const drag=exp(-(p.grounded?9:.7)*dt);
+    p.vx*=drag;p.vz*=drag;
+    const x=p.x+p.vx*dt,z=p.z+p.vz*dt;
+    if(allowed(x,p.z,.35)&&!hitsProp(x,p.z,.35)&&!treeAt(x,p.z))p.x=x;
+    else p.vx*=-.18;
+    if(allowed(p.x,z,.35)&&!hitsProp(p.x,z,.35)&&!treeAt(p.x,z))p.z=z;
+    else p.vz*=-.18;
+    const floor=city.ground(p.x,p.z,p.y);
+    p.y+=p.vy*dt-7.7*dt*dt;p.vy-=15.4*dt;
+    if(p.y<=floor){
+      if(!p.grounded)fall.landing=fall.age;
+      p.y=floor;p.vy=0;p.grounded=true;
+    }else p.grounded=false;
+    p.clearance=p.y-floor;p.speed=hypot(p.vx,p.vz);
+    p.knockdown=max(p.grounded?0:.46,p.knockdown-dt);
+    if(p.health&&!p.knockdown)p.bodyFall=null;
+  }
+
   function walk(dt,dir,turn,boost,jump,strafe=0,walkingTarget){
+    if(p.bodyFall){tumble(dt);return}
     function hitsWalker(X,Z,pace){
       for(const a of life.footTargets||empty){
         const ped=a.ped;
@@ -287,18 +319,19 @@ function createPhysics(city,p,life,callbacks={}) {
       if(closing<0){
         const impactSpeed=(car.vx||0)*nx+(car.vz||0)*nz;
         const damaging=lz<2.65&&impactSpeed>=7&&closing<=-7;
-        if(damaging)callbacks.hurt?.((min(impactSpeed,-closing)-2)*3,{x:p.x-nx,z:p.z-nz});
+        const speed=min(impactSpeed,-closing);
+        if(damaging)callbacks.hurt?.((speed-2)*3,{x:p.x-nx,z:p.z-nz});
         p.vx-=nx*closing*.72;p.vz-=nz*closing*.72;
         if(!down&&damaging){
           const view=p.yaw+(p.orbit||0);
           p.yaw=Math.atan2(-nx,nz);
           p.orbit=Math.atan2(sin(view-p.yaw),cos(view-p.yaw));
-          p.knockdown=trafficKnockdownTime;
-          p.crouchOn=false;
+          knockDown(nx,nz,min(13,speed*.62),min(5.2,.8+speed*.072));
         }
       }
       break;
     }
+    if(p.bodyFall)return;
     const h=city.ground(p.x,p.z,p.y);
     p.y+=p.vy*dt-7.7*dt*dt;p.vy-=15.4*dt;
     if(p.y<=h||(p.grounded&&p.y-h<.28)){p.y=h;p.vy=0;p.grounded=true;}
@@ -354,7 +387,7 @@ function createPhysics(city,p,life,callbacks={}) {
       rr:min(1,(old?.rr||0)+wheelLoad(1,1))
     };
     // A hard blow near a wheel can flatten that tire as well as bend the suspension.
-    if(!landing&&strength>=.34&&abs(x)>.7&&abs(abs(z)-1.42)<.62){
+    if(!landing&&strength>=.26&&abs(x)>.65&&abs(abs(z)-1.42)<.68){
       p.tireMask=(p.flatTires?p.tireMask||15:0)|((x<0?1:2)<<(z<0?0:2));
       p.flatTires=true;
     }
@@ -398,7 +431,7 @@ function createPhysics(city,p,life,callbacks={}) {
     if(p.disabled)p.damage=1;
     const endWeight=abs(back)/(abs(right)+abs(back));
     if(strength>0){damageRunningGear(localX,localZ,strength,endWeight);springV-=min(1.35,closing*.055)}
-    const glassShock=limit((severity-8)/29,0,1)*((smallProp||surface?.rail) ? .45 : 1);
+    const glassShock=limit((severity-6)/26,0,1)*((smallProp||surface?.rail) ? .45 : 1);
     const height=Number.isFinite(surface?.h)?limit(surface.h-p.y-.12,.14,.65):.65;
     const targetPoint=other&&contact?{x:p.x+contact.x,z:p.z+contact.z}:null;
     hitDelay=.115;
@@ -804,5 +837,5 @@ function createPhysics(city,p,life,callbacks={}) {
     p.throttle=p.crashed||p.disabled||p.braking?0:abs(mode===1?pedal:dir);
   }
   reset();
-  return {nearby,step,reset,startLoop};
+  return {nearby,step,reset,startLoop,knockDown,tumble};
 }

@@ -40,6 +40,76 @@ function restartTrafficRoute(car,cars,time,entryClear,speed){
  car.body=null;car.bypass=null;car.backingOut=false;
 }
 
+function policeUnits(player){
+ const list=[],seen=new Set();
+ const add=unit=>{
+  if(!unit||!Number.isFinite(unit.x)||!Number.isFinite(unit.z)||seen.has(unit))return;
+  seen.add(unit);list.push(unit);
+ };
+ if(player?.policeCars)for(const unit of player.policeCars)add(unit);
+ add(player?.responder);
+ return list;
+}
+
+function policeBoxClearance(unit,dx,dz,fallbackAlong=5.8,fallbackLat=2.3){
+ if(!Number.isFinite(unit?.yaw))return {along:fallbackAlong,lat:fallbackLat};
+ const c=Math.cos(unit.yaw),s=Math.sin(unit.yaw);
+ const half=unit.half??2.4,width=unit.width??1.05;
+ const unitAlong=Math.abs(dx*c+dz*s)*width+Math.abs(dx*s-dz*c)*half;
+ const unitLat=Math.abs(-dz*c+dx*s)*width+Math.abs(-dz*s-dx*c)*half;
+ return {along:Math.max(4.8,unitAlong+3.4),lat:Math.max(fallbackLat,unitLat+1.25)};
+}
+
+function policeChaseZones(player,units=policeUnits(player)){
+ if(!(player?.wanted>0)||!units.length)return [];
+ const active=units.filter(unit=>!unit.departure);
+ const visited=new Set(),zones=[];
+ for(let i=0;i<active.length;i++){
+  if(visited.has(i))continue;
+  visited.add(i);
+  const cluster=[active[i]];
+  for(let q=0;q<cluster.length;q++){
+   const a=cluster[q];
+   for(let j=0;j<active.length;j++){
+    if(visited.has(j))continue;
+    const b=active[j];
+    if(Math.abs((a.y??0)-(b.y??0))<5&&Math.hypot(a.x-b.x,a.z-b.z)<=55){
+     visited.add(j);cluster.push(b);
+    }
+   }
+  }
+  const hasBlock=cluster.some(unit=>unit.blockUntil||unit.blockDeploy);
+  if(cluster.length<2&&!hasBlock)continue;
+  let x=0,y=0,z=0;
+  for(const unit of cluster){x+=unit.x;y+=unit.y??0;z+=unit.z}
+  x/=cluster.length;y/=cluster.length;z/=cluster.length;
+  let spread=0;
+  for(const unit of cluster)spread=Math.max(spread,Math.hypot(unit.x-x,unit.z-z));
+  zones.push({x,y,z,radius:Math.min(80,Math.max(40,spread+30)),count:cluster.length});
+ }
+ return zones;
+}
+
+function inPoliceChaseZone(x,z,y,zones,pad=0){
+ for(const zone of zones){
+  if(Math.abs((y??0)-zone.y)>5)continue;
+  if(Math.hypot(x-zone.x,z-zone.z)<zone.radius+pad)return zone;
+ }
+ return null;
+}
+
+function approachingPoliceChase(x,z,y,dx,dz,zones,buffer=18){
+ let hold=Infinity,inside=false;
+ for(const zone of zones){
+  if(Math.abs((y??0)-zone.y)>5)continue;
+  const toX=zone.x-x,toZ=zone.z-z,d=Math.hypot(toX,toZ);
+  if(d<zone.radius)inside=true;
+  if(d<.01||d>=zone.radius+buffer)continue;
+  if((toX*dx+toZ*dz)/d>.2)hold=Math.min(hold,d-zone.radius);
+ }
+ return {hold,inside};
+}
+
 // Directed lane segments. Keep simulation local, and recycle only outside view.
 function manhattanTraffic(streets,random,makeCar){
  const links=new Map(),tiles=new Map(),cars=[];
@@ -64,8 +134,29 @@ function manhattanTraffic(streets,random,makeCar){
   e.opposite=out.find(a=>a.r===e.r);
   e.signal=out.some(a=>Math.abs(a.dx*e.dz-a.dz*e.dx)>.5);
  }
- let lastX=Infinity,lastZ=Infinity,nextSpawn=0,seeds=[];
- function spawn(px,pz){
+ let lastX=Infinity,lastZ=Infinity,nextSpawn=0,seeds=[],showcaseSeeded=false;
+ function seedShowcase(px,pz){
+  const candidates=[];
+  const tx=Math.floor(px/200),tz=Math.floor(pz/200);
+  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+   for(const e of tiles.get(key(tx+dx,tz+dz))||[]){
+    if(e.r.len<30||!e.next.length||e.cars.size)continue;
+    const offset=laneCenter(e.r,0);
+    const u=e.r.len*.52;
+    const x=e.x+e.dx*u-e.dz*offset,z=e.z+e.dz*u+e.dx*offset;
+    const distance=Math.hypot(x-px,z-pz);
+    if(distance>=22&&distance<=72)candidates.push({e,u,x,z,offset,distance});
+   }
+  }
+  candidates.sort((a,b)=>a.distance-b.distance);
+  for(const [index,{e,u,x,z,offset}] of candidates.slice(0,5).entries()){
+   if(cars.some(car=>Math.hypot(car.x-x,car.z-z)<9))continue;
+   const car=Object.assign(makeCar(index===2?1:0),{e,u,x,z,offset,speed:6,top:11,lane:0,yaw:Math.atan2(e.dx,-e.dz),wait:0});
+   e.cars.add(car);
+   cars.push(car);
+  }
+ }
+ function spawn(px,pz,police=[],chaseZones=[]){
   if(Math.hypot(px-lastX,pz-lastZ)>90){
    lastX=px;lastZ=pz;seeds=[];
    for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++)
@@ -77,12 +168,19 @@ function manhattanTraffic(streets,random,makeCar){
    const offset=laneCenter(e.r,0);
    const x=e.x+e.dx*u-e.dz*offset,z=e.z+e.dz*u+e.dx*offset,d=Math.hypot(x-px,z-pz);
    if(d<76||d>655||e.cars.size)continue;
+   if(chaseZones.length&&inPoliceChaseZone(x,z,0,chaseZones,16))continue;
+   if(police.some(unit=>Math.abs((unit.y??0))<2.5&&Math.hypot(unit.x-x,unit.z-z)<8))continue;
    const car=Object.assign(makeCar(),{e,u,x,z,speed:9,top:9+random()*5,lane:0,yaw:Math.atan2(e.dx,-e.dz),wait:0,offset});
    e.cars.add(car);cars.push(car);
   }
  }
  return (dt,px,py,pz,t,player,draw,inCamera)=>{
-  if(t>=nextSpawn){spawn(px,pz);nextSpawn=t+.22}
+  if(player?.fifthPreview&&!showcaseSeeded){
+   showcaseSeeded=true;
+   seedShowcase(px,pz);
+  }
+  const police=policeUnits(player),chaseZones=policeChaseZones(player,police);
+  if(t>=nextSpawn){spawn(px,pz,police,chaseZones);nextSpawn=t+.22}
   for(let i=cars.length-1;i>=0;i--){
    const c=cars[i],e=c.e,remaining=e.r.len-c.u,d2=(px-c.x)**2+(pz-c.z)**2;
    if(c.onPursuit||c.returnAt||d2>800**2||c.wait>3&&d2>190**2&&!inCamera?.(c.x,.9,c.z,3)){e.cars.delete(c);cars.splice(i,1);continue}
@@ -95,15 +193,25 @@ function manhattanTraffic(streets,random,makeCar){
    let gap=red&&remaining>=stop-.001?remaining-stop:Infinity;
    if(!e.next.length)gap=Math.min(gap,remaining-3);
    // Commit to an exit before entering the junction so a queue can hold
-   // us at the line, even when the signal turns green.
+   // us at the line, even when the signal turns green. Avoid exits into a chase.
+   const exitCongested=n=>chaseZones.length>0&&(
+    !!inPoliceChaseZone(n.x+n.dx*Math.min(20,n.r.len),n.z+n.dz*Math.min(20,n.r.len),0,chaseZones)||
+    !!inPoliceChaseZone(n.x+n.dx*Math.min(40,n.r.len),n.z+n.dz*Math.min(40,n.r.len),0,chaseZones)
+   );
+   if(c.exit&&remaining>=stop-.001&&e.next.length>1&&exitCongested(c.exit)){
+    const clear=e.next.filter(n=>!exitCongested(n));
+    if(clear.length)c.exit=clear[Math.floor(random()*clear.length)];
+   }
    if(!c.exit&&remaining<30&&e.next.length){
-    const straight=e.next.find(n=>n.r.name===e.r.name);
-    c.exit=straight&&random()<.72?straight:e.next[Math.floor(random()*e.next.length)];
+    const clear=chaseZones.length?e.next.filter(n=>!exitCongested(n)):e.next;
+    const pool=clear.length?clear:e.next;
+    const straight=pool.find(n=>n.r.name===e.r.name);
+    c.exit=straight&&random()<.72?straight:pool[Math.floor(random()*pool.length)];
    }
    const exit=remaining>=stop-.001?c.exit:null;
    let right=Infinity,left=Infinity,pass=false,pedestrianGap=Infinity;
    let behindStopped=null,rearRoom=Infinity,rightRearClear=true,leftRearClear=true;
-   function avoid(x,z,clearance=5.8,speed=0,onFoot=false,stopped=false){
+   function avoid(x,z,clearance=5.8,speed=0,onFoot=false,stopped=false,latClear=2.3){
     if(stopped){
      const along=(x-c.x)*e.dx+(z-c.z)*e.dz,side=(z-c.z)*e.dx-(x-c.x)*e.dz;
      const lateral=side+c.offset+(c.drift||0);
@@ -119,17 +227,17 @@ function manhattanTraffic(streets,random,makeCar){
     }
     if(exit){
      const ex=x-exit.x,ez=z-exit.z,u=ex*exit.dx+ez*exit.dz;
-     if(u>=0&&u<clearance+4&&Math.abs(ex*exit.dz-ez*exit.dx)<2.6&&speed<2)
+     if(u>=0&&u<clearance+4&&Math.abs(ex*exit.dz-ez*exit.dx)<Math.max(2.6,latClear)&&speed<2)
       limitGap(remaining-stop);
     }
     const dx=x-c.x,dz=z-c.z,along=dx*e.dx+dz*e.dz;
     if(along>=35||along<=-Math.max(clearance+1,5+(speed-c.speed)*1.45))return;
     const lateral=dz*e.dx-dx*e.dz;
-    if(along<=0&&Math.abs(lateral)<3)rearRoom=Math.min(rearRoom,-along-clearance);
-    if(along>0&&Math.abs(lateral)<2.3)limitGap(along-clearance);
+    if(along<=0&&Math.abs(lateral)<Math.max(3,latClear+.5))rearRoom=Math.min(rearRoom,-along-clearance);
+    if(along>0&&Math.abs(lateral)<latClear)limitGap(along-clearance);
     if(!multi)return;
     const across=lateral+c.offset+(c.drift||0);
-    const rightLane=Math.abs(across-lane)<2.3,leftLane=Math.abs(across+lane)<2.3;
+    const rightLane=Math.abs(across-lane)<latClear,leftLane=Math.abs(across+lane)<latClear;
     if(along<=0){
      if(rightLane)rightRearClear=false;
      if(leftLane)leftRearClear=false;
@@ -153,11 +261,19 @@ function manhattanTraffic(streets,random,makeCar){
    if(parked&&Math.abs(parked.y??0)<2.5)avoid(parked.x,parked.z,5.8,0,false,true);
    if(d2<250**2)for(const w of player?.wrecks||[])if(Math.abs(w.y)<2)avoid(w.x,w.z,5.8,0,false,true);
    function yieldTo(unit){
-    if(!unit||Math.abs(unit.y??0)>2.5||Math.hypot(unit.x-c.x,unit.z-c.z)>=28)return;
-    avoid(unit.x,unit.z);
-    if((unit.x-c.x)*e.dx+(unit.z-c.z)*e.dz<0)gap=Math.min(gap,4);
+    if(!unit||Math.abs(unit.y??0)>2.5||Math.hypot(unit.x-c.x,unit.z-c.z)>=35)return;
+    const {along:clearance,lat}=policeBoxClearance(unit,e.dx,e.dz);
+    avoid(unit.x,unit.z,clearance,0,false,false,lat);
+    const ahead=(unit.x-c.x)*e.dx+(unit.z-c.z)*e.dz;
+    const lateral=(unit.z-c.z)*e.dx-(unit.x-c.x)*e.dz;
+    if(ahead>-.8&&ahead<=0&&Math.abs(lateral)<lat)gap=0;
+    else if(ahead<0)gap=Math.min(gap,4);
    }
-   yieldTo(player?.ambulance);yieldTo(player?.responder);
+   yieldTo(player?.ambulance);
+   for(const unit of police)yieldTo(unit);
+   const chase=chaseZones.length?approachingPoliceChase(c.x,c.z,0,e.dx,e.dz,chaseZones,18):{hold:Infinity,inside:false};
+   c.chaseHold=chase.hold>=-2&&chase.hold<=2;
+   if(chase.hold>=-2&&chase.hold<18)gap=Math.min(gap,Math.max(0,chase.hold));
    for(const a of e.cars)if(a!==c)avoid(a.x,a.z,5.8,a.speed,false,a.disabled||a.driverLeft||a.damageParts?.flat);
    if(c.around&&e.opposite)for(const a of e.opposite.cars)avoid(a.x,a.z,6);
    if(c.exit)for(const a of c.exit.cars)avoid(a.x,a.z,5.8,a.speed,false,a.disabled||a.driverLeft||a.damageParts?.flat);
@@ -201,7 +317,8 @@ function manhattanTraffic(streets,random,makeCar){
    const steering=Math.abs(offset-c.offset)>.12;
    const yielding=c.towYield||c.alert?.speed===0;
    const canDrive=!flat&&!c.disabled&&!c.driverLeft&&!c.pullOver;
-   const target=!canDrive?0:Math.min(yielding?(steering?2:0):c.alert?.speed??Infinity,c.around?5:c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
+   const chaseCap=chase.inside?6:Infinity;
+   const target=!canDrive?0:Math.min(chaseCap,yielding?(steering?2:0):c.alert?.speed??Infinity,c.around?5:c.top,Math.sqrt(9*Math.max(0,brakingGap)),remaining<10?8:Infinity);
    c.speed+=clamp(target-c.speed,-dt*(flat?c.damageParts.drag:10),dt*3.4);
    if(c.speed<=pedestrianYieldSpeed)gap=brakingGap;
    let travel=Math.min(dt*c.speed,Math.max(0,gap));

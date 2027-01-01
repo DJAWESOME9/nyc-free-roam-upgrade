@@ -265,6 +265,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   guests.push(visitor);
   motion.push((t,dt)=>{
    if(!visitor.hp){
+    person.rotation.z=0;
     person.rotation.x=T.MathUtils.smoothstep(t-visitor.downAt,0,.38)*1.52;
     person.userData.update(t,dt,0);return;
    }
@@ -275,6 +276,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
     person.userData.update(t,dt,0,0,{stagger:.85*recoil});return;
    }
    person.rotation.z=0;
+   if(person.userData.threatened){person.userData.update(t,dt,0);return}
    if(person.userData.held){person.userData.update(t,dt,0);return}
    if(person.userData.flee){
     person.rotation.y=PI;person.position.z+=dt*4.8;
@@ -337,6 +339,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
  function checkout(x,y,z,side,cashierX,floorY,uniform){
   const cashier=guest(cashierX,floorY,z,0,side*PI/2,['','','STAFF',uniform,0x1b2534,0xffdc85,'apron']);
   cashier.name='Store clerk';
+  cashier.userData.storeClerk=true;
   const drawer=new T.Mesh(new T.BoxGeometry(.46,.13,.62),new T.MeshStandardMaterial({color:ink}));
   drawer.position.set(x,y+.065,z);scene.add(drawer);
   box(x-.13*side,y+.13,z,.18,.035,.52,0x65727a);
@@ -348,9 +351,9 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   const ear=new T.Vector3();
   let age=Infinity;
   const setEmpty=empty=>drawer.position.x=x-(empty?.23:0)*side;
-  registers.push({id:registers.length,x,y:floorY,z,side,setEmpty,take(){setEmpty(true);age=0}});
+  registers.push({id:registers.length,x,y:floorY,z,side,cashier,setEmpty,take(){setEmpty(true);age=0}});
   motion.push((t,dt)=>{
-   if(age>=4.5)return;
+   if(age>=4.5||cashier.userData.shotDown){phone.visible=false;return;}
    age+=dt;
    const duck=T.MathUtils.smoothstep(age,0,.25)*(1-.5*T.MathUtils.smoothstep(age,.45,1.1))*(1-T.MathUtils.smoothstep(age,4.1,4.5));
    const call=T.MathUtils.smoothstep(age,.45,1.1)*(1-T.MathUtils.smoothstep(age,4.1,4.5));
@@ -489,8 +492,9 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
   let target=null;
   const targets=response?.squad.length?[...guests,...response.squad.map(person=>({person,hp:person.userData.shotState.hp,response}))]:guests;
   for(const visitor of targets){
-   const {person,hp}=visitor,pos=person.position;
-   if(!hp||!person.visible)continue;
+   const {person}=visitor,pos=person.position;
+   const hp=person.userData.shotHP??visitor.hp;
+   if(!hp||!person.visible||person.userData.shotDown)continue;
    box.min.set(pos.x-.31,pos.y+.06,pos.z-.27);
    box.max.set(pos.x+.31,pos.y+1.85,pos.z+.27);
    if(!ray.intersectBox(box,point))continue;
@@ -500,13 +504,15 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    if(!impact)impact=new T.Vector3();
    impact.copy(point);
   }
+  if(!power)return target?.person;
   if(target){
    const height=impact.y-target.person.position.y;
    const damage=power*(height>1.52?1.6:height<.72?.8:1);
    if(target.response)return {point:impact,person:target.person,down:response.hit(target.person,damage)};
-   target.hp=Math.max(0,target.hp-damage);
+   target.hp=Math.max(0,(target.person.userData.shotHP??target.hp)-damage);
+   target.person.userData.shotHP=target.hp;
    target.shotAt=t;target.bumpAt=t;target.force=.4;target.dx=ray.direction.x*.36;target.dz=ray.direction.z*.36;
-   if(!target.hp)target.downAt=t;
+   if(!target.hp){target.downAt=t;target.person.userData.shotDown=true;target.person.userData.surrender=false;}
    return {point:impact,person:target.person,down:!target.hp};
   }
   return impact&&{point:impact};
@@ -574,7 +580,7 @@ function roomScene(place,floor,style,top=0,serviceCar=null){
    drawBayVehicle(truck,pose.truckOffset,0,0,()=>renderer.render(scene,camera));
   });
  }
- const api={compose:null,onWalkerBump:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,registers,go,here,arrive,nearExit,openExit,preview,blocksSound,shotImpact,renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
+ const api={compose:null,onWalkerBump:null,lift:elevator,aboard:()=>!!elevator&&elevator.inside(x,z),pose:()=>({x,y,z,yaw,pitch,aft:elevator?z-elevator.back:0}),board(a,from){x=a.x;z=elevator.back+a.aft;yaw=a.yaw;pitch=a.pitch;y=0;forward=side=0;elevator.arrive(from)},scene,directory,registers,go,here,arrive,nearExit,openExit,preview,blocksSound,shotImpact,aimTarget:(camera,range)=>shotImpact(camera,range),renderDelivery,driveOut,echo:mall?'hall':layout.echo,get speed(){return walkSpeed},get exiting(){return exiting},store:layout.store,walkable:(X,Z)=>walkHeight(X,Z,0)!==null,get level(){return Math.round(y/6)},get location(){return {x,y,z,yaw}},
   restorePose(pose){
    if(!pose)return;
    const {x:X,y:Y,z:Z,yaw:heading,pitch:look}=pose;

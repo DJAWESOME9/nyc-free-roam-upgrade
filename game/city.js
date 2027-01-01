@@ -741,5 +741,5 @@ function createCity(scene,renderer,atmos) {
   }else if(Math.abs(bx-DX/2)<1.6||Math.abs(bz-DZ/2)<1.6)return 'gravel';
   return 'grass';
  }
- return {shore,props,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,nearest,obstacle,onLand,crossing,district,colliders};
+ return {shore,props,chunks,groundMap:mat.uniforms.groundMap.value,flights,forest,rails,rampPaths,highway,trees,roads,streets,updates,intersections,blocks,segments,land,bridges,landmarks,ground,groundSurface,inShop:shops.inside,leaveShop:shops.leave,nearbyRegister:shops.nearbyRegister,storeCombat:shops.combatRoom,nearest,obstacle,onLand,crossing,district,colliders};
 }

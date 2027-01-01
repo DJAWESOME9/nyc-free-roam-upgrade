@@ -57,5 +57,5 @@ function weatherSystem(scene,camera,atmosphere){
   }
   buffer.needsUpdate=true;
  }
- return {advance,next,drawRain};
+ return {advance,next,drawRain,streaks};
 }

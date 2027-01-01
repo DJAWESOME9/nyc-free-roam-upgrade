@@ -1,6 +1,69 @@
 'use strict';
 // A passenger lift you walk into and ride. It stands at the back of the room, in
 // the same spot on every floor, so floors can be swapped while the doors are shut.
+// Shared elevator audio (door slide, ride hum, arrival ding).
+// Silenced immediately via window.liftSyncAudio(audible) from game.js syncActivityAudio().
+const liftAudio=(()=>{
+ let ctx=null,master=null,hum=null,humGain=null,noiseBuf=null,allowed=true,lastHum=0;
+ function ensure(){
+  if(!allowed)return null;
+  if(ctx)return ctx;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return null;
+  try{
+   ctx=new AC();master=ctx.createGain();master.gain.value=.28;master.connect(ctx.destination);
+   noiseBuf=ctx.createBuffer(1,ctx.sampleRate*.6,ctx.sampleRate);
+   const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*.6;
+   hum=ctx.createOscillator();hum.type='triangle';hum.frequency.value=62;
+   const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=160;
+   humGain=ctx.createGain();humGain.gain.value=0;
+   hum.connect(lp);lp.connect(humGain);humGain.connect(master);hum.start();
+  }catch(_){ctx=null}
+  return ctx;
+ }
+ function sync(audible){
+  allowed=!!audible;
+  if(!ctx)return;
+  if(master)master.gain.setTargetAtTime(allowed?.28:0,ctx.currentTime,.03);
+  if(!allowed&&humGain)humGain.gain.setTargetAtTime(0,ctx.currentTime,.02);
+ }
+ window.liftSyncAudio=sync;
+ return {
+  sync,
+  door(opening){
+   const c=ensure();if(!c)return;
+   if(c.state==='suspended')c.resume().catch(()=>{});
+   const src=c.createBufferSource();src.buffer=noiseBuf;
+   const bp=c.createBiquadFilter();bp.type='bandpass';bp.frequency.setValueAtTime(opening?420:320,c.currentTime);bp.Q.value=1.4;
+   const g=c.createGain();g.gain.setValueAtTime(0,c.currentTime);
+   g.gain.linearRampToValueAtTime(.18,c.currentTime+.06);
+   g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.42);
+   src.connect(bp);bp.connect(g);g.connect(master);src.start();src.stop(c.currentTime+.45);
+  },
+  hum(on){
+   if(!on&&!ctx)return;
+   const c=ensure();if(!c||!humGain)return;
+   if(c.state==='suspended'&&on)c.resume().catch(()=>{});
+   const target=on?.14:0;
+   if(Math.abs(target-lastHum)<.001)return;
+   lastHum=target;
+   humGain.gain.setTargetAtTime(target,c.currentTime,.08);
+  },
+  ding(){
+   const c=ensure();if(!c)return;
+   if(c.state==='suspended')c.resume().catch(()=>{});
+   const t=c.currentTime;
+   for(const [freq,delay,dur] of [[880,0,.55],[1174.66,.12,.7]]){
+    const o=c.createOscillator(),g=c.createGain();
+    o.type='sine';o.frequency.value=freq;
+    g.gain.setValueAtTime(0,t+delay);
+    g.gain.linearRampToValueAtTime(.22,t+delay+.015);
+    g.gain.exponentialRampToValueAtTime(.0008,t+delay+dur);
+    o.connect(g);g.connect(master);o.start(t+delay);o.stop(t+delay+dur+.05);
+   }
+  }
+ };
+})();
 function roomLift(k,D,floor,top){
  const {scene,box,walls,wall,sign,brass,ink}=k;
  const back=-D+.32,front=back+2.5,half=1.3,base=0;
@@ -64,16 +127,21 @@ function roomLift(k,D,floor,top){
   },
   update(x,z,dt){
    const want=!ride&&Math.abs(x)<2&&z>back&&z<front+2.6;
+   const prevOpen=open;
    open=Math.max(0,Math.min(1,open+(want?1:-1)*dt*1.9));
+   if((prevOpen<=.02&&open>.02)||(prevOpen>=.98&&open<.98))liftAudio.door(open>prevOpen);
    let result=0,shake=0;
    if(ride&&ride.wait){
-    if(!open&&!sent){sent=true;result=ride.to;return {swap:result}}
+    if(!open&&!sent){sent=true;result=ride.to;liftAudio.hum(true);return {swap:result}}
    }else if(ride){
+    liftAudio.hum(true);
     ride.time+=dt;
     const f=Math.min(1,ride.time/ride.length),n=Math.round(ride.from+(ride.to-ride.from)*f*f*(3-2*f));
     show(n,f<1?(ride.to>ride.from?'▲':'▼'):'');
     shake=Math.sin(ride.time*31)*.008*Math.sin(Math.PI*f);
-    if(f>=1)ride=null;
+    if(f>=1){ride=null;liftAudio.hum(false);liftAudio.ding();}
+   }else{
+    liftAudio.hum(false);
    }
    place();
    return {shake};

@@ -554,6 +554,7 @@ function heistFloor(k,place,D){
   const o=guest(x,0,z,0,PI+turn);people.push(o);return o;
  });
  const clerk=guest(facing*checkout[0],0,D-(shop?checkout[1]+1.23:6.38),0,PI,['','','STAFF',bank?0x235367:gems?0x402d46:0x657382,0x1b2534,0xffdc85,bank||gems?'suit':'apron']);
+ clerk.name='Store clerk';clerk.userData.storeClerk=true;
  const cashierFights=arms&&random()<.42;
  let cashierGun=null,cashierFlash=null;
  if(arms){
@@ -722,9 +723,9 @@ function heistFloor(k,place,D){
   o.rotation.order='YXZ';o.rotation.x=down?-PI/2+.04:0;o.position.y=down?.2:0;
  }
  return {exit,points,response,clerk,hostages,drill,cashierFights,cashierGun,cashierFlash,
-  inSight:camera=>cashierInSight(camera,clerk,people,k.walls),
+  inSight:camera=>clerk.visible&&!clerk.userData.shotDown&&cashierInSight(camera,clerk,people,k.walls),
   aimedAt:(camera,o)=>aimingAt(camera,o.position,k.walls),
-  down:o=>stand(o,true),
+  down:o=>{stand(o,true);if(o===clerk){o.userData.shotDown=true;o.userData.surrender=false}},
   rise:o=>{stand(o,false);o.userData.surrender=false},
   focus(a,alarm=false){
   marker.visible=!!a;
@@ -736,7 +737,7 @@ function heistFloor(k,place,D){
   exitLight.intensity=a===exit?5:0;
   if(a===clerk.position)marker.position.set(a.x,2.2,a.z);
  },panic(){
-  clerk.userData.surrender=true;
+  if(!clerk.userData.shotDown)clerk.userData.surrender=true;
   for(const o of hostages)stand(o,true);
  }};
 }
@@ -1518,7 +1519,7 @@ function heistSystem(api){
   restock(h);
   radio(h.big?'VINCE':'YOU',h.big?'This is the one. Everybody down, then the vault.':'Down! Everybody down. Phones on the floor!');
   const till=h.store.points[0];
-  h.task={a:till,seconds:h.rush?.01:3.5,clerk:!h.rush};
+  if(h.store.clerk.userData.shotHP===undefined&&!h.store.clerk.userData.shotDown)h.task={a:till,seconds:h.rush?.01:3.5,clerk:!h.rush};
  }
  const room4=(h,a)=>a.got>0||a.slots+h.used<=6;
  const collectible=(h,a)=>(!h.silent||a.accessDoor)&&!a.taken&&room4(h,a)&&(!a.accessDoor||a.accessDoor.open);
@@ -1628,24 +1629,26 @@ function heistSystem(api){
   h.cashierFireAt=h.elapsed+1.45;h.cashierFlashUntil=h.elapsed+.09;
   cashierFlash.visible=true;api.gunshot(p);api.hurt(13,v);
  }
- function hitCashier(){
+ function hitCashier(impact){
+  const store=api.room?.store;
+  if(!store||impact.person!==store.clerk)return;
   const h=run;
-  if(!h||h.phase!=='collect'||!h.store.cashierGun?.visible||h.cashierDown)return false;
-  const {store}=h;
-  if(!store.aimedAt(api.camera,store.clerk))return false;
-  h.cashierHits=(h.cashierHits||0)+1;
+  if(!h||h.phase==='escape')return;
+  if(h.phase==='approach')start(h);
+  if(h.silent)detectBurglary(h,'Gunfire reported');
+  if(h.task?.clerk)h.task=null;
   h.cashierFireAt=h.elapsed+.95;
-  if(h.cashierHits<2){flash(h,'Cashier staggered');return true}
-  h.cashierDown=true;
-  store.cashierFlash.visible=store.cashierGun.visible=store.clerk.userData.armed=false;
-  store.down(store.clerk);
-  flash(h,'Cashier down');
-  return true;
+  h.cashierDown=impact.down;
+  if(impact.down){
+   store.clerk.userData.counterCrouch=0;
+   if(store.cashierGun)store.cashierFlash.visible=store.cashierGun.visible=store.clerk.userData.armed=false;
+  }
+  flash(h,impact.down?'Cashier down':'Cashier wounded');
  }
  function cashierEscape(h,dt){
   const {store}=h,clerk=store.clerk,v=clerk.position;
   const exit={x:store.exit.x,z:store.exit.z+.9};
-  if(h.cashierCalled||h.task?.clerk)return;
+  if(h.cashierDown||h.cashierCalled||h.task?.clerk)return;
   const aimed=store.aimedAt(api.camera,clerk);
   if(aimed){
    h.cashierNerve=0;clerk.userData.surrender=true;
@@ -1784,7 +1787,7 @@ function heistSystem(api){
    selected:store?.points.indexOf(h.selected),
    task:h.task?{...h.task,a:store.points.indexOf(h.task.a)}:null,
    hero:h.hero?{left:h.hero.left,held:h.hero.held,index:store.hostages.indexOf(h.hero.o)}:null,
-   clerk:store?{position:store.clerk.position.toArray(),yaw:store.clerk.rotation.y,armed:!!store.cashierGun?.visible}:null,
+   clerk:store?{position:store.clerk.position.toArray(),yaw:store.clerk.rotation.y,armed:!!store.cashierGun?.visible,hp:store.clerk.userData.shotHP}:null,
    response:h.response?store.response.snapshot():null};
  }
  function restore(saved){
@@ -1828,6 +1831,7 @@ function heistSystem(api){
    if(o){h.hero={o,left:saved.hero.left,held:saved.hero.held};store.rise(o)}
    if(saved.clerk){
     store.clerk.position.fromArray(saved.clerk.position);store.clerk.rotation.y=saved.clerk.yaw;
+    store.clerk.userData.shotHP=saved.clerk.hp;
     if(h.cashierDown)store.down(store.clerk);
     if(h.cashierCalled)store.clerk.visible=false;
     if(store.cashierGun)store.cashierGun.visible=store.clerk.userData.armed=saved.clerk.armed;
