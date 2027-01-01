@@ -31,6 +31,15 @@ function boot(){
   escapeCard.hidden=!progress;
   if(!progress)return;
   const [grip,total,deadline,duration]=progress;
+  // Stunned in an officer's hands: the wheel only shows the recovery, and input does nothing.
+  const stunned=t<(grip.stunnedUntil||0),label=escapeCard.querySelector('.escapeLabel'),text=stunned?'Stunned':'Break free';
+  if(label.textContent!==text)label.textContent=text;
+  escapeCard.classList.toggle('stunned',stunned);escapeButton.disabled=stunned;
+  if(stunned){
+   escapeCard.style.setProperty('--fill',clamp((t-grip.stunnedFrom)/(grip.stunnedUntil-grip.stunnedFrom),0,1)+'turn');
+   escapeCard.style.setProperty('--time','1turn');escapeCard.classList.remove('urgent');escapeKey.textContent='';
+   return;
+  }
   const pressure=grip.taps>=total?total:escapePressure(grip,t);
   const timeLeft=clamp((deadline-t)/duration,0,1);
   escapeCard.style.setProperty('--fill',pressure/total+'turn');
@@ -48,6 +57,8 @@ function boot(){
   updateEscapeCard();
  }
  escapeButton.addEventListener('click',tryEscape);
+ // Stunned and free: any quick tap or click helps shake it off.
+ window.addEventListener('pointerdown',()=>{if(p.restrained==='Stunned'&&!p.paused)pursuit.resist()},true);
  function updateArrestVisuals(){
   updateEscapeCard();
   const cuffed=!!p.cuffed&&p.mode===0&&p.health>0;
@@ -1208,6 +1219,7 @@ function boot(){
    e.preventDefault();
   }
   if(p.restrained&&code==='KeyG'&&!p.paused&&!e.repeat){tryEscape();return}
+  if(p.restrained==='Stunned'&&code==='Space'&&!p.paused){e.preventDefault();if(!e.repeat)pursuit.resist();return}
   if((p.restrained||p.knockdown)&&p.mode===0&&!['Escape','KeyP','KeyM'].includes(code))return;
   if(p.paused&&($('shade').classList.contains('timeOpen')||$('shade').classList.contains('helicopterShopOpen')||e.target?.classList?.contains('placeCategory')||e.target?.classList?.contains('metroSearch'))){
    if(code==='Escape')ui.show('');

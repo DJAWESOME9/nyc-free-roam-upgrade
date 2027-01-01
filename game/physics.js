@@ -209,8 +209,11 @@ function createPhysics(city,p,life,callbacks={}) {
       p.knockdown=max(0,p.knockdown-dt);
       dir=turn=strafe=0;boost=jump=false;
     }
+    if(p.groggy>.5)jump=false;
     if(jump&&p.grounded){p.vy=4.35;p.grounded=false;p.landing=0}
     let paceLimit=boost?8.25+(p.fit||0)*.4:2.75;
+    // Legs are slow to come back after a stun.
+    if(p.groggy)paceLimit*=1-.65*p.groggy;
     if(walkingTarget&&p.grounded){
       const {x,z,fx,fz,ped,speed=0}=walkingTarget;
       const dx=x-p.x,dz=z-p.z,distance=hypot(dx,dz)||.001;
