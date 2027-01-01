@@ -2000,7 +2000,7 @@ function freeLife(ctx){
    });
    b.dataset.gear=i;b.setAttribute('aria-pressed',String(i===(motion?.next??data.gear)));
    b.classList.toggle('chosen',i===(motion?.next??data.gear));
-   const info=owned?cap?data.mag[i]+' / '+data.reserve[i]:i?'Equip':'Holster':fee(price);
+   const info=owned?cap?(data.mag[i]??0)+' / '+(data.reserve[i]??0):i?'Equip':'Holster':fee(price);
    b.innerHTML=silhouette(i)+'<strong>'+name+'</strong><small>'+info+'</small>';
    b.title=descriptions[i];b.setAttribute('aria-label',name+' · '+descriptions[i]+' · '+info);
   }
@@ -2479,7 +2479,7 @@ function freeLife(ctx){
   projectiles(dt,t);
   poseWeapons(foot,t);
   if(!ammo.hidden){
-   const count=motion?(motion.kind==='draw'?'Drawing':motion.next?'Swapping':'Holstering'):!i?'Hold '+controls.name('KeyQ'):i===1?'Melee':loading?'Reloading '+Math.floor(100*(1-loading/reloadDuration()))+'%':data.mag[i]+' / '+data.reserve[i];
+   const count=motion?(motion.kind==='draw'?'Drawing':motion.next?'Swapping':'Holstering'):!i?'Hold '+controls.name('KeyQ'):i===1?'Melee':loading?'Reloading '+Math.floor(100*(1-loading/reloadDuration()))+'%':(data.mag[i]??0)+' / '+(data.reserve[i]??0);
    if(ammoCount.textContent!==count)ammoCount.textContent=count;
   }
   queued=false;
