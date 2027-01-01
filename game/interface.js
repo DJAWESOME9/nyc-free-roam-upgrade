@@ -235,8 +235,11 @@ function makeInterface(city,p,actions){
   if(p.mode===1){
    const damage=p.crashDamage;
    let state=p.workName||garageCars[p.carStyle||0].name;
-   if(p.disabled)state='Disabled';
+   if(p.heat?.fireAt!=null)state='On fire';
+   else if(p.disabled)state=p.wreckKind==='steam'?'Overheated':p.wreckKind==='seized'?'Engine seized':p.wreckKind==='structural'?'Totaled':'Disabled';
+   else if(p.fuelLeak)state='Fuel leak';
    else if(p.flatTires)state='Flat tires';
+   else if(p.radiatorLeak)state='Radiator leak';
    else if(damage?.engine>.28)state='Engine damage';
    else if(damage&&Math.abs(damage.fl-damage.fr)>.24)state='Steering damage';
    else if(damage&&Math.max(damage.fl,damage.fr,damage.rl,damage.rr)>.24)state='Suspension damage';

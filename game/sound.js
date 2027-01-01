@@ -798,6 +798,29 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
   function lockClick(){
     if(on&&ctx&&bus)accent('triangle',1420,730,.075,.075,0,.004);
   }
+  function doorRip(){
+    if(!audible)return;
+    // Metallic latch pop, hurried hinge swing, and bang against the check strap.
+    accent('bandpass',2280,680,.28,.075,0,.0018,2.1);
+    accent('triangle',690,260,.16,.065,0,.0015);
+    accent('bandpass',1080,460,.15,.22,.035,.018,1.9);
+    accent('lowpass',620,95,.36,.16,.24,.003,.8);
+    accent('sine',118,52,.22,.15,.24,.004);
+  }
+  function bodyThud(strength=.85){
+    if(!audible)return;
+    const v=limit(strength);
+    accent('lowpass',460,82,.56*v,.22,0,.004,.65);
+    accent('sine',112,44,.34*v,.19,0,.005);
+    accent('bandpass',1340,420,.26*v,.16,.018,.006,1.1);
+    accent('highpass',2600,1150,.11*v,.24,.032,.01,.7);
+  }
+  function scuffle(strength=.65){
+    if(!audible)return;
+    const v=limit(strength);
+    accent('bandpass',1180,490,.19*v,.12,0,.006,1.4);
+    accent('lowpass',480,150,.16*v,.10,.01,.005,.7);
+  }
   function smashGlass(){if(on&&ctx&&bus)glassTick(.83)}
   let ferryGuardSource;
   function ferryGuard(line,origin,listener){
@@ -807,5 +830,5 @@ function soundEngine(cityAudio, soundBlocked, soundSpace, soundSurface, activity
     if(played)ferryGuardSource=voice;
     return played;
   }
-  return {vehicleHiss,ferryGuard,walkerLine,clerkLine,lockClick,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
+  return {vehicleHiss,ferryGuard,walkerLine,clerkLine,lockClick,doorRip,bodyThud,scuffle,smashGlass,say,react,fareVoice,pickpocketVoice,tune,volume,update,toggle,wake,hit,gunshot,policeRadio,bulletImpact,garbageImpact,crashImpact,blast,honk,remoteHorn,line,playerLine,remoteLine,updateSpatialVoices,updateWorldSounds};
 }

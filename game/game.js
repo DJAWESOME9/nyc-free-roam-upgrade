@@ -326,8 +326,22 @@ function boot(){
   models[1].userData.damageHit(localX,localZ,strength,glassShock,null,profile);
   if(strength>.3&&p.mode===1&&riding())thrown=true;
   fx.spark(x,y,z,vx,vy,vz,Math.min(1,Math.max(strength*1.25,(profile?.scrape||0)*.5)));
-  if(strength>.16&&!(riding()||p.workRig))fx.engineSmoke(x,y+.25,z,vx*.25,vz*.25,strength>.5?'fire':'steam',Math.min(1,.35+strength));
-  if(glassShock>.22&&!(riding()||p.workRig))fx.glass(x,y+.38,z,vx,vz,Math.min(1,glassShock*1.15));
+  if(!(riding()||p.workRig)){
+   const front=localZ< -0.9,rearQuarter=Math.abs(localX)>.5&&localZ>.9;
+   if(front&&strength>=.14)p.radiatorLeak=true;
+   if(rearQuarter&&strength>=.34){
+    if(p.fuelLeak)vehicleDamage.ignite(p,t,2.2);
+    else{p.fuelLeak=true;notifyPlayer('Fuel tank leaking')}
+   }
+   if(front&&strength>=.45&&(p.fuelLeak||(p.crashDamage?.engine||0)>=.78&&Math.random()<.35)){
+    vehicleDamage.ignite(p,t,4.5);
+   }
+   if(strength>.16){
+    const stage=p.heat?.fireAt!=null?'fire':localZ< -0.7?'steam':'smoke';
+    fx.engineSmoke(x,y+.25,z,vx*.25,vz*.25,stage,Math.min(1,.35+strength));
+   }
+   if(glassShock>.22)fx.glass(x,y+.38,z,vx,vz,Math.min(1,glassShock*1.15));
+  }
   if(hit.impactKind!=='garbage')sound.crashImpact(impactSpeed,slide,riding()||p.workRig?0:glassShock);
   shake=Math.max(shake,Math.min(.25,.038+strength*.48));
  }
@@ -431,7 +445,7 @@ function boot(){
  };
  function parkCurrentCar(){
   world.rememberCar();
-  parkedCar=p.parkedVehicle={x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,fuelLeak:!!p.fuelLeak,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
+  parkedCar=p.parkedVehicle={x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,fuelLeak:!!p.fuelLeak,radiatorLeak:!!p.radiatorLeak,wreckKind:p.wreckKind||null,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
  }
  let parkedCar=null,transfer=null;
  function nearCar(){
@@ -464,7 +478,7 @@ function boot(){
    return;
   }
   if(!enter&&(!p.grounded||Math.abs(p.speed)>(forcedSide?1.5:1)))return notifyPlayer('Stop before getting out');
-  const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,fuelLeak:!!p.fuelLeak,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
+  const car=enter?parkedCar:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,damage:p.damage,crashDamage:p.crashDamage,heat:p.heat,burnUntil:p.burnUntil,burned:p.burned,disabled:p.disabled,flatTires:p.flatTires,tireMask:p.tireMask||0,fuelLeak:!!p.fuelLeak,radiatorLeak:!!p.radiatorLeak,wreckKind:p.wreckKind||null,tilt:p.tilt,roll:p.roll,plate:p.vehiclePlate};
   const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
   const preferred=enter&&((p.x-car.x)*c+(p.z-car.z)*s)>0?1:-1;
   // Try the doors, then other spots around the car, then the doors again ignoring
@@ -521,6 +535,10 @@ function boot(){
   scene.remove(runner.o);runner=null;p.jackGrapple=0;
   models[1].userData.door(0,0);
   selectCar(jack.style,jack.theft?.cruiser);
+  if(jack.parked){
+   models[1].userData.repair();
+   for(const hit of jack.dents||[])models[1].userData.damageHit(...hit);
+  }
   p.stolen=jack.theft;parkedCar=p.parkedVehicle=jack.parked;
   if(parkedCar){
    p.vehiclePlate=parkedCar.plate||p.vehiclePlate;
@@ -546,6 +564,11 @@ function boot(){
    driver.jack.car.jacking=false;driver.jack.car.returnAt=Infinity;
    driver.jack=null;p.jackGrapple=0;
    p.stolen=pursuit.reportCarjacking(driver,t);
+   // Fighters broke free before they could be thrown — shove them back stumbling on their feet.
+   driver.stumble={age:0,dx:driver.dx,dz:driver.dz};
+   driver.fleeing=false;
+   sound.scuffle(.85);
+   shake=Math.max(shake,.09);
    if(driver.playerPose){
     avatar.position.copy(driver.playerPose);
     avatar.rotation.y=driver.playerYaw;
@@ -593,13 +616,123 @@ function boot(){
   return true;
  }
  const jackGrip=new T.Vector3();
+ function throwDirection(car,side,elevated){
+  const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
+  const startX=car.x+side*1.94*c,startZ=car.z+side*1.94*s;
+  const candidates=elevated
+   ?[[-s,c],[s,-c]]
+   :[[side*c*.90-s*.44,side*s*.90+c*.44],[side*c,side*s],[side*c*.90+s*.44,side*s*.90-c*.44],[-s,c],[s,-c]];
+  let best=candidates[0],bestDist=-1;
+  for(const [dx,dz] of candidates){
+   let clear=0;
+   for(let d=.25;d<=3.8;d+=.25){
+    const nx=startX+dx*d,nz=startZ+dz*d;
+    if(!allowed(nx,nz,.36)||seatFooting(nx,nz,car.y)===null||city.obstacle(nx,nz,.3)>car.y+.45)break;
+    clear=d;
+   }
+   if(clear>bestDist){bestDist=clear;best=[dx,dz];if(clear>=3.25)break;}
+  }
+  return {dx:best[0],dz:best[1]};
+ }
+ function stepThrownDriver(item,dt){
+  const state=item.thrown,o=item.o;
+  if(!state)return false;
+  state.age+=dt;
+  const {dx,dz}=state;
+  const stepDist=state.speed*dt;
+  if(stepDist>.0001){
+   const nx=o.position.x+dx*stepDist,nz=o.position.z+dz*stepDist;
+   const foot=seatFooting(nx,nz,state.floor);
+   if(foot!==null&&allowed(nx,nz,.36)&&city.obstacle(nx,nz,.3)<state.floor+.45){
+    o.position.x=nx;o.position.z=nz;state.floor=foot;
+   }else{
+    state.speed*=.2;
+   }
+  }
+  o.rotation.order='YXZ';
+  const faceYaw=state.heading+Math.PI;
+  if(state.phase==='air'){
+   state.vy-=11.5*dt;
+   state.height+=state.vy*dt;
+   if(state.height<=0&&state.vy<0){
+    state.height=0;state.vy=0;
+    state.phase='skid';state.skidAge=0;
+    state.body.landing=state.age;
+    state.speed*=.72;
+    sound.bodyThud(.92);
+    if(Math.hypot(p.x-o.position.x,p.z-o.position.z)<9)shake=Math.max(shake,.11);
+   }
+   o.position.y=state.floor+state.height;
+   o.rotation.x=0;o.rotation.z=0;o.rotation.y=-faceYaw;
+   o.userData.update(t,dt,0);
+   const airBlend=T.MathUtils.smoothstep(state.age,0,.22);
+   o.userData.jackThrowPose(1-airBlend*.45,state.side,state.age*1.4);
+   o.userData.collapse(state.age,state.floor,faceYaw,0,state.heading,null,state.body,clamp(airBlend*.85,0,.85));
+   return true;
+  }
+  if(state.phase==='skid'){
+   state.skidAge+=dt;
+   state.speed*=Math.exp(-dt*4.8);
+   o.position.y=state.floor;
+   o.rotation.x=0;o.rotation.z=0;o.rotation.y=-faceYaw;
+   o.userData.update(t,dt,0);
+   o.userData.collapse(state.age,state.floor,faceYaw,0,state.heading,null,state.body,1);
+   if(state.skidAge>.42||state.speed<.32){
+    state.phase='ground';state.groundAge=0;state.speed=0;
+   }
+   return true;
+  }
+  if(state.phase==='ground'){
+   state.groundAge+=dt;
+   o.position.y=state.floor;
+   o.rotation.x=0;o.rotation.z=0;o.rotation.y=-faceYaw;
+   o.userData.update(t,dt,0);
+   o.userData.collapse(state.age,state.floor,faceYaw,0,state.heading,null,state.body,1);
+   if(state.groundAge>.38){
+    state.phase='rise';state.riseAge=0;
+   }
+   return true;
+  }
+  // Scramble back up onto their feet and sprint away.
+  state.riseAge+=dt;
+  const rise=clamp(state.riseAge/.48,0,1);
+  const weight=1-T.MathUtils.smoothstep(rise,0,1);
+  o.position.y=state.floor;
+  o.rotation.x=0;o.rotation.z=0;o.rotation.y=-faceYaw;
+  o.userData.update(t,dt,0);
+  if(weight>.005)o.userData.collapse(state.age,state.floor,faceYaw,0,state.heading,null,state.body,weight);
+  if(rise>=1){
+   o.rotation.x=0;o.rotation.z=0;
+   item.thrown=null;item.fleeing=true;
+   item.dx=dx;item.dz=dz;
+  }
+  return true;
+ }
  function animateJackApproach(dt){
   const {car,side,x,z,start,driver}=transfer,avatar=models[0];
   const smooth=T.MathUtils.smoothstep,age=t-start+1.35;
-  const walk=smooth(age,0,.42),open=smooth(age,.36,.75);
-  const rise=smooth(age,.64,1.27),pull=smooth(age,.72,1.12);
+  const walk=smooth(age,0,.36);
+  const rawOpen=smooth(age,.34,.62);
+  const stopWave=age>.56?Math.sin((age-.56)*28)*Math.exp(-(age-.56)*9):0;
+  const doorAngle=clamp(1.18*rawOpen+.19*stopWave,0,1.42);
+  transfer.openAngle=doorAngle;
+  if(age>=.34&&!transfer.rippedDoor){
+   transfer.rippedDoor=true;
+   sound.doorRip();
+   shake=Math.max(shake,.11);
+  }
   const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
-  const lateral=-.34+.34*Math.max(open,pull),rear=.39-.37*open+.87*pull;
+  const fighter=!!driver.jack;
+  const grab=smooth(age,.56,.74);
+  const yank=smooth(age,.68,1.05);
+  const follow=fighter?0:smooth(age,1.05,1.28)*(1-smooth(age,1.26,1.35));
+  const recoil=fighter?smooth(age,1.00,1.30):0;
+  if(age>=.66&&!transfer.grabbedDriver){
+   transfer.grabbedDriver=true;
+   sound.scuffle(fighter?.78:.82);
+  }
+  const lateral=-.34+.34*Math.max(rawOpen,grab)+(fighter?0:.18*yank-.10*follow);
+  const rear=.39-.37*rawOpen+.68*yank+.26*recoil-.34*follow;
   const goalX=x+side*c*lateral-s*rear;
   const goalZ=z+side*s*lateral+c*rear;
   const ax=mix(transfer.fromX,goalX,walk),az=mix(transfer.fromZ,goalZ,walk);
@@ -607,29 +740,71 @@ function boot(){
   const previous=transfer.jackPose;
   if(ay!==null)avatar.position.set(ax,ay,az);
   else if(previous)avatar.position.set(previous.x,previous.y,previous.z);
-  models[1].userData.door(side,1.09*open);
+  models[1].userData.door(side,doorAngle);
   models[1].userData.doorGrip(jackGrip);
-  const dx=mix(car.x,x,.35+.65*rise)+s*.24*rise;
-  const dz=mix(car.z,z,.35+.65*rise)-c*.24*rise;
-  driver.o.position.set(dx,seatFooting(dx,dz,car.y)??car.y,dz);
-  driver.o.rotation.y=-car.yaw-side*rise*1.42;
-  driver.o.userData.update(t,dt,1.1*Math.sin(Math.PI*rise));
-  driver.o.userData.seatPose(1-rise,side,0);
-  driver.o.sockets.chest.rotation.z=-side*.26*Math.sin(Math.PI*rise);
 
-  const target=jackGrip.lerp(driver.o.sockets.chest.getWorldPosition(aim),smooth(age,.68,.84));
+  let target;
+  if(!fighter&&age>=1.05){
+   if(!transfer.thrown){
+    transfer.thrown=true;
+    const {dx,dz}=throwDirection(car,side,driver.elevated);
+    driver.dx=dx;driver.dz=dz;
+    driver.thrown={
+     phase:'air',age:0,dx,dz,side,
+     speed:driver.elevated?4.6:5.5,
+     vy:1.45,
+     height:clamp(driver.o.position.y-car.y,.08,.22),
+     heading:Math.atan2(dx,-dz),
+     floor:seatFooting(driver.o.position.x,driver.o.position.z,car.y)??car.y,
+     body:{strength:.78,landing:0}
+    };
+    sound.scuffle(.96);
+    shake=Math.max(shake,.10);
+   }
+   stepThrownDriver(driver,dt);
+   target=driver.o.sockets.chest.getWorldPosition(aim);
+  }else{
+   // Keep the driver seated until after the door begins ripping open (0.56s).
+   const rise=fighter?smooth(age,.62,1.22):smooth(age,.56,1.05);
+   const dx=mix(car.x,x,.35+.65*rise)+s*(fighter?.14:.26)*rise;
+   const dz=mix(car.z,z,.35+.65*rise)-c*(fighter?.14:.26)*rise;
+   driver.o.position.set(dx,seatFooting(dx,dz,car.y)??car.y,dz);
+   driver.o.rotation.order='YXZ';
+   driver.o.rotation.x=0;driver.o.rotation.z=0;
+   driver.o.rotation.y=-car.yaw-side*rise*(fighter?1.52:1.25);
+   driver.o.userData.update(t,dt,fighter?.85*Math.sin(Math.PI*rise):0);
+   driver.o.userData.seatPose(1-rise,side,0);
+   if(fighter){
+    // Fighters resist the yank, brace their feet, and shove free — never thrown.
+    const brace=smooth(age,.68,1.02);
+    const shove=smooth(age,1.00,1.28);
+    if(age>=1.02&&!transfer.shovedBack){
+     transfer.shovedBack=true;
+     sound.scuffle(.85);
+     shake=Math.max(shake,.07);
+    }
+    driver.o.userData.bracePose(brace,side,shove);
+   }else{
+    const drag=smooth(age,.66,1.05);
+    driver.o.position.y+=.16*Math.sin(Math.PI*drag);
+    driver.o.userData.jackThrowPose(drag,side,age);
+   }
+   target=jackGrip.lerp(driver.o.sockets.chest.getWorldPosition(aim),smooth(age,.62,.76));
+  }
+
   const facing=-Math.atan2(target.x-avatar.position.x,avatar.position.z-target.z);
   const turn=T.MathUtils.euclideanModulo(facing-transfer.fromYaw+Math.PI,Math.PI*2)-Math.PI;
   avatar.rotation.y=transfer.fromYaw+turn*walk;
   avatar.visible=true;
   avatar.userData.update(t,dt,previous&&dt?Math.min(4,avatar.position.distanceTo(previous)/dt):0);
-  const handle=smooth(age,.18,.42)*(1-smooth(age,.70,.85));
-  const tug=smooth(age,.67,.86)*(1-smooth(age,1.13,1.35));
+  const handle=smooth(age,.16,.36)*(1-smooth(age,.64,.76));
+  const tug=smooth(age,.62,.78)*(1-smooth(age,1.20,1.35));
   const chest=avatar.sockets.chest;
-  chest.rotation.x-=.40*handle+.22*tug;
-  chest.rotation.y+=side*.32*tug;
-  avatar.userData.reachFor(target,side,Math.max(handle,tug));
-  avatar.userData.reachFor(target,-side,.75*tug);
+  chest.rotation.x-=.40*handle+.26*tug-.24*recoil+.34*follow;
+  chest.rotation.y+=side*(.42*yank*(1-recoil)+.55*follow);
+  chest.rotation.z+=-side*.14*yank;
+  avatar.userData.reachFor(target,side,Math.max(handle,tug*(1-recoil)));
+  avatar.userData.reachFor(target,-side,.82*tug*(1-recoil));
   (transfer.jackPose??=new T.Vector3()).copy(avatar.position);
   transfer.jackYaw=avatar.rotation.y;
  }
@@ -652,14 +827,15 @@ function boot(){
   }
   if(transfer.driver?.jack&&wrestleDriver(transfer.driver,dt))return;
   if(transfer.driver){
-   transfer.driver.fleeing=true;transfer.driver=null;
+   if(!transfer.driver.thrown&&!transfer.driver.stumble)transfer.driver.fleeing=true;
+   transfer.driver=null;
    if(start===transfer.start)beginJackEntry(avatar);
    return;
   }
-  const {fromX,fromZ,jackPose,jackYaw}=transfer;
+  const {fromX,fromZ,jackPose,jackYaw,openAngle}=transfer;
   const u=clamp((t-start)/.95,0,1),f=enter?1-u:u;
   const step=T.MathUtils.smoothstep(f,.14,.86),approach=T.MathUtils.smoothstep(u,0,.32);
-  models[1].userData.door(side,1.09*(jackPose?1-T.MathUtils.smoothstep(u,.5,1):Math.sin(Math.PI*f)));
+  models[1].userData.door(side,(openAngle||1.09)*(jackPose?1-T.MathUtils.smoothstep(u,.5,1):Math.sin(Math.PI*f)));
   avatar.visible=f>.24;
   const bend=1-T.MathUtils.smoothstep(f,.34,.84);
   avatar.userData.seatPose?.(bend,side,Math.sin(Math.PI*f));
@@ -752,25 +928,33 @@ function boot(){
   const a=jackable();if(!a)return;
   const cruiser=a.police||!a.car;
   const {x,z,yaw}=a,car=a.car||a,old=parkedCar,oldTheft=p.stolen,was=p.carStyle||0,c=Math.cos(yaw),s=Math.sin(yaw);
+  const oldDents=models[1].userData.dentsLog.slice();
   // Keep the body you saw: SUVs stay SUVs, sedans and taxis become the sedan.
   // The garage choice is not saved over, so your own car is still yours.
   selectCar(car.kind===2?2:5,cruiser);
   // The model is shared by every car of this shape, so clear the last one's dents.
   models[1].userData.repair();
-  const parts=car.damageParts,engine=Math.max(0,1-(parts?.engine??85)/85);
-  const wear=Math.max(0,1-(parts?.body??car.maxHP??150)/(car.maxHP??150));
+  const parts=car.damageParts,maxHP=car.maxHP??150,engine=Math.max(0,1-(parts?.engine??85)/85);
+  const wear=Math.max(0,1-(parts?.body??car.hp??maxHP)/maxHP);
   const tireMask=[-1,1,-2,2].reduce((mask,id,i)=>mask|(parts?.tires.has(id)?1<<i:0),0);
+  if(parts?.dents?.length)for(const hit of parts.dents)models[1].userData.damageHit(...hit);
+  else if(parts?.dent)models[1].userData.damageHit(parts.dent.x,parts.dent.z,parts.dent.strength,0);
   const index=life.nearby.indexOf(a);
   life.nearby.splice(index,1);
   parkedCar=p.parkedVehicle={x,y:a.y,z,yaw,damage:wear,crashDamage:engine?{engine,fl:0,fr:0,rl:0,rr:0}:null,
-   heat:car.heat,burnUntil:car.burnUntil,disabled:!!car.disabled,burned:false,flatTires:!!tireMask,tireMask,fuelLeak:!!car.fuelLeak,tilt:0,roll:0};
+   heat:car.heat,burnUntil:car.burnUntil,disabled:!!car.disabled,burned:false,flatTires:!!tireMask,tireMask,fuelLeak:!!car.fuelLeak,radiatorLeak:!!car.radiatorLeak,wreckKind:car.wreckKind||null,tilt:0,roll:0};
   models[1].position.set(x,parkedCar.y,z);models[1].rotation.set(0,-yaw,0);models[1].visible=true;
   car.plate??=cruiser?'NYC '+(81+(car.index??6)):'NYC '+(1300+Math.floor(Math.random()*5400));
   p.vehiclePlate=parkedCar.plate=car.plate;models[1].userData.setPlate?.(car.plate);
   if(!cruiser&&car.col!=null)models[1].userData.paint(car.col?.getHex?.()??car.col);
   switchSeat(true);
   if(!transfer){
-   selectCar(was,oldTheft?.cruiser);p.stolen=oldTheft;p.vehiclePlate=old?.plate||p.vehiclePlate;models[1].userData.setPlate?.(oldTheft?.replacementPlate||p.vehiclePlate,!!oldTheft?.replacementPlate);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;
+   selectCar(was,oldTheft?.cruiser);
+   if(old){
+    models[1].userData.repair();
+    for(const hit of oldDents)models[1].userData.damageHit(...hit);
+   }
+   p.stolen=oldTheft;p.vehiclePlate=old?.plate||p.vehiclePlate;models[1].userData.setPlate?.(oldTheft?.replacementPlate||p.vehiclePlate,!!oldTheft?.replacementPlate);parkedCar=p.parkedVehicle=old;models[1].visible=!!old;
    life.nearby.splice(index,0,a);return;
   }
   car.speed=0;
@@ -791,11 +975,11 @@ function boot(){
   o.rotation.y=-yaw;
   scene.add(o);
   const elevated=city.crossing(x,z)||city.highway(x,z,a.y);
-  runner={o,dx:elevated?-s:side*c,dz:elevated?c:side*s,time:0,fleeing:false};
+  runner={o,dx:elevated?-s:side*c,dz:elevated?c:side*s,time:0,fleeing:false,elevated:!!elevated};
   transfer.driver=runner;transfer.start=t+1.35;transfer.fromYaw=-p.yaw;
   if(car.jackFights??=Math.random()<.4){
    car.jacking=true;
-   runner.jack={car,parked:old,theft:oldTheft,style:was};runner.taps=0;
+   runner.jack={car,parked:old,theft:oldTheft,style:was,dents:oldDents};runner.taps=0;
   }else{
    car.returnAt=Infinity;p.stolen=pursuit.reportCarjacking(runner,t);
   }
@@ -803,18 +987,35 @@ function boot(){
  function run(dt){
   if(!runner)return;
   if(transfer?.driver===runner)return;
+  if(runner.thrown){stepThrownDriver(runner,dt);return}
+  if(runner.stumble){
+   const st=runner.stumble,o=runner.o;
+   st.age+=dt;
+   const speed=3.4*Math.max(0,1-st.age/.55);
+   const nx=o.position.x+st.dx*speed*dt,nz=o.position.z+st.dz*speed*dt;
+   const ny=seatFooting(nx,nz,o.position.y);
+   if(ny!==null&&allowed(nx,nz,.36)&&city.obstacle(nx,nz,.3)<o.position.y+.45){
+    o.position.set(nx,ny,nz);
+   }
+   o.rotation.order='YXZ';o.rotation.x=0;o.rotation.z=0;
+   o.rotation.y=-Math.atan2(-st.dx,st.dz);
+   o.userData.update(t,dt,speed);
+   o.sockets.chest.rotation.x+=.28*Math.sin(Math.PI*clamp(st.age/.55,0,1));
+   if(st.age>=.55){runner.stumble=null;runner.fleeing=true;}
+   return;
+  }
   if(!runner.fleeing){scene.remove(runner.o);runner=null;return}
   const {o}=runner;runner.time+=dt;
   // Angle away from the door and keep the fleeing driver on walkable ground.
   for(const turn of [0,.72,-.72,1.45,-1.45,2.2,-2.2]){
    const c=Math.cos(turn),s=Math.sin(turn),dx=runner.dx*c-runner.dz*s,dz=runner.dx*s+runner.dz*c;
-   const x=o.position.x+dx*dt*4.6,z=o.position.z+dz*dt*4.6;
+   const x=o.position.x+dx*dt*4.9,z=o.position.z+dz*dt*4.9;
    const y=seatFooting(x,z,o.position.y);
    if(y===null||Math.hypot(x-p.x,z-p.z)<.85)continue;
    if(p.mode===1&&Math.abs((x-p.x)*Math.cos(p.yaw)+(z-p.z)*Math.sin(p.yaw))<1.3&&
       Math.abs((z-p.z)*Math.cos(p.yaw)-(x-p.x)*Math.sin(p.yaw))<2.65)continue;
    o.position.set(x,y,z);o.rotation.y=-Math.atan2(dx,-dz);
-   o.userData.update(t,dt,4.6);break;
+   o.userData.update(t,dt,4.9);break;
   }
   if(runner.time>7){scene.remove(o);runner=null}
  }
@@ -1028,7 +1229,7 @@ function boot(){
   p.ride=null;ferry.update(t,p);
   clear();history.length=0;recordAt=t;shake=0;p.recoverIn=0;
   delayedSteer=0;missiles.clear();physics.reset();fx.clear();
-  p.heat=null;p.burnUntil=0;p.burned=false;p.fuelLeak=false;p.lastLeak=null;
+  p.heat=null;p.burnUntil=0;p.burned=false;p.fuelLeak=false;p.radiatorLeak=false;p.wreckKind=null;p.lastLeak=null;
   if(p.lifeMode&&p.mode===1&&!parkedCar)world.restoreCar();
   else if(!parkedCar&&!p.lifeMode)models[1].userData.repair();
   models.forEach((m,i)=>m.visible=i===p.mode||i===1&&!!parkedCar);
@@ -1075,7 +1276,7 @@ function boot(){
   if(transfer&&!force)return;
   if(!force&&!world.job&&p.health&&!p.crashed&&!p.ride){
    if(n===0&&p.mode===1)return switchSeat(false);
-   if(n===1&&parkedCar&&p.mode===0)return switchSeat(true);
+   if(n===1&&p.mode===0)return switchSeat(true);
   }
   if(!p.health||p.crashed)return;
   if(force&&transfer){if(runner?.jack)cancelJack();models[1].userData.door(0,0);transfer=null}
@@ -1297,7 +1498,7 @@ function boot(){
   if(p.boat&&!p.paused){e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space'].includes(code)){keys.add(code);return}if(e.repeat||bounty.key(code)||boats.key(code))return}
   if(p.skate&&!p.paused){e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(code)){keys.add(code);return}if(e.repeat||bounty.key(code)||skate.key(code))return}
   if(casino.active){e.preventDefault();if(!e.repeat)casino.key(code);return}
-  if(!e.repeat&&!p.paused&&!p.boat&&(bounty.key(code)||casino.key(code)||boats.key(code)||skate.key(code)))return;
+  if(!e.repeat&&!p.paused&&!p.boat&&!p.skate&&(bounty.key(code)||casino.key(code)||boats.key(code)||skate.key(code)))return;
   if(e.repeat||world.key(code))return;
   if(code=='Escape'||code=='KeyP'){pickpocket.close();ui.show(p.paused||(p.mapOpen&&code=='Escape')?'':'pause');return}
   if(code==='Slash'){e.preventDefault();ui.toggle('controls');return}
@@ -1789,6 +1990,7 @@ function boot(){
    input.lift=clamp(input.lift*(1-.22*amount)+bob*.31*amount,-1,1);
   }
  }
+ let aimTurn=false;
  function advance(dt){
   const dir=clamp(down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+stickY,-1,1),turn=clamp(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')+stickX,-1,1),boost=down('ShiftLeft','ShiftRight');
   const input={dir,turn,boost,brake:down('Space'),lift:down('KeyE','Space')-down('KeyQ','ControlLeft','KeyF'),jump:queuedJump};
@@ -1801,6 +2003,7 @@ function boot(){
   if(casino.active){queuedJump=false;Object.assign(input,{dir:0,turn:0,boost:false,brake:false,lift:0,jump:false})}
   const yawBefore=p.yaw;
   const desktopWalk=mouse.desktop&&p.mode===0&&!p.chute;
+  const armedFoot=p.mode===0&&!p.chute&&!p.knockdown&&!p.restrained&&!casino.active&&!!models[0].userData.armed;
   if(desktopWalk){
    input.dir=Math.min(1,Math.hypot(dir,turn));input.turn=0;
   }
@@ -1815,13 +2018,36 @@ function boot(){
   if(desktopWalk&&input.dir&&!p.knockdown){
    const view=p.yaw+p.orbit;
    const heading=view+Math.atan2(turn,dir);
-   p.yaw=wrap(p.yaw+wrap(heading-p.yaw)*(1-Math.exp(-16*dt)));
+   const targetYaw=armedFoot?view:heading;
+   p.yaw=wrap(p.yaw+wrap(targetYaw-p.yaw)*(1-Math.exp(-16*dt)));
+   if(armedFoot){
+    const delta=wrap(view-p.yaw);
+    if(Math.abs(delta)>1.05)p.yaw=wrap(view-Math.sign(delta)*1.05);
+   }
    p.orbit=wrap(view-p.yaw);
    // Movement follows the camera while the avatar turns toward the new heading.
    const speed=input.dir,offset=heading-p.yaw;
    input.dir=speed*Math.cos(offset);
    input.strafe=speed*Math.sin(offset);
-  }
+   aimTurn=false;
+  }else if(armedFoot){
+   const view=p.yaw+p.orbit;
+   const delta=wrap(view-p.yaw);
+   // Turn-in-place: allow a small torso twist, then pivot the hips to follow.
+   // Clamp within the torso limit so a quick 180° flick keeps the gun on target.
+   if(Math.abs(delta)>.58)aimTurn=true;
+   if(aimTurn&&(desktopWalk||!turn)){
+    p.yaw=wrap(p.yaw+delta*(1-Math.exp(-12*dt)));
+    if(Math.abs(wrap(view-p.yaw))<.05)aimTurn=false;
+   }
+   const clamped=wrap(view-p.yaw);
+   if(Math.abs(clamped)>1.05){
+    p.yaw=wrap(view-Math.sign(clamped)*1.05);
+    aimTurn=true;
+   }
+   p.orbit=wrap(view-p.yaw);
+  }else aimTurn=false;
+  if(armedFoot)models[0].userData.aimYaw=clamp(wrap(p.orbit),-1.15,1.15);
   input.walkingTarget=pickpocket.walkingTarget;
   const steps=Math.ceil(dt*120);
   for(let i=0;i<steps&&!p.crashed;i++){
@@ -1849,8 +2075,9 @@ function boot(){
   }
   const {enter,car,eye,orientation,fov,start}=transfer;
   if(transfer.driver){
-   const avatar=models[0],view=-avatar.rotation.y;
-   frameCamera({...p,x:avatar.position.x,z:avatar.position.z,view:view+transfer.side*.65,yaw:view,orbit:0,pitch:0,close:false});
+   const avatar=models[0],target=transfer.driver.o.position,view=-avatar.rotation.y;
+   const focusX=mix(avatar.position.x,target.x,.26),focusZ=mix(avatar.position.z,target.z,.26);
+   frameCamera({...p,x:focusX,z:focusZ,view:view+transfer.side*.68,yaw:view,orbit:0,pitch:0,zoom:1.08,close:false});
    const blend=1-T.MathUtils.smoothstep(t-start+1.35,0,.48);
    camera.position.lerp(eye,blend);camera.quaternion.slerp(orientation,blend);
    camera.fov=mix(fov,camera.fov,1-blend);camera.updateProjectionMatrix();
@@ -1885,7 +2112,7 @@ function boot(){
  }
  let camReach=1,camStamp=-1;
  function frameCamera(p){
-  if(p.skate&&deathAt===null)return skate.frame(camera);
+  if(p.skate&&deathAt===null&&!models[0].userData.armed)return skate.frame(camera);
   if(p.boat)return boats.frame(camera);
   if(p.ride?.ferry){
    if(p.close){
@@ -2101,10 +2328,19 @@ function boot(){
     car.lastLeak={x:tx,y,z:tz};
    }else if(!prev)car.lastLeak={x:tx,y,z:tz};
   }else if(car.lastLeak)car.lastLeak=null;
-  if(!car.damage&&car.fuelLeak)car.fuelLeak=false;
-  const before=car.heat?.fireAt;
+  if(!car.damage&&(car.fuelLeak||car.radiatorLeak||car.wreckKind)){
+   car.fuelLeak=car.radiatorLeak=false;car.wreckKind=null;car.lastLeak=null;
+  }
+  const beforeFire=car.heat?.fireAt,beforeKind=car.wreckKind;
   const destroyed=vehicleDamage.heat(car,t,life.vehicleFX,x,y,z,yaw,car.damage||0,car.crashDamage?.engine||0);
-  if(before==null&&car.heat?.fireAt!=null&&occupied)notifyPlayer('Engine hissing · Stop and get out');
+  if(occupied){
+   if(beforeFire==null&&car.heat?.fireAt!=null)notifyPlayer(car.fuelLeak?'Fuel fire · Get out now':'Engine fire · Get out now');
+   else if(beforeKind!==car.wreckKind){
+    if(car.wreckKind==='steam')notifyPlayer('Radiator blown · Engine overheated');
+    else if(car.wreckKind==='seized')notifyPlayer('Engine seized · Car disabled');
+    else if(car.wreckKind==='structural')notifyPlayer('Chassis wrecked · Car disabled');
+   }
+  }
   if(!destroyed)return;
   life.wrecks.destroy(x,y,z,yaw,'player',t,models[1]);
   models[1].visible=false;

@@ -279,13 +279,13 @@ function createImpactFX(scene,city,onBlast) {
   }
   function engineSmoke(x,y,z,vx,vz,stage,level){
     group.visible=true;
-    const fire=stage==='fire';
+    const fire=stage==='fire',smoke=stage==='smoke';
     const spread=.09+.36*(fire?level:0);
     x+=range(-spread,spread);z+=range(-spread,spread);
-    const jet=puff(x,y,z,vx*.23+range(-.24,.24),fire?range(1.5,2.9):range(.65,1.45),
-      vz*.23+range(-.24,.24),.16+.26*level,(fire?1.15:.72)+level*.95,
-      fire?range(1.15,1.95):range(.53,1.18),fire?soot:mist,.29+.44*level);
-    if(!fire){jet.drag=1.9;return}
+    const jet=puff(x,y,z,vx*.23+range(-.24,.24),fire?range(1.5,2.9):smoke?range(.95,1.8):range(.65,1.45),
+      vz*.23+range(-.24,.24),.16+.26*level,(fire?1.15:smoke?.95:.72)+level*.95,
+      fire?range(1.15,1.95):smoke?range(.9,1.65):range(.53,1.18),fire?soot:smoke?warm:mist,.29+.44*level);
+    if(!fire){jet.drag=smoke?1.65:1.9;return}
     puff(x,y-.08,z,vx*.12,range(.82,1.6)+level,vz*.12,
       .19+.24*level,.34+.76*level,.27+.32*level,warm,.8,.72+level*.43);
     if(level>.45&&random()<level)tracer(x,y+.36,z,range(-1.6,1.6)+vx*.12,range(2,4.5),

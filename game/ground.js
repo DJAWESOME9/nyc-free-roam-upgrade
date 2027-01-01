@@ -1773,28 +1773,86 @@
         shade.visible=false;
       }
     };
-    root.userData.skatePose=(front,back,crouch,lean,kick,step)=>{
+    root.userData.skatePose=(front,back,crouch,lean,kick,step,aimOffset=null)=>{
       strideFrame.rotation.y=0;
       // The face is on -z, so bending forward over the board is a negative pitch.
       // Leaning into turns is done by the caller, which rolls the whole rider.
+      const {armed,dual,longGun,aimPitch=0,lower=0,loadPose=0,reach=0,throwPose=0}=root.userData;
+      const aiming=aimOffset!==null&&armed;
       hips.position.set(0,.855-crouch,0);
       hips.rotation.set(0,0,0);
-      chest.rotation.set(-.2-crouch*.63,-.28+lean*.16,0,'YXZ');
-      head.rotation.set(.22,-.58-.18*lean,0);
-      const upper=.41235,lower=.39108;
+      chest.rotation.set(-.2-crouch*.63,aiming?-1.25-aimOffset:-.28+lean*.16,0,'YXZ');
+      head.rotation.set(aiming?-chest.rotation.x-aimPitch*.5:.22,aiming?0:-.58-.18*lean,0);
+      const upper=.41235,lowerLen=.39108;
       for(const {s,thigh,shin,foot,arm,elbow,shade} of pairs){
         const target=s>0?front:back;
         const x=(target?.x??s*.108)-hips.position.x-s*.096;
         const y=hips.position.y-.074-(target?.y??(s>0?.17*step:0));
         const z=(target?.z??(s>0?-.13*step:.07))+.045;
-        const down=Math.hypot(y,x),len=clamp(Math.hypot(z,down),.1,upper+lower-.00001);
-        const knee=Math.acos(clamp((len*len-upper*upper-lower*lower)/(2*upper*lower),-1,1));
-        thigh.rotation.set(Math.atan2(-z,down)+Math.atan2(lower*sin(knee),upper+lower*cos(knee))-.04124,0,Math.atan2(x,y),'ZXY');
+        const down=Math.hypot(y,x),len=clamp(Math.hypot(z,down),.1,upper+lowerLen-.00001);
+        const knee=Math.acos(clamp((len*len-upper*upper-lowerLen*lowerLen)/(2*upper*lowerLen),-1,1));
+        thigh.rotation.set(Math.atan2(-z,down)+Math.atan2(lowerLen*sin(knee),upper+lowerLen*cos(knee))-.04124,0,Math.atan2(x,y),'ZXY');
         shin.rotation.x=-knee+.11546;
         foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert();
-        arm.rotation.set(-.13+s*(lean*.37+kick*.47),0,s*(.52+.23*kick)+lean*.24);
-        elbow.rotation.x=.57+.17*kick;
+        const raised=aiming&&(s>0||dual||longGun);
+        if(raised){
+          const liftArm=longGun?(s>0?.52:1.15):1.24;
+          arm.rotation.set(liftArm-aimPitch-chest.rotation.x,longGun&&s<0?-.59:0,longGun?(s>0?-.22:0):s*.071);
+          if(s>0&&throwPose)arm.rotation.x+=1.65*throwPose;
+          elbow.rotation.x=1.66-liftArm;
+          arm.rotation.x=mix(arm.rotation.x,.11,lower)-.48*loadPose;
+          elbow.rotation.x=mix(elbow.rotation.x,.23,lower)+.63*loadPose;
+          arm.rotation.z+=s*(.21*lower-.18*loadPose);
+        }else{
+          arm.rotation.set(-.13+s*(lean*.37+kick*.47),0,s*(.52+.23*kick)+lean*.24);
+          elbow.rotation.x=.57+.17*kick;
+        }
+        if(aiming&&s<0&&!dual){
+          arm.rotation.x=mix(arm.rotation.x,.61,reach);
+          arm.rotation.y=mix(arm.rotation.y,-.78,reach);
+          elbow.rotation.x=mix(elbow.rotation.x,1.02,reach);
+        }
         shade.visible=false;
+      }
+    };
+    // Pulled-out and mid-air flailing posture for non-fighting carjack victims.
+    root.userData.jackThrowPose=(phase,side,flail=0)=>{
+      const k=clamp(phase,0,1),wave=sin(flail*15),counter=cos(flail*11);
+      hips.position.y-=.10*k;
+      chest.rotation.x+=k*(.34+.14*wave);
+      chest.rotation.y+=-side*k*(.38+.22*counter);
+      chest.rotation.z+=-side*k*(.26+.18*wave);
+      head.rotation.x-=.24*k;
+      head.rotation.y+=side*k*(.34+.16*wave);
+      for(const {arm,elbow,thigh,shin,foot,s} of pairs){
+        const lead=s===side;
+        thigh.rotation.x+=k*(lead?.68:.34)+.28*wave*s;
+        thigh.rotation.z+=k*s*(.18+.10*counter);
+        shin.rotation.x-=k*(lead?.92:.58)+.18*abs(wave);
+        foot.quaternion.copy(hips.quaternion).multiply(thigh.quaternion).multiply(shin.quaternion).invert();
+        arm.rotation.x=mix(arm.rotation.x,lead?1.85:.95+.48*wave,k);
+        arm.rotation.z=mix(arm.rotation.z,s*(.82+.32*counter),k);
+        elbow.rotation.x=mix(elbow.rotation.x,lead?.48:.78-.22*wave,k);
+      }
+    };
+    // Fighting drivers plant their feet, twist free of the grab, and shove back.
+    root.userData.bracePose=(weight,side,shove=0)=>{
+      const w=clamp(weight,0,1),push=clamp(shove,0,1);
+      hips.position.y-=w*.07;
+      chest.rotation.x+=w*(-.14+.36*push);
+      chest.rotation.y+=w*side*(.34-.22*push);
+      chest.rotation.z+=-w*side*.12;
+      head.rotation.y-=w*side*.24;
+      for(const {arm,elbow,thigh,shin,foot,s} of pairs){
+        const lead=s===-side;
+        thigh.rotation.x+=w*(lead?.32:.10);
+        thigh.rotation.z+=w*s*.14;
+        shin.rotation.x-=w*(lead?.36:.16);
+        foot.quaternion.copy(hips.quaternion).multiply(thigh.quaternion).multiply(shin.quaternion).invert();
+        arm.rotation.x=mix(arm.rotation.x,(lead?1.18:.92)+.55*push,w);
+        arm.rotation.y=mix(arm.rotation.y,-s*.24,w);
+        arm.rotation.z=mix(arm.rotation.z,s*(.28-.14*push),w);
+        elbow.rotation.x=mix(elbow.rotation.x,mix(.88,.18,push),w);
       }
     };
     // Both actors use the same beat, mirrored across the space between them.
@@ -1995,10 +2053,19 @@
   const vehicleDamage=(()=>{
     const finishes=new Map();
     const paneAxis=new T.Vector3(0,0,1),paneNormal=new T.Vector3();
+    let clock=0;
+    function syncTime(t){if(Number.isFinite(t))clock=t}
     function reset(car,model){
       model.getObjectByName('Impact marks')?.removeFromParent();
       model.rotation.z=0;
-      car.damageParts=null;car.engineOut=false;car.swerve=car.drift=0;car.heat=null;car.burnUntil=car.smokeAt=0;car.fuelLeak=false;car.lastLeak=null;
+      car.damageParts=null;car.engineOut=false;car.swerve=car.drift=0;car.heat=null;car.burnUntil=car.smokeAt=0;car.fuelLeak=false;car.lastLeak=null;car.radiatorLeak=false;car.wreckKind=null;
+    }
+    function ignite(car,t,delay=4.5){
+      if(car.burned)return;
+      car.heat??={started:t,ventAt:t,hissAt:t,fireAt:null};
+      car.heat.fireAt=Math.min(car.heat.fireAt??Infinity,t+delay);
+      car.wreckKind='fire';
+      car.engineOut=car.disabled=true;
     }
     function hit(car,model,x,y,z,power,ems=false){
       const part=car.damageParts??={marks:[],body:car.hp??150,engine:ems?100:85,tires:new Set(),glass:new Set()};
@@ -2066,9 +2133,12 @@
         return crack.level>=1&&!crack.laminated?'Glass shattered':'Glass cracked';
       }
       const motor=z<(ems?-2.04:-1.22)&&y>.28&&y<(ems?1.41:.94);
+      const radiator=motor&&z<(ems?-2.3:-1.55);
       const fuel=!ems&&!motor&&abs(x)>.7&&z>1.05&&z<1.9&&y>.42&&y<.88;
-      if(motor)part.engine-=power;
-      else if(fuel)part.engine-=power*1.25;
+      if(motor){
+        part.engine-=power;
+        if(radiator)car.radiatorLeak=true;
+      }else if(fuel)part.engine-=power*1.25;
       part.body=Math.max(0,part.body-power*(fuel?1.6:ems?(motor?.55:1):model?.5:motor?.85:.5));
       const sidePanel=abs(x)>.81&&abs(z)<2.15;
       const topPanel=!sidePanel&&abs(z)<2.15&&y>.62;
@@ -2079,46 +2149,98 @@
         mark(x,y,z,sidePanel?.025:.076,.058,sidePanel?.082:.032,0x3d4242,.32);
         mark(x,y,z,sidePanel?.031:.041,.031,sidePanel?.044:.039,0x20272a,.32);
       }
-      if(part.engine<=0){car.engineOut=true;if(!model)car.disabled=true}
+      if(part.engine<=0){
+        car.engineOut=true;if(!model)car.disabled=true;
+        car.wreckKind??=car.radiatorLeak?'steam':'seized';
+        if(motor&&(car.fuelLeak||part.engine<=-60)){
+          ignite(car,clock,car.fuelLeak?1.8:4);
+        }
+      }else if(!motor&&!fuel&&part.body<=0){
+        if(!model)car.disabled=true;
+        car.wreckKind??='structural';
+      }
       if(model)car.hp=part.body;
       if(fuel){
-        if(car.fuelLeak){
-          const now=update.towTime||0;
-          car.heat??={started:now,ventAt:now,hissAt:now,fireAt:null};
-          car.heat.fireAt=Math.min(car.heat.fireAt??Infinity,now+.85);
-        }else car.fuelLeak=true;
+        if(car.fuelLeak)ignite(car,clock,.85);
+        else car.fuelLeak=true;
         return 'Fuel tank hit';
       }
       return motor?(car.engineOut?'Engine disabled':'Engine hit'):'Body hit';
     }
     function heat(car,t,fx,x,y,z,yaw,bodyWear,engineWear,engineOffset=1.65){
+      if(Number.isFinite(t))clock=t;
+      if(car.burned)return false;
       const wear=Math.max(bodyWear,engineWear);
-      if(wear<.32||car.burned)return false;
-      const state=car.heat??={started:t,ventAt:t,hissAt:t,fireAt:null};
-      const critical=wear>=.84;
-      if(critical&&state.fireAt===null){
-        state.fireAt=t+4.5;
-        car.engineOut=car.disabled=true;
+      const fire=car.heat?.fireAt!=null;
+      const steam=!!car.radiatorLeak&&engineWear>=.32;
+      const smoking=engineWear>=.55;
+      // Classify wrecked cars once based on what actually failed instead of always burning.
+      if(!fire&&!car.wreckKind&&(wear>=.84||car.disabled||car.engineOut)){
+        if(car.fuelLeak&&engineWear>=.65){
+          ignite(car,t,4.5);
+        }else if(engineWear>=.65||car.engineOut){
+          car.wreckKind=car.radiatorLeak?'steam':'seized';
+          car.engineOut=car.disabled=true;
+        }else{
+          car.wreckKind='structural';
+          car.disabled=true;
+        }
       }
-      const burning=state.fireAt!==null&&t>=state.fireAt;
+      const kind=car.heat?.fireAt!=null?'fire':car.wreckKind;
+      const activeFire=kind==='fire';
+      if(!activeFire&&!steam&&!smoking&&kind!=='steam'&&kind!=='seized')return false;
+      const state=car.heat??={started:t,ventAt:t,hissAt:t,fireAt:null};
+      if(!activeFire&&(kind==='steam'||kind==='seized')&&state.wreckAt==null)state.wreckAt=t;
+      const burning=activeFire&&state.fireAt!==null&&t>=state.fireAt;
       if(burning)car.burnUntil=state.fireAt+5.5;
       if(car.burnUntil&&t>=car.burnUntil)return true;
-      const level=burning?clamp((t-state.fireAt)/5.5,0,1):clamp((wear-.32)/.52,0,1);
+      const age=t-state.started,coolAge=t-(state.wreckAt??t);
       const hoodX=x+sin(yaw)*engineOffset,hoodZ=z-cos(yaw)*engineOffset;
-      if(t>=state.ventAt){
-        state.ventAt=t+(burning?.13-.073*level:.43-.26*level);
-        car.smokeAt=state.ventAt;
-        const speed=car.speed||0;
-        fx?.smoke?.(hoodX,y+.89,hoodZ,speed*sin(yaw),-speed*cos(yaw),burning?'fire':'steam',
-          level*(burning?1:clamp((t-state.started)/.65,.28,1)));
+      const speed=car.speed||0;
+      if(activeFire){
+        const level=burning?clamp((t-state.fireAt)/5.5,0,1):clamp(Math.max(engineWear,.45),0,1);
+        if(t>=state.ventAt){
+          state.ventAt=t+(burning?.13-.073*level:.34-.18*level);
+          car.smokeAt=state.ventAt;
+          fx?.smoke?.(hoodX,y+.89,hoodZ,speed*sin(yaw),-speed*cos(yaw),burning?'fire':car.radiatorLeak?'steam':'smoke',
+            level*(burning?1:clamp(age/.65,.35,1)));
+        }
+        if(t>=state.hissAt){
+          const blastAt=state.fireAt+5.5;
+          const remaining=blastAt-t;
+          const buildup=clamp(1-remaining/5.5,0,1)**2;
+          const damage=clamp((wear-.32)/.52,0,1);
+          state.hissAt=t+.48;
+          fx?.hiss?.(hoodX,y+.89,hoodZ,.18+.3*damage+1.25*buildup,Math.min(1.2,remaining));
+        }
+        return false;
       }
-      if(t>=state.hissAt){
-        const blastAt=state.fireAt===null?Infinity:state.fireAt+5.5;
-        const remaining=blastAt-t;
-        const buildup=clamp(1-remaining/5.5,0,1)**2;
-        const damage=clamp((wear-.32)/.52,0,1);
-        state.hissAt=t+(critical||burning?.48:Math.random()<.16?1.6:.65);
-        fx?.hiss?.(hoodX,y+.89,hoodZ,.14+.34*damage+1.25*buildup,Math.min(1.2,remaining));
+      if(steam||kind==='steam'){
+        // Radiator failure: white steam and a softer hiss that tapers off as the engine cools.
+        const cooling=kind==='steam'?clamp(1-(coolAge-8)/14,0,1):1;
+        if(cooling<=0)return false;
+        const level=clamp((Math.max(engineWear,.5)-.32)/.52,0,1)*cooling;
+        if(t>=state.ventAt){
+          state.ventAt=t+(.52-.24*level+(1-cooling)*.9);
+          car.smokeAt=state.ventAt;
+          fx?.smoke?.(hoodX,y+.89,hoodZ,speed*sin(yaw),-speed*cos(yaw),'steam',
+            level*clamp(age/.65,.28,1));
+        }
+        if(t>=state.hissAt&&cooling>.2){
+          state.hissAt=t+(Math.random()<.2?1.9:.95)+(1-cooling)*1.4;
+          fx?.hiss?.(hoodX,y+.89,hoodZ,(.1+.22*level)*cooling,.7);
+        }
+        return false;
+      }
+      // Seized or heavily worn engine without a radiator leak: dark oil smoke, no hiss or blast.
+      const cooling=kind==='seized'?clamp(1-(coolAge-6)/18,0,1):1;
+      if(cooling<=0)return false;
+      const level=clamp((Math.max(engineWear,.58)-.45)/.55,0,1)*cooling;
+      if(t>=state.ventAt){
+        state.ventAt=t+(.7-.3*level+(1-cooling)*1.1);
+        car.smokeAt=state.ventAt;
+        fx?.smoke?.(hoodX,y+.89,hoodZ,speed*sin(yaw),-speed*cos(yaw),'smoke',
+          .32+.45*level);
       }
       return false;
     }
@@ -2142,7 +2264,7 @@
       d.roll=-.068*d.side*loss;
       d.drag=(1.2+1.1*d.tires.size)*loss+(d.age>.32?(wet?3.7:5.1):0);
     }
-    return {hit,step,reset,heat,heatParts};
+    return {hit,step,reset,heat,heatParts,ignite,syncTime};
   })();
   function createCruiser(unit=0){
     if(!cruiserBody){
@@ -2513,9 +2635,18 @@
       const x=clamp(c*dx+s*dz,-.93,.93),z=clamp(c*dz-s*dx,-2.32,2.25);
       const ruined=damagePart(car,x,.64,z,Math.round(strength*115));
       if(ruined)car.disabled=true;
+      if(z<-1.1&&strength>=.16)car.radiatorLeak=true;
+      const now=Number.isFinite(update.towTime)?update.towTime:0;
+      vehicleDamage.syncTime(now);
+      if(abs(x)>.55&&z>1.0&&strength>=.32){
+        if(car.fuelLeak)vehicleDamage.ignite(car,now,1.6);
+        else car.fuelLeak=true;
+      }
       const previous=car.damageParts.dent;
       if(previous&&Math.hypot(previous.x-x,previous.z-z)<.84)previous.strength=clamp(previous.strength+strength,0,1);
       else if(!previous||strength>previous.strength*.48)car.damageParts.dent={x,z,strength};
+      const dents=car.damageParts.dents??=[];
+      if(dents.length<48)dents.push([x,z,strength,hit.glassShock>0?hit.glassShock:0]);
       if(hit.glassShock>.4){
         const glass=vehicleDamage.hit(car,null,x,1.13,clamp(z,-1.29,1.29),hit.glassShock*42);
         if(glass==='Glass shattered')update.vehicleFX?.glass?.(hit.x,hit.y+.45,hit.z,0,0,.42);
@@ -3783,6 +3914,7 @@
         update.vehicleFX?.explode(x,y,z);
         wrecks.destroy(x,y,z,yaw,car.kind,time,null,car.col);
         car.returnAt=time+24;car.damageParts=null;car.heat=null;car.burnUntil=car.smokeAt=0;
+        car.fuelLeak=car.radiatorLeak=false;car.wreckKind=null;car.lastLeak=null;
         car.pullOver=car.alert=null;car.grievance=0;delete car.driverThreshold;pullingOver.delete(car);
         car.disabled=car.engineOut=car.driverLeft=false;car.drift=car.swerve=0;
         if(car.maxHP)car.hp=car.maxHP;
@@ -3812,7 +3944,7 @@
       }
     }
     update.lootTargets=[];update.patrols=[];update.footTargets=[];update.footAudio=[];update.nearby=nearby;
-    update.targets=targets;update.wrecks=wrecks;
+    update.targets=targets;update.wrecks=wrecks;update.inCamera=inCamera;
     update.missileHit=(v,t,apply,bullet=false,power=20)=>{
       const responder=medical.hit(v,t,apply,bullet,power);
       if(responder){if(apply)update.lastHit=medical.lastHit;return responder}
@@ -3838,9 +3970,10 @@
               if(update.lastHit==='Glass shattered')update.vehicleFX?.glass?.(v.x,v.y,v.z,0,0,.39);
               else if(update.lastHit==='Fuel tank hit'){
                 update.vehicleFX?.spark?.(v.x,v.y,v.z,0,1.2,0,.85);
-                update.vehicleFX?.smoke?.(v.x,v.y+.1,v.z,0,0,'fire',.75);
+                update.vehicleFX?.smoke?.(v.x,v.y+.1,v.z,0,0,o.car.heat?.fireAt!=null?'fire':'smoke',.75);
               }else if(update.lastHit==='Engine hit'||update.lastHit==='Engine disabled'){
-                update.vehicleFX?.smoke?.(v.x,v.y+.12,v.z,0,0,update.lastHit==='Engine disabled'?'fire':'steam',update.lastHit==='Engine disabled'?.75:.45);
+                const stage=o.car.heat?.fireAt!=null?'fire':o.car.radiatorLeak?'steam':'smoke';
+                update.vehicleFX?.smoke?.(v.x,v.y+.12,v.z,0,0,stage,update.lastHit==='Engine disabled'?.75:.45);
               }
               const parts=o.car.damageParts;
               const damage=(body-parts.body)/150+(engine-parts.engine)/170+
@@ -3857,6 +3990,7 @@
             }else update.onTrafficHit();
             wrecks.destroy(o.x,o.y-.88,o.z,o.yaw,o.car.kind,t,null,o.car.col);
             o.car.damageParts=o.car.heat=null;o.car.burnUntil=o.car.smokeAt=0;
+            o.car.fuelLeak=o.car.radiatorLeak=false;o.car.wreckKind=null;o.car.lastLeak=null;
             o.car.disabled=o.car.engineOut=false;o.car.drift=o.car.swerve=0;
             o.car.returnAt=t+24;o.car.pullOver=o.car.driverLeft=false;
             o.car.grievance=0;delete o.car.driverThreshold;

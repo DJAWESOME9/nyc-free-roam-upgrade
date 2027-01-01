@@ -218,7 +218,7 @@ function medicalResponse(scene,city,wrecks){
    const cruise=incoming?Math.min(13,Math.sqrt(Math.max(1,9*(goal-progress)))):Math.min(16,4*elapsed,Math.sqrt(Math.max(1,9*(goal-progress))));
    const flat=c.damageParts?.flat;
    vehicleDamage.step(c,dt,c.speed,p.weather==='Rain');
-   const limit=c.engineOut||c.damageParts?.tires.size>1?0:flat?4.5:Infinity;
+   const limit=c.disabled||c.engineOut||c.damageParts?.tires.size>1?0:flat?4.5:Infinity;
    const speed=c.speed=Math.min(cruise,Math.max(limit,c.speed-(c.damageParts?.drag||6)*dt));
    progress=Math.min(goal,progress+speed*dt);
    const u=clamp(((incoming?c.initial:0)+progress)/length,0,1);

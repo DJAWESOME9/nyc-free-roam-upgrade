@@ -184,14 +184,34 @@ function createPhysics(city,p,life,callbacks={}) {
     }
   }
 
-  function hitsProp(x,z,radius){
+  function hitsProp(x,z,radius,y=p.y){
     for(const ob of nearby(x,z)){
-      if(!ob.breakSpeed||ob.broken||p.y+.38>=ob.h||p.y+1.35<ob.base)continue;
+      if(!ob.breakSpeed||ob.broken||y+.38>=ob.h||y+1.35<ob.base)continue;
       const dx=x-ob.x,dz=z-ob.z,u=ob.u??1,v=ob.v??0;
       if(abs(dx*u+dz*v)<ob.w+radius&&abs(dz*u-dx*v)<ob.d+radius)return true;
     }
     return false;
   }
+  function hitsPost(x,z){
+    for(const ob of nearby(x,z))if(!ob.breakSpeed&&ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5)return true;
+    return false;
+  }
+  function freeFoot(x,z,y=p.y){
+    return !hitsPost(x,z)&&!hitsProp(x,z,.35,y)&&allowed(x,z,.35)&&!treeAt(x,z);
+  }
+  function unstickFoot(x,z,y=p.y,bx=0,bz=0){
+    if(freeFoot(x,z,y))return {x,z};
+    const base=hypot(bx,bz)>.001?Math.atan2(bz,bx):0;
+    for(let r=.1;r<=1.8;r+=.1)
+      for(let i=0;i<16;i++){
+        const a=base+(i%2?-1:1)*Math.ceil(i/2)*Math.PI/8;
+        const X=x+cos(a)*r,Z=z+sin(a)*r;
+        if(freeFoot(X,Z,y))return {x:X,z:Z};
+      }
+    return {x,z};
+  }
+  city.freeFoot=freeFoot;
+  city.unstickFoot=unstickFoot;
 
   function knockDown(nx,nz,speed,lift){
     const strength=limit(speed/11,0,1);
@@ -293,10 +313,6 @@ function createPhysics(city,p,life,callbacks={}) {
     const k=down?6:p.grounded?(dir||strafe?12:17):1.05;
     p.vx=damp(p.vx,s*speed+c*lateralSpeed,k,dt);p.vz=damp(p.vz,-c*speed+s*lateralSpeed,k,dt);
     let x=p.x+dt*p.vx,z=p.z+dt*p.vz;
-    function hitsPost(x,z){
-      for(const ob of nearby(x,z))if(!ob.breakSpeed&&ob.w<.25&&ob.d<.25&&abs(ob.x-x)<.5&&abs(ob.z-z)<.5)return true;
-      return false;
-    }
     const pace=hypot(p.vx,p.vz);
     if(!hitsPost(x,p.z)&&!hitsProp(x,p.z,.35)&&allowed(x,p.z,.35)&&!treeAt(x,p.z)&&!hitsWalker(x,p.z,pace))p.x=x;else p.vx=0;
     if(!hitsPost(p.x,z)&&!hitsProp(p.x,z,.35)&&allowed(p.x,z,.35)&&!treeAt(p.x,z)&&!hitsWalker(p.x,z,pace))p.z=z;else p.vz=0;

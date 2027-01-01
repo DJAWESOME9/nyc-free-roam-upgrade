@@ -60,9 +60,11 @@ function setup(){
  for(let i=0;i<95;i++)step();
  assert(van.visible&&!wrecks.active.length);
  for(let i=0;i<110;i++)step();
+ assert(van.visible&&med.phase==='Stranded'&&!wrecks.active.length);
+ assert.equal(med.hit(van.position.clone().add(new T.Vector3(0,1.6,0)),time(),true,false),true);
  assert(!van.visible&&!p.ambulance);
  assert.equal(wrecks.active.length,1);assert(wrecks.blocks(van.position.clone().add(new T.Vector3(0,1.6,0))));
- console.log('Ambulance damage, reporting and persistent full-size wreck passed');
+ console.log('Ambulance structural disable, reporting and missile wreck passed');
 }
 {
  const van=new T.Group(),a=new T.Vector3(0,0,3.94),b=new T.Vector3(0,0,-11);

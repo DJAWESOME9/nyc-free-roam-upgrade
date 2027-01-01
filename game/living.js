@@ -273,8 +273,9 @@ function freeLife(ctx){
   const damage=car.disabled?1:clamp(car.damage||0,0,1),flatTires=!!car.flatTires;
   const tireMask=flatTires?car.tireMask||15:0;
   const crashDamage=car.crashDamage||null;
-  if((old?.damage||0)===damage&&!!old?.flatTires===flatTires&&(old?.tireMask||0)===tireMask&&(old?.crashDamage||null)===crashDamage&&!!old?.burned===!!car.burned)return;
-  const record={damage,flatTires,tireMask,crashDamage,burned:!!car.burned,dents:models[1].userData.dentsLog.slice()};
+  const fuelLeak=!!car.fuelLeak,radiatorLeak=!!car.radiatorLeak,wreckKind=car.wreckKind||null;
+  if((old?.damage||0)===damage&&!!old?.flatTires===flatTires&&(old?.tireMask||0)===tireMask&&(old?.crashDamage||null)===crashDamage&&!!old?.burned===!!car.burned&&!!old?.fuelLeak===fuelLeak&&!!old?.radiatorLeak===radiatorLeak&&(old?.wreckKind||null)===wreckKind)return;
+  const record={damage,flatTires,tireMask,crashDamage,burned:!!car.burned,fuelLeak,radiatorLeak,wreckKind,dents:models[1].userData.dentsLog.slice()};
   if(job?.bay)job.condition=record;
   else{data.conditions[p.carStyle||0]=record;save()}
  }
@@ -284,12 +285,13 @@ function freeLife(ctx){
   model.repair();
   p.crashDamage=record?.crashDamage||null;
   p.heat=null;p.burnUntil=0;p.burned=!!record?.burned;
+  p.fuelLeak=!!record?.fuelLeak;p.radiatorLeak=!!record?.radiatorLeak;p.wreckKind=record?.wreckKind||null;p.lastLeak=null;
   p.damage=record?.damage||0;p.disabled=p.damage>=1;p.flatTires=!!record?.flatTires;p.tireMask=p.flatTires?record.tireMask||15:0;
   for(const hit of record?.dents||[])model.damageHit(...hit);
  }
  const plateCost=600;
  const canReplacePlates=()=>!!p.stolen&&!p.stolen.replacementPlate&&!job&&!p.changingSeat;
- const needsRepair=()=>p.damage>0||p.flatTires||p.disabled;
+ const needsRepair=()=>p.damage>0||p.flatTires||p.disabled||p.fuelLeak||p.radiatorLeak;
  const shops=doors.filter(a=>a.kind==='Garage'&&/Motors|Motor Works|Auto|Towing/.test(a.name))
   .map(a=>{const bay=shiftBay(a,city);return bay&&{...bay,name:a.name+' · Repairs',service:true}}).filter(Boolean);
  let shopVisit=null,shopDriving=false;
@@ -471,7 +473,7 @@ function freeLife(ctx){
   const cost=repairCost();
   if(cost&&!pay(cost,'Repair'))return;
   if(p.lifeMode)delete data[towKey];
-  p.flatTires=false;p.tireMask=0;p.damage=0;p.crashDamage=null;p.disabled=false;p.heat=null;p.burnUntil=0;p.burned=false;models[1].userData.repair();rememberCar();
+  p.flatTires=false;p.tireMask=0;p.damage=0;p.crashDamage=null;p.disabled=false;p.heat=null;p.burnUntil=0;p.burned=false;p.fuelLeak=false;p.radiatorLeak=false;p.wreckKind=null;p.lastLeak=null;models[1].userData.repair();rememberCar();
   if(target?.service)clearGPS();
   if(menu)close();
   if(shopVisit)showShopActions();
@@ -1788,7 +1790,8 @@ function freeLife(ctx){
    const direction=sight.ray(camera);
    const yaw=Math.atan2(direction.x,-direction.z)-p.yaw;
    models[0].userData.aimPitch=-Math.asin(clamp(direction.y,-1,1));
-   models[0].userData.aimYaw=clamp(Math.atan2(Math.sin(yaw),Math.cos(yaw)),-1.15,1.15);
+   const aimYaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));
+   models[0].userData.aimYaw=p.skate?aimYaw:clamp(aimYaw,-1.15,1.15);
   }else models[0].userData.aimYaw=0;
   if(viewRig.visible){
    viewRig.position.copy(camera.position);viewRig.quaternion.copy(camera.quaternion);
@@ -2162,8 +2165,7 @@ function freeLife(ctx){
    if(exposed(pt))life.medical.hit(pt,t,true,false);
   }
   if(p.parkedVehicle?.fuelLeak&&v.distanceTo(p.parkedVehicle)<8.5){
-   const a=p.parkedVehicle;a.heat??={started:t,ventAt:t,hissAt:t,fireAt:null};
-   a.heat.fireAt=Math.min(a.heat.fireAt??Infinity,t+.55);
+   vehicleDamage.ignite(p.parkedVehicle,t,.55);
   }
   for(const car of life.nearby)if(car.model?.visible&&exposed(car))pursuit.missileHit(car.model.position,t,true);
   repairs.missile(v,new T.Vector3(0,-1,0),t);ctx.streetIncident(v,'blast',1,false);
@@ -2177,11 +2179,13 @@ function freeLife(ctx){
   if(!power)return true;
   const tire=Math.abs(x)>.62&&Math.hypot(Math.abs(z)-1.43,h-.34)<.46;
   const glass=h>.92&&!tire,engine=z< -1.25&&h>.28&&!tire&&!glass;
+  const radiator=engine&&z< -1.55;
   const fuel=!tire&&!glass&&!engine&&Math.abs(x)>.7&&z>1.0&&z<1.9&&h>.42&&h<.88;
   if(tire){
    a.tireMask=(a.flatTires?a.tireMask||15:0)|((x<0?1:2)<<(z<0?0:2));
    a.flatTires=true;
   }
+  if(radiator)a.radiatorLeak=true;
   const strength=power*(tire?.0005:fuel?.014:engine?.0065:glass?.0009:.002);
   if(engine||fuel){
    const old=a.crashDamage||{engine:0,fl:0,fr:0,rl:0,rr:0};
@@ -2191,14 +2195,13 @@ function freeLife(ctx){
   a.disabled=a.damage>=1||a.crashDamage?.engine>=1;
   if(a.disabled)a.damage=1;
   if(fuel){
-   if(a.fuelLeak){
-    a.heat??={started:t,ventAt:t,hissAt:t,fireAt:null};
-    a.heat.fireAt=Math.min(a.heat.fireAt??Infinity,t+.6);
-   }else a.fuelLeak=true;
+   if(a.fuelLeak)vehicleDamage.ignite(a,t,.6);
+   else a.fuelLeak=true;
    fx.spark(v.x,v.y,v.z,0,1.2,0,.85);
-   fx.engineSmoke(v.x,v.y+.1,v.z,0,0,'fire',Math.min(1,.55+(a.damage||0)*.45));
+   fx.engineSmoke(v.x,v.y+.1,v.z,0,0,a.heat?.fireAt!=null?'fire':'smoke',Math.min(1,.55+(a.damage||0)*.45));
   }else if(engine){
-   const stage=(a.crashDamage?.engine||0)>.75?'fire':'steam';
+   if(a.crashDamage?.engine>=1&&a.fuelLeak)vehicleDamage.ignite(a,t,1.8);
+   const stage=a.heat?.fireAt!=null?'fire':a.radiatorLeak?'steam':'smoke';
    fx.engineSmoke(v.x,v.y+.12,v.z,0,0,stage,Math.min(1,.3+(a.crashDamage?.engine||0)*.7));
   }
   const mark=dir&&!glass&&!tire?[h,dir.x*c+dir.z*s,dir.y,dir.z*c-dir.x*s]:null;

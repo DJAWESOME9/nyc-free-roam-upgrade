@@ -156,18 +156,31 @@ function manhattanTraffic(streets,random,makeCar){
    cars.push(car);
   }
  }
- function spawn(px,pz,police=[],chaseZones=[]){
+ function spawn(px,pz,police=[],chaseZones=[],player=null,inCamera=null){
   if(Math.hypot(px-lastX,pz-lastZ)>90){
    lastX=px;lastZ=pz;seeds=[];
    for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++)
     for(const e of tiles.get(key(Math.floor(px/200)+i,Math.floor(pz/200)+j))||[])
      if(e.r.len>40&&e.next.length)seeds.push(e);
   }
+  const driving=player?.mode===1;
+  const vel=Math.hypot(player?.vx||0,player?.vz||0);
+  const speed=driving?(vel||Math.abs(player?.speed||0)):0;
+  const forwardRange=driving?Math.max(160,Math.min(420,speed*3.2)):95;
+  const fx=vel>2?player.vx/vel:Math.sin(player?.yaw||0);
+  const fz=vel>2?player.vz/vel:-Math.cos(player?.yaw||0);
   for(let k=0;k<35&&cars.length<155&&seeds.length;k++){
    const e=seeds[Math.floor(random()*seeds.length)],u=random()*(e.r.len-24)+12;
    const offset=laneCenter(e.r,0);
-   const x=e.x+e.dx*u-e.dz*offset,z=e.z+e.dz*u+e.dx*offset,d=Math.hypot(x-px,z-pz);
+   const x=e.x+e.dx*u-e.dz*offset,z=e.z+e.dz*u+e.dx*offset,dx=x-px,dz=z-pz,d=Math.hypot(dx,dz);
    if(d<76||d>655||e.cars.size)continue;
+   if(d<forwardRange){
+    if(inCamera?.(x,.9,z,4))continue;
+    if(driving&&speed>15){
+     const ahead=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx);
+     if(ahead>0&&side<14+ahead*.26)continue;
+    }
+   }
    if(chaseZones.length&&inPoliceChaseZone(x,z,0,chaseZones,16))continue;
    if(police.some(unit=>Math.abs((unit.y??0))<2.5&&Math.hypot(unit.x-x,unit.z-z)<8))continue;
    const car=Object.assign(makeCar(),{e,u,x,z,speed:9,top:9+random()*5,lane:0,yaw:Math.atan2(e.dx,-e.dz),wait:0,offset});
@@ -180,7 +193,7 @@ function manhattanTraffic(streets,random,makeCar){
    seedShowcase(px,pz);
   }
   const police=policeUnits(player),chaseZones=policeChaseZones(player,police);
-  if(t>=nextSpawn){spawn(px,pz,police,chaseZones);nextSpawn=t+.22}
+  if(t>=nextSpawn){spawn(px,pz,police,chaseZones,player,inCamera);nextSpawn=t+.22}
   for(let i=cars.length-1;i>=0;i--){
    const c=cars[i],e=c.e,remaining=e.r.len-c.u,d2=(px-c.x)**2+(pz-c.z)**2;
    if(c.onPursuit||c.returnAt||d2>800**2||c.wait>3&&d2>190**2&&!inCamera?.(c.x,.9,c.z,3)){e.cars.delete(c);cars.splice(i,1);continue}
