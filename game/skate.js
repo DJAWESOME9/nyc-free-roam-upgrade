@@ -181,7 +181,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   }
  }
 
- let speed=0,vy=0,air=false,airTime=0,spin=0,trick=null,grab=0,grind=null,clock=0;
+ let speed=0,vy=0,air=false,airTime=0,spinRate=0,carve=0,settle=0,wobble=0,spin=0,trick=null,grab=0,grind=null,clock=0;
  let charge=null,grabbing=false,pending=null,landing=0,lean=0,stride=0,stepOff=null,stowed=false,stopOnLand=false;
  const smooth=T.MathUtils.smoothstep;
  let combo=[],points=0,chain=0,score=0,messageUntil=0,message='';
@@ -278,16 +278,19 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
  function cancel(){charge=null}
  function pop(power){
   fullPop=charge!==null&&charge>=FULL;airFlips.length=0;charge=null;
-  air=true;airTime=0;spin=0;grab=0;grind=null;vy=power;
+  air=true;airTime=0;spin=spinRate=settle=wobble=0;grab=0;grind=null;vy=power;
   // Tail snap, then the nose clicking up.
   knock(950,.55,.07);knock(2400,.28,.05,.045);
  }
  function land(y){
-  const off=abs(wrap(spin));
-  if(off>1.12&&off<PI-1.12)return bail('Bailed · let go of the turn before touching down');
-  landedForSchool();
+  // How far the board is from pointing along the line of travel, forwards or backwards.
+  const miss=abs(spin-round(spin/PI)*PI);
+  if(miss>1.36&&speed>6)return bail('Bailed · landed sideways');
+  const sketchy=miss>.95;
+  if(sketchy){speed*=.65;wobble=1;say('Sketchy landing · Saved it',1.6)}else landedForSchool();
+  settle=spin-round(spin/PI)*PI;spinRate=0;
   trick=null;pending=null;
-  const half=round(abs(spin)/PI);
+  const half=sketchy?0:round(abs(spin)/PI);
   if(half){addTrick(half*180+'',half*200)}
   if(grab>.25)addTrick('Grab',round(grab*300));
   if(airTime>.9)addTrick('Big air',round(airTime*200));
@@ -307,6 +310,8 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    return;
   }
   landing=max(0,landing-dt*4.4);
+  wobble=max(0,wobble-dt*1.4);settle=damp(settle,0,9,dt);
+  carve=damp(carve,input.turn,input.turn?10:14,dt);
   if(charge!==null)charge=min(FULL,charge+dt);
   const throttle=input.dir,boost=input.boost;
   lean=damp(lean,input.turn*min(1,speed/5),9,dt);
@@ -317,10 +322,18 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    if(throttle>0&&speed<top)speed+=(boost?9:6)*dt;
    else if(throttle<0)speed=max(0,speed-11*dt);
    speed=max(0,speed-(.35+max(0,speed-top))*dt);
-   p.yaw=wrap(p.yaw+input.turn*(2.7-speed*.07)*dt);
+   p.yaw=wrap(p.yaw+carve*(2.7-speed*.07)*dt);
   }else if(air){
-   if(abs(input.turn)>.08)spin+=input.turn*6.7*dt;
-   else spin=damp(spin,round(spin/PI)*PI,12,dt);
+   // Spin eases in and out, keeps a little momentum, and squares itself up when let go.
+   const held=abs(input.turn)>.12;
+   spinRate=damp(spinRate,held?input.turn*7.6:0,held?11:16,dt);
+   spin+=spinRate*dt;
+   const target=round((spin+spinRate*.1)/PI)*PI,soon=vy<0&&p.y-floorAt(p.x,p.z,p.y)<1.1;
+   if(!held)spin=damp(spin,target,13,dt);
+   // Just above the ground a near-square board is helped the rest of the way.
+   else if(soon&&abs(target-spin)<1)spin=damp(spin,target,7,dt);
+   // Steer the line a little in the air to aim at a rail or a clear patch.
+   p.yaw=wrap(p.yaw+carve*.75*dt);
    airTime+=dt;
    grabbing=!!boost;if(boost)grab+=dt;
   }
@@ -331,7 +344,8 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   const post=city.streetHit?.(p.x,p.z,x,z,p.y);
   if(!post&&city.onLand(x,z)&&city.obstacle(x,z,.3)<=p.y+.35){p.x=x;p.z=z}
   else{
-   if(speed>7.5)return bail('Slammed into '+(post||'a wall'));
+   if(speed>11)return bail('Slammed into '+(post||'a wall'));
+   if(speed>4)wobble=1;
    speed*=.2;
   }
   if(grind){
@@ -363,7 +377,7 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
    // Rolling off the lip of a kicker launches the board.
    if(on&&!rampAt(p.x,p.z)&&on.slope>.55&&dx*on.ramp.dx+dz*on.ramp.dz>.6){
     p.y=on.ramp.y+on.h;pop(2+speed*.42);addTrick('Launch',150);
-   }else if(ground<p.y-.3){air=true;airTime=0;spin=0;grab=0;vy=0}
+   }else if(ground<p.y-.3){air=true;airTime=0;spin=spinRate=0;grab=0;vy=0}
    else p.y=ground;
   }
   for(const car of life.nearby||[]){
@@ -479,18 +493,18 @@ function skateSystem({p,city,scene,world,notify,locked,life,hurt}){
   const slope=!air&&!grind&&rampAt(p.x,p.z);
   const facing=slope?sin(p.yaw)*slope.ramp.dx-cos(p.yaw)*slope.ramp.dz:0;
   const pitch=slope?atan2(slope.slope,1)*facing:air?max(-.34,min(.34,-vy*.065)):0;
-  const yaw=p.yaw+(air?spin:0);
+  const yaw=p.yaw+(air?spin:settle),sway=lean+wobble*.75*sin(clock*21);
   board.scale.setScalar(1);board.position.set(p.x,p.y,p.z);
-  board.rotation.set(pitch,-yaw,-lean*.14*(air?.25:1),'YXZ');
+  board.rotation.set(pitch,-yaw,-sway*.14*(air?.25:1),'YXZ');
   model.position.set(p.x,p.y+.16,p.z);
   // Tip the rider and board the same way, about the direction of travel.
-  model.quaternion.setFromEuler(angles.set(0,-yaw,-lean*.24*(air?.25:1),'YXZ')).multiply(q.setFromEuler(angles.set(0,1.25,0,'YXZ')));
+  model.quaternion.setFromEuler(angles.set(0,-yaw,-sway*.24*(air?.25:1),'YXZ')).multiply(q.setFromEuler(angles.set(0,1.25,0,'YXZ')));
   const kick=trick?sin(phase*PI):0;
   board.localToWorld(deckA.set(0,.16+.14*kick,-.25));
   board.localToWorld(deckB.set(-step*.29,.16-.155*step+.22*kick,.23+step*.35));
   model.worldToLocal(deckA);model.worldToLocal(deckB);
-  const crouch=.17*min(1,(charge||0)/FULL)+.095+.095*landing+.08*abs(lean)+(air?.11+.07*kick:0)+.035*step;
-  model.userData.skatePose(deckA,deckB,crouch,lean,kick,0);
+  const crouch=.17*min(1,(charge||0)/FULL)+.095+.095*landing+.08*abs(lean)+(air?.11+.07*kick:0)+.035*step+.12*wobble;
+  model.userData.skatePose(deckA,deckB,crouch,sway,kick,0);
   if(air&&grab>.06&&grabbing)model.userData.reachFor(board.localToWorld(grip.set(.13,.155,0)),1,.8);
  }
  function frame(camera){

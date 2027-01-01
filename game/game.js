@@ -1271,7 +1271,7 @@ function boot(){
  $('loopBtn').onclick=()=>physics.startLoop();
  const stick=$('stick');
  function axis(e){
-  const b=stick.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,y=e.clientY-b.y-b.height/2,m=Math.max(b.width*.32,Math.hypot(x,y));
+  const b=stick.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,y=e.clientY-b.y-b.height/2,m=Math.max(b.width*(p.mode===1||p.boat||p.skate?.55:.32),Math.hypot(x,y));
   stickX=x/m;stickY=-y/m;
   if(p.mode===1){
    // A thumb resting near the center or just off an axis shouldn't move the car.
@@ -1907,7 +1907,7 @@ function boot(){
   active.visible=visible;
  }
  // Docks and the casino are built from Manhattan street data; the regional map keeps its ferries.
- boats=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:boatSystem({p,city,scene,world,pursuit,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
+ boats=!realNY?{update(){},drive(){},pose(){},ride(){},frame(){},leave(){},key:()=>false}:boatSystem({p,city,scene,world,pursuit,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  casino=!realNY?{update(){},key:()=>false,active:false}:casinoSystem({p,city,scene,world,clear,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  mouse.watchCasino();
  bounty=!realNY?{update(){},key:()=>false}:bountySystem({p,city,scene,world,boats,notify:notifyPlayer,locked:()=>!!(world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
@@ -2052,6 +2052,7 @@ function boot(){
   boats.pose(active,t);
   active.userData.update(t,dt,!p.health||fall||p.boat||p.skate?0:p.speed,p.steer,p);
   skate.pose(active,p.mode===0);
+  boats.ride(active);
   if(seated()){
    const a=p.sitting;active.position.set(a.x,a.y,a.z);active.rotation.set(0,-a.yaw,0,'YXZ');
    active.userData.seatPose(1,0,.35);
