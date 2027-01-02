@@ -849,3 +849,16 @@ body.photo>:not(#game):not(#photoUI){visibility:hidden!important}
 
 /* Upright phones: keep Duck above Boost and Brake, and the combo meter down by the driving buttons, away from the map and cards. */
 @media(pointer:coarse) and (orientation:portrait){#duckBtn{bottom:272px}#combo{left:auto;right:max(12px,env(safe-area-inset-right));top:auto;bottom:330px;transform:none;min-width:104px;animation:none}}
+
+/* Sky rings readout */
+#ringHud{position:fixed;left:50%;top:max(54px,13%);transform:translateX(-50%);z-index:20;display:flex;gap:10px;align-items:center;white-space:nowrap;padding:7px 10px 7px 14px;border-radius:12px;background:#0f1c2cd9;border:1px solid #63ebbf88;color:#fff;font:600 13px system-ui,sans-serif;pointer-events:none}
+#ringHud[hidden]{display:none}
+#ringHud i{display:inline-block;width:13px;height:19px;background:#63ebbf;clip-path:polygon(50% 0,100% 100%,50% 74%,0 100%)}
+#ringHud b{color:#ffc832;font-size:12px;letter-spacing:.08em}
+#ringHud button{pointer-events:auto;border:0;border-radius:8px;background:#ffffff1f;color:#fff;padding:6px 10px;font:700 12px system-ui,sans-serif}
+@media(pointer:coarse) and (orientation:portrait){#ringHud{top:auto;bottom:300px;gap:8px;font-size:12px}}
+body.inRoom #ringHud{display:none!important}
+.statTotal{font:900 34px system-ui,sans-serif;color:#ffc832;margin:4px 0}
+.statRow{display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin:9px 0}
+.statRow i{grid-column:1/3;height:5px;border-radius:3px;background:#ffffff26;overflow:hidden}
+.statRow i u{display:block;height:100%;background:#63ebbf}

@@ -491,6 +491,27 @@ function freeLife(ctx){
   const end=document.createElement('em');end.textContent=action;a.append(end);return a;
  }
  function note(value){const a=document.createElement('p');a.textContent=value;page.appendChild(a)}
+ // Phone › Stats: how much of the city's side content is done.
+ function stats(){
+  const list=[
+   ['Stunt ramps',data.stunts?.length||0,10],
+   ['Hidden packages',data.packages?.length||0,20],
+   ['Street race won',Math.min(1,data.races||0),1,data.raceBest?'Best '+data.raceBest.toFixed(1)+'s':''],
+   ['Sky rings',data.ringBest?1:0,1,data.ringBest?'Best '+data.ringBest.toFixed(1)+'s':''],
+   ['Best driving combo',data.bestCombo||0,500,'$'+(data.bestCombo||0)],
+   ['Heist pulled off',Math.min(1,data.heists||0),1],
+   ['Bounty collected',Math.min(1,data.bounties||0),1],
+   ['The Big Score',Math.min(1,data.scores||0),1]
+  ];
+  const total=Math.floor(list.reduce((sum,[,n,of])=>sum+Math.min(1,n/of),0)/list.length*100);
+  const head=document.createElement('p');head.className='statTotal';head.textContent=total+'% complete';page.appendChild(head);
+  for(const [name,n,of,text] of list){
+   const row_=document.createElement('div');row_.className='statRow';
+   const label=document.createElement('span'),value=document.createElement('b'),bar_=document.createElement('i'),fill=document.createElement('u');
+   label.textContent=name;value.textContent=text||(of===1?(n?'Done':'Not yet'):n+'/'+of);fill.style.width=Math.min(100,n/of*100)+'%';
+   bar_.appendChild(fill);row_.append(label,value,bar_);page.appendChild(row_);
+  }
+ }
  function refresh(msg=''){const pos=page.scrollTop;open(menu);page.scrollTop=pos;if(msg)say(msg)}
  const directions=navigatorFor(city,p);
  let vehicleMarker=null;
@@ -527,7 +548,7 @@ function freeLife(ctx){
   if(p.mode===2)return say('Land and exit the aircraft before travelling');
   close();ctx.arrive(a);target=null;
  }
- const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠'],['Bounties','◎']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Camera','◉'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠'],['Bounties','◎']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Camera','◉'],...(city.real?[['Stats','★']]:[]),['Invest','↗'],['Services','✚'],['Settings','☷']];
  const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
  let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
@@ -606,6 +627,7 @@ function freeLife(ctx){
    for(const [label,n] of data.history.filter(Boolean))note(label+'   '+(n<0?'−':'+')+money(Math.abs(n)));
   }else if(name==='Jobs')jobs();
   else if(name==='Missions')heists.missionDirectory();
+  else if(name==='Stats')stats();
   else if(name==='Heists')heists.directory();
   else if(name==='Robbery')heists.plan();
   else if(name==='Inside')services();

@@ -135,6 +135,13 @@ function makeInterface(city,p,actions){
    map.beginPath();map.arc(x,z,6,0,TAU);map.fillStyle='#e7e4ce';map.fill();map.lineWidth=3;map.strokeStyle='#142c3e';map.stroke();
   }
   // Uncollected hidden packages show as gold diamonds once they are within map range.
+  // The next sky ring, pinned to the rim when far off.
+  const ring_=window.nycRings?.next();
+  if(ring_){
+   let x=(ring_.x-p.x)*210/radius,y=(ring_.z-p.z)*210/radius;const far=Math.hypot(x,y);
+   if(far>185){x*=185/far;y*=185/far}
+   map.beginPath();map.arc(210+x,210+y,11,0,TAU);map.lineWidth=6;map.strokeStyle='#63ebbf';map.stroke();
+  }
   // The street race line, in gold.
   const line=window.nycRaceLine?.()||[];
   if(line.length>1){

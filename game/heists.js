@@ -1388,6 +1388,7 @@ function heistSystem(api){
    if(orderWait()){api.say('Vince has another order in '+orderTime(orderWait()));return}
    close();startBoost();
   });
+  if(window.nycRings)row(window.nycRings.active?'Quit sky rings':'Sky rings',window.nycRings.active?'Leave the course':'Fly the helicopter through twelve rings · Gold pays '+money(3000)+(d.ringBest?' · Best '+d.ringBest.toFixed(1)+'s':''),window.nycRings.active?'Quit':'Start',()=>{close();if(window.nycRings.active)return window.nycRings.cancel();endRace();endBoost();turf.cancel();truck.cancel();fares.cancel();window.nycRings.start()});
   if(race)row('Quit the race','Checkpoint '+(race.next+1)+' of '+race.points.length,'Quit',()=>{endRace();close()});
   else row('Street race','Race three drivers round the blocks · First pays '+money(5000)+(d.raceBest?' · Best '+d.raceBest.toFixed(1)+'s':''),'Start',()=>{close();startRace()});
   specialHeists(d);
