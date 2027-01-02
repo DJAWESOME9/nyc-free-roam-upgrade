@@ -83,7 +83,7 @@ function carRadio(ctx,out){
   }
   function show(){
     if(!pill)return;
-    const s=stations[station],full=ctx.currentTime<shownUntil;
+    const s=stations[station],full=ctx.currentTime<shownUntil&&innerWidth>700;
     const key=(typeof controls!=='undefined'?controls.name('KeyU'):'U');
     const text=s?'\u266A '+s.name+(full?'  \u00B7  '+s.style+'  \u00B7  '+key+' to change':''):'RADIO OFF  \u00B7  '+key;
     if(text!==label)pill.textContent=label=text;
