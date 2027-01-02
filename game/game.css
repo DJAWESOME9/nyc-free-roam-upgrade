@@ -830,3 +830,19 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 #combo.lost span{color:#ff6b5e}
 @keyframes comboPop{from{transform:translateX(-50%) scale(1.18)}to{transform:translateX(-50%) scale(1)}}
 body.inRoom #combo{display:none!important}
+
+/* Phone camera */
+body.photo>:not(#game):not(#photoUI){visibility:hidden!important}
+#photoUI{position:fixed;inset:0;z-index:60;pointer-events:none;font:700 14px system-ui,sans-serif;color:#fff;border:2px solid #fff5}
+#photoUI [hidden]{display:none!important}
+#photoUI[hidden]{display:none}
+#photoUI button{pointer-events:auto;border:0;border-radius:22px;background:#0f1c2cd9;color:#fff;padding:11px 16px;font:700 14px system-ui,sans-serif;cursor:pointer}
+.photoBar{position:absolute;left:0;right:0;bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
+#photoUI .photoBar [data-do=snap]{width:58px;height:58px;padding:0;border-radius:50%;background:#fff;border:5px solid #ffc832}
+.photoHint{position:absolute;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);opacity:.8;text-shadow:0 1px 5px #000}
+.photoCard:not([hidden])~.photoHint{display:none}
+.photoCard{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:#07101cd9;pointer-events:auto}
+.photoCard img{max-width:82%;max-height:70%;border:6px solid #fff;border-radius:6px;box-shadow:0 10px 40px #000a;transform:rotate(-1deg)}
+.photoCard div{display:flex;gap:10px}
+#photoUI.flash::after{content:'';position:absolute;inset:0;background:#fff;animation:photoFlash .45s ease-out forwards;pointer-events:none}
+@keyframes photoFlash{from{opacity:.9}to{opacity:0}}
