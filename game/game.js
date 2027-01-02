@@ -1322,7 +1322,8 @@ function boot(){
  addEventListener('mouseup',e=>release(controls.resolve('Mouse'+e.button)));
  addEventListener('blur',clear);document.addEventListener('visibilitychange',()=>{clear();sound.volume(p);lastFrame=performance.now()});
  canvas.addEventListener('pointerdown',e=>{if(p.paused||p.crashed||p.callingTow)return;
-  if(e.pointerType==='mouse')return;
+  // The phone camera frames shots by dragging, with a mouse too.
+  if(e.pointerType==='mouse'&&!window.nycPhoto)return;
   canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,id:e.pointerId}});
  canvas.addEventListener('pointermove',e=>{
   if(!drag||drag.id!=e.pointerId)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
