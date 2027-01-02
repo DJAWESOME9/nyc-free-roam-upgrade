@@ -527,7 +527,7 @@ function freeLife(ctx){
   if(p.mode===2)return say('Land and exit the aircraft before travelling');
   close();ctx.arrive(a);target=null;
  }
- const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠'],['Bounties','◎']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Invest','↗'],['Services','✚'],['Settings','☷']];
+ const apps=[['Guide','?'],['Jobs','▣'],['Missions','⚑'],['Heists','◆'],['Banking','$'],['Rail','⇆'],['GPS','↗'],['Property','⌂'],...(city.real?[['Casino','♠'],['Bounties','◎']]:[]),['Garage','⚙'],['Aircraft','✈'],['Gear','◎'],['Shopping bag','▤'],['Health','✚'],['Wardrobe','♙'],['Contacts','☎'],['Messages','✉'],['News','▤'],['Camera','◉'],['Invest','↗'],['Services','✚'],['Settings','☷']];
  const onPhone=name=>name==='Phone'||apps.some(([n])=>n===name);
  let phoneTime=null;
  function income(a,level=data.businessLevels[a.name]||0){
@@ -546,6 +546,7 @@ function freeLife(ctx){
  function open(name='Phone'){
   if(tow||p.callingTow)return;
   if(!p.health||p.crashed||trip||jail||p.ride||p.mapOpen||p.paused&&!menu)return;
+  if(name==='Camera'){close();window.openCamera?.();return}
   if(name==='Garage'&&menu!=='Garage')garageTab='Cars';
   ctx.clear();held=queued=false;if(name==='Auto shop'&&menu!=='Auto shop')Object.assign(p,{orbit:2.25,zoom:.65,pitch:0});
   // The phone and its apps leave the city running.

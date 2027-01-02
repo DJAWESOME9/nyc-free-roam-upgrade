@@ -2015,6 +2015,8 @@ function boot(){
  packages=!realNY?{update(){}}:hiddenPackages({p,city,scene,world,notify:notifyPlayer});
  stunts=!realNY?null:stuntRamps({p,city,scene,world,notify:notifyPlayer});
  combo=drivingCombo({p,life,world,notify:notifyPlayer});
+ const camera_=photoCamera({canvas,p,place:()=>city.district(p.x,p.z),shoot:()=>{renderer.render(scene,camera);return canvas}});
+ window.openCamera=()=>{if(p.health&&!p.crashed)camera_.open()};
  skate=!realNY?{update(){},drive(){},pose(){},frame(){},leave(){},key:()=>false}:skateSystem({p,city,scene,world,life,hurt,notify:notifyPlayer,locked:()=>!!(world.busy||world.job||world.room||world.onHeist||multiplayer.ride||transfer||p.towing)});
  pickpocket=pickpocketSystem({p,world,life,city,scene,doors,pursuit,hurt,sound,notify:notifyPlayer,
   available:()=>!ui.practicing&&!multiplayer.ride&&!transfer&&!bodyLoot&&!p.callingTow&&!p.towing});
@@ -2291,7 +2293,7 @@ function boot(){
   else tuneResolution(elapsed);
   if(!document.hidden){
    // Stunt jumps run in slow motion.
-   if(!p.paused)render(dt*(window.nycSlow||1));
+   if(!p.paused)render(dt*(window.nycPhoto?.08:window.nycSlow||1));
    else if(first)render(0);
    else if(timeChanged){
     // Preview outdoors without replacing an interior or train view.
