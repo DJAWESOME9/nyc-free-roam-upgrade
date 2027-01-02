@@ -820,3 +820,13 @@ body:has(#shade:not([hidden])) #escapeCard,body.inRoom #escapeCard{display:none}
 #raceCount{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:30;pointer-events:none;font:900 clamp(64px,14vmin,150px)/1 system-ui,sans-serif;color:#ffc832;-webkit-text-stroke:3px #101a24;text-shadow:0 8px 30px #0009;animation:raceCount .45s cubic-bezier(.2,1.6,.4,1) both}
 #raceCount[hidden]{display:none}
 @keyframes raceCount{from{opacity:0;transform:translate(-50%,-50%) scale(1.8)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+
+/* Driving combo meter */
+#combo{position:fixed;left:50%;top:max(54px,13%);transform:translateX(-50%);z-index:20;pointer-events:none;min-width:150px;text-align:center;padding:5px 16px 7px;border-radius:12px;background:#0f1c2cb8;color:#fff;font:800 12px/1.2 system-ui,sans-serif;letter-spacing:.12em;animation:comboPop .25s ease-out both}
+#combo[hidden]{display:none}
+#combo span{display:block;font-size:20px;letter-spacing:0;color:#ffc832}
+#combo i{display:block;height:3px;margin-top:3px;border-radius:2px;background:#ffc832}
+#combo.banked span{color:#63ebbf}
+#combo.lost span{color:#ff6b5e}
+@keyframes comboPop{from{transform:translateX(-50%) scale(1.18)}to{transform:translateX(-50%) scale(1)}}
+body.inRoom #combo{display:none!important}
