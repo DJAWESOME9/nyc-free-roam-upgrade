@@ -4,7 +4,7 @@ function mouseLook(canvas,p,look,clear,pause){
  const fine=matchMedia('(pointer:fine)');
  let alt=false,pending=false,releasing=false,retryAt=0,active=false;
  const locked=()=>document.pointerLockElement===canvas;
- const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&$('phoneShell').hidden&&!p.callingTow&&!$('multiplayerDialog')?.open&&($('casinoShade')?.hidden??true)&&!alt;
+ const playing=()=>fine.matches&&document.hasFocus()&&!document.hidden&&!p.paused&&!window.nycPhoto&&$('phoneShell').hidden&&!p.callingTow&&!$('multiplayerDialog')?.open&&($('casinoShade')?.hidden??true)&&!alt;
  function sync(){
   active=playing();
   document.body.classList.toggle('mousePlay',active);

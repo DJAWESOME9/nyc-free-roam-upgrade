@@ -846,3 +846,6 @@ body.photo>:not(#game):not(#photoUI){visibility:hidden!important}
 .photoCard div{display:flex;gap:10px}
 #photoUI.flash::after{content:'';position:absolute;inset:0;background:#fff;animation:photoFlash .45s ease-out forwards;pointer-events:none}
 @keyframes photoFlash{from{opacity:.9}to{opacity:0}}
+
+/* Upright phones: keep Duck above Boost and Brake, and the combo meter down by the driving buttons, away from the map and cards. */
+@media(pointer:coarse) and (orientation:portrait){#duckBtn{bottom:272px}#combo{left:auto;right:max(12px,env(safe-area-inset-right));top:auto;bottom:330px;transform:none;min-width:104px;animation:none}}
